@@ -1,0 +1,156 @@
+@import "tailwindcss";
+@import "../ui/tokens.css";
+
+/* A list with no markers that still reads as a list: Safari drops list semantics for list-style: none, but keeps
+   them with an empty-looking marker (a zero-width space). */
+@utility list-plain {
+  list-style-type: "\200B";
+}
+
+/* Leaflet maps drawn with the design tokens (pins are PayLabel pills; controls follow the theme). */
+@layer components {
+  .ed-map,
+  .ed-map.leaflet-container {
+    background: var(--color-sunken);
+    font: inherit;
+  }
+  .ed-map .ed-pin {
+    background: none;
+    border: 0;
+  }
+  .ed-pin-label {
+    display: inline-block;
+    transform: translate(-50%, calc(-100% - 6px));
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--color-success-line);
+    background: var(--color-success-soft);
+    color: var(--color-success-ink);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .ed-pin-safety {
+    border-color: var(--color-danger-line);
+    background: var(--color-danger-soft);
+    color: var(--color-danger-ink);
+  }
+  .ed-pin-plain {
+    border-color: var(--color-line);
+    background: var(--color-surface);
+    color: var(--color-ink);
+  }
+  /* Pins on a Google map: the same pill, placed by the map, dragged by its own pointer handling. */
+  .ed-map .ed-gpin {
+    cursor: pointer;
+    touch-action: none;
+    white-space: nowrap;
+  }
+  .ed-map .leaflet-marker-icon:focus-visible,
+  .ed-map .ed-gpin:focus-visible {
+    outline: none;
+  }
+  /* Two colours (the ring and a surface halo) so the focus shows over any map tile (WCAG 1.4.11, 2.4.7). */
+  .ed-map .ed-gpin:focus-visible .ed-pin-label,
+  .ed-map .leaflet-marker-icon:focus-visible .ed-pin-label {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px var(--color-surface);
+  }
+  .ed-map.leaflet-container .leaflet-control-attribution {
+    background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+    color: var(--color-muted);
+    font-size: 11px;
+  }
+  .ed-map.leaflet-container .leaflet-control-attribution a {
+    color: var(--color-link);
+    text-decoration: underline;
+  }
+  .ed-map.leaflet-container .leaflet-bar a {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    border-color: var(--color-line);
+  }
+  @media (pointer: coarse) {
+    .ed-map.leaflet-container .leaflet-bar a {
+      width: 44px;
+      height: 44px;
+      line-height: 44px;
+    }
+  }
+}
+
+/* A device with a sign-out waiting to finish shows nothing of the app, only the cover (PendingSignOut). */
+html[data-signing-out] body > :not([data-shell="pending-sign-out"]) {
+  visibility: hidden;
+}
+
+/*
+ * The PDF viewer's text layer (PdfViewer), from pdf.js's own viewer styles: each word sits over the drawn page at
+ * its place, transparent, so screen readers read it and a person can select and copy it.
+ */
+/* pdf.js sizes the text layer to the unturned page, rounded down to these steps. Unset, the size is dropped and a
+   turned page's words land beside the drawing. */
+.pdf-page {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+}
+.pdf-page .textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  text-align: initial;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+}
+/* A rotated page (a scan saved sideways or upside down): pdf.js lays the words out unrotated and leaves the turn to CSS. */
+.pdf-page .textLayer[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.pdf-page .textLayer[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.pdf-page .textLayer[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.pdf-page .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+.pdf-page .textLayer > :not(.markedContent),
+.pdf-page .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+}
+.pdf-page .textLayer span.markedContent {
+  top: 0;
+  height: 0;
+}
+.pdf-page .textLayer ::selection {
+  background: rgb(0 0 255 / 0.25);
+}
+
+/* A page made for paper (the detail roster): only the page itself prints, not the bars and navigation around it. */
+@media print {
+  [data-shell="app"]:has([data-print-page]) {
+    position: static !important;
+    overflow: visible !important;
+  }
+  /* The training banner stays, so a training printout cannot pass for a real record. */
+  [data-shell="app"]:has([data-print-page]) > :not(main, [data-training-banner]) {
+    display: none !important;
+  }
+  [data-shell="app"]:has([data-print-page]) > main {
+    max-width: none;
+    overflow: visible !important;
+    padding: 0;
+  }
+}

@@ -1,0 +1,159 @@
+name: Release
+
+# On a version tag (v1.2.0): builds the release tarball from the tagged commit and publishes it on the GitHub release
+# with its SHA-256 checksum, as signal-90-<tag>.tar.gz and signal-90-<tag>.tar.gz.sha256. scripts/update.sh checks a
+# tarball against the .sha256 beside it before unpacking, and refuses it when the checksum is missing or differs. The
+# release text is the version's What's new notes (src/content/whats-new/<version>.md); a tag without them fails. The
+# same tarball is also published as signal-90.tar.gz (and its .sha256), a name every release shares, so
+# releases/latest/download/signal-90.tar.gz is always the newest release (UPDATE_SOURCE in an install's .env).
+#
+# It also builds the app's Docker image and publishes it on GitHub's registry under the repository's own name, such
+# as ghcr.io/pineops/signal90:<tag> (and :latest). The tarball carries the image's digest in release-image, so the
+# tarball's checksum covers it: an install with UPDATE_FROM=image pulls exactly that image instead of building
+# (scripts/update.sh).
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  gate:
+    name: Release gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      # Only a commit that passed CI and a full browser test run is released.
+      - name: Check CI and the browser tests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release-gate.mjs "$GITHUB_SHA"
+
+  image:
+    name: Release image
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the release notes first
+        # Before anything is published, so a tag the release job would refuse never moves :latest.
+        run: |
+          notes="src/content/whats-new/${GITHUB_REF_NAME#v}.md"
+          [ -f "$notes" ] || { echo "::error::$notes is missing. Every release needs its What's new notes."; exit 1; }
+      - name: Name the image
+        id: name
+        # Registry names are lowercase.
+        run: echo "repo=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and publish the image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          build-args: SOURCE_REPO_URL=${{ github.server_url }}/${{ github.repository }}
+          tags: |
+            ${{ steps.name.outputs.repo }}:${{ github.ref_name }}
+            ${{ !contains(github.ref_name, '-') && format('{0}:latest', steps.name.outputs.repo) || '' }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Pin it by digest
+        id: ref
+        env:
+          REPO: ${{ steps.name.outputs.repo }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No image digest from the build."; exit 1; }
+          echo "ref=$REPO@$DIGEST" | tee -a "$GITHUB_OUTPUT"
+
+  release:
+    name: Release tarball and checksum
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Find the release notes
+        run: |
+          notes="src/content/whats-new/${GITHUB_REF_NAME#v}.md"
+          if [ ! -f "$notes" ]; then
+            echo "::error::$notes is missing. Every release needs its What's new notes."
+            exit 1
+          fi
+          echo "NOTES=$notes" >> "$GITHUB_ENV"
+      - name: Add the database changes to the release text
+        run: |
+          # The migrations this release adds since the previous tag (all of them when there is no earlier tag).
+          # A final release is compared with the previous final release, never a test tag (v1.3.0-rc.1).
+          exclude=()
+          if [[ "$GITHUB_REF_NAME" != *-* ]]; then exclude=(--exclude '*-*'); fi
+          prev=$(git describe --tags --abbrev=0 "${exclude[@]}" "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          if [ -n "$prev" ]; then
+            added=$(git diff --name-only --diff-filter=A "$prev" HEAD -- 'src/db/migrations/*.sql')
+          else
+            added=$(git ls-files 'src/db/migrations/*.sql')
+          fi
+          { cat "$NOTES"; echo; echo; node scripts/release-body.mjs $added; } > release-notes.md
+          echo "NOTES=release-notes.md" >> "$GITHUB_ENV"
+      - name: Build the tarball and its checksum
+        env:
+          IMAGE: ${{ needs.image.outputs.ref }}
+        run: |
+          name="signal-90-${GITHUB_REF_NAME}"
+          git archive --format=tar --prefix="$name/" -o "$name.tar" HEAD
+          # The image this release published, pinned by digest, for installs that pull instead of building.
+          mkdir -p "extra/$name"
+          echo "$IMAGE" > "extra/$name/release-image"
+          tar --append -f "$name.tar" -C extra "$name/release-image"
+          gzip -n "$name.tar"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          cat "$name.tar.gz.sha256"
+          # The same file under the name every release shares, for the latest-release address.
+          cp "$name.tar.gz" signal-90.tar.gz
+          sha256sum signal-90.tar.gz > signal-90.tar.gz.sha256
+      - name: Publish them on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="signal-90-${GITHUB_REF_NAME}"
+          files=("$name.tar.gz" "$name.tar.gz.sha256" signal-90.tar.gz signal-90.tar.gz.sha256)
+          flags=()
+          # A test tag (v1.2.0-rc.1) is a pre-release: never the latest release, and without the shared-name files.
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            files=("$name.tar.gz" "$name.tar.gz.sha256")
+            flags=(--prerelease)
+          fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+            # A release made by hand gets the migration list and rollback warning too.
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$NOTES"
+            # An existing test release made by hand is marked a pre-release too, so it is never the latest release.
+            if [[ ${#flags[@]} -gt 0 ]]; then gh release edit "$GITHUB_REF_NAME" --prerelease; fi
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" "${flags[@]}" --title "$GITHUB_REF_NAME" --notes-file "$NOTES"
+          fi

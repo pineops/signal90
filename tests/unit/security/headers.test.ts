@@ -1,0 +1,90 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { NextConfig } from "next";
+import { HSTS } from "@/lib/csp";
+import { describe, expect, test } from "vitest";
+
+/** next.config.mjs is plain JavaScript (no types), so it is loaded by path. */
+const loadConfig = async () => ((await import(pathToFileURL(resolve("next.config.mjs")).href)) as { default: NextConfig }).default;
+
+/** Anti-framing (clickjacking) and basic hardening headers on every response. HSTS: hsts.test.ts. Page CSP: csp.test.ts. */
+describe("security headers", () => {
+  test("next.config sends the anti-framing and hardening headers on every path", async () => {
+    const rules = await (await loadConfig()).headers!();
+    const all = rules.find((r) => r.source === "/:path*");
+    expect(all).toBeTruthy();
+    const h = Object.fromEntries(all!.headers.map((x) => [x.key.toLowerCase(), x.value]));
+    expect(h["content-security-policy"]).toBe("frame-ancestors 'none'");
+    expect(h["x-frame-options"]).toBe("DENY");
+    expect(h["x-content-type-options"]).toBe("nosniff");
+    expect(h["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+    expect(h["permissions-policy"]).toBe("camera=(), microphone=(), geolocation=(self), payment=()");
+    // The app is also served over plain HTTP on a LAN install, so HSTS is not on every response.
+    expect(h["strict-transport-security"]).toBeUndefined();
+  });
+
+  test("no X-Powered-By header", async () => {
+    expect((await loadConfig()).poweredByHeader).toBe(false);
+  });
+
+  test("the request proxy passes on the largest upload whole: Next cuts bodies past its limit (10 MB unless set)", async () => {
+    const { MAX_FILE_BYTES } = await import("@/domain/files/files");
+    const { MAX_LOGO_BYTES } = await import("@/domain/settings/logo");
+    const { UPLOAD_ENVELOPE } = await import("@/app/api/v1/files");
+    const limit = (await loadConfig()).experimental?.proxyClientMaxBodySize;
+    expect(typeof limit).toBe("number");
+    expect(limit).toBeGreaterThanOrEqual(Math.max(MAX_FILE_BYTES, MAX_LOGO_BYTES) + UPLOAD_ENVELOPE);
+  });
+
+  test("next.config sends no HSTS of its own: the app's comes from the proxy, for its public host only, with Caddy's value", async () => {
+    const rules = await (await loadConfig()).headers!();
+    // A rule keyed on X-Forwarded-Proto would pin any host that reaches the app over HTTPS, an alias included.
+    expect(rules.filter((r) => r.headers.some((x) => x.key.toLowerCase() === "strict-transport-security"))).toEqual([]);
+    expect(await readFile("docker/caddy/Caddyfile.https", "utf8")).toContain(`Strict-Transport-Security "${HSTS}"`);
+  });
+
+  test("a file opened from Management, Files keeps its own sandboxing policy, the same as the route's", async () => {
+    const rules = await (await loadConfig()).headers!();
+    const { FILE_VIEW_CSP } = (await import(pathToFileURL(resolve("next.config.mjs")).href)) as { FILE_VIEW_CSP: string };
+    const { inlineFile } = await import("@/app/api/v1/files");
+    expect(inlineFile(Buffer.from("%PDF-1.4"), "application/pdf", "map.pdf").headers.get("content-security-policy")).toBe(FILE_VIEW_CSP);
+    expect(FILE_VIEW_CSP).toMatch(/^sandbox;/);
+    expect(FILE_VIEW_CSP).not.toMatch(/allow-scripts|script-src/);
+    const at = rules.findIndex((r) => r.source === "/api/v1/files/:id");
+    expect(at).toBeGreaterThan(rules.findIndex((r) => r.source === "/:path*"));
+    expect(rules[at].headers).toEqual([{ key: "Content-Security-Policy", value: FILE_VIEW_CSP }]);
+  });
+
+  test("the W-9 file keeps its own sandboxing policy: a later rule wins over the site-wide one, the same as the route's", async () => {
+    const rules = await (await loadConfig()).headers!();
+    const { W9_FILE_CSP } = (await import(pathToFileURL(resolve("next.config.mjs")).href)) as { W9_FILE_CSP: string };
+    const { inlinePdf } = await import("@/app/api/v1/files");
+    expect(inlinePdf(Buffer.from("%PDF-1.4"), "W-9.pdf").headers.get("content-security-policy")).toBe(W9_FILE_CSP);
+    expect(W9_FILE_CSP).toMatch(/^sandbox;/);
+    expect(W9_FILE_CSP).toContain("default-src 'none'");
+    expect(W9_FILE_CSP).not.toMatch(/allow-scripts|script-src/);
+    for (const source of ["/api/v1/me/w9", "/api/v1/users/:id/w9"]) {
+      const at = rules.findIndex((r) => r.source === source);
+      expect(at, source).toBeGreaterThan(rules.findIndex((r) => r.source === "/:path*"));
+      expect(rules[at].headers).toEqual([{ key: "Content-Security-Policy", value: W9_FILE_CSP }]);
+    }
+  });
+
+  test("Caddy sends HSTS on its HTTPS site only, never on the plain-LAN config or the HTTP redirect", async () => {
+    const https = await readFile("docker/caddy/Caddyfile.https", "utf8");
+    const lan = await readFile("docker/caddy/Caddyfile.lan", "utf8");
+    const site = https.slice(https.indexOf("{$SITE_DOMAIN} {"), https.indexOf("http:// {"));
+    expect(site).toMatch(/Strict-Transport-Security "max-age=\d+/);
+    expect(https.slice(https.indexOf("http:// {"))).not.toMatch(/Strict-Transport-Security/);
+    expect(lan).not.toMatch(/Strict-Transport-Security/);
+  });
+
+  test("Caddy answers anything but GET and HEAD on Next's static files with 405, before the app (ZAP 2026-12-01)", async () => {
+    for (const file of ["docker/caddy/Caddyfile.https", "docker/caddy/Caddyfile.lan"]) {
+      const caddy = await readFile(file, "utf8");
+      expect(caddy, file).toMatch(/@staticWrite \{\s*path \/_next\/static\/\*\s*not method GET HEAD\s*\}/);
+      expect(caddy, file).toContain("respond @staticWrite 405");
+    }
+  });
+});

@@ -1,0 +1,325 @@
+name: CI
+
+# Every pull request and every push to main: type check, lint (with the SonarCloud rules), unit and integration tests,
+# and the privacy scan (SonarCloud also analyzes the pull request on its own). Every night: every browser spec and flow on main, with an issue
+# opened (or commented on) when they fail and closed when they pass again. On demand (Actions, CI, Run workflow):
+# browser tests (every spec, or the spec files given), or the manual screenshots and PDFs, returned as a download.
+#
+# The slow parts run on several machines at once: the static checks, the unit tests and 4 integration test shards, and
+# 3 browser test shards. The "Tests" and "Browser tests" jobs pass only when every part passed; branch protection and
+# the release gate (scripts/release-gate.mjs) look for those two names, so keep them.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # 08:17 UTC, early morning in the agency's time zone. Off the hour: GitHub delays or drops scheduled runs at the start of each hour.
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "What to run"
+        type: choice
+        options: [browser-tests, manuals]
+        default: browser-tests
+      specs:
+        description: "Browser tests: spec files separated by spaces (empty runs every spec and flow)"
+        required: false
+        default: ""
+      chapters:
+        description: "Manuals: chapters to retake, separated by spaces, such as deputy/05 (empty retakes every one)"
+        required: false
+        default: ""
+
+concurrency:
+  # Each manual task has its own group, so starting one never cancels the other.
+  group: ci-${{ github.event_name }}-${{ inputs.task || 'auto' }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: Static checks
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm run lint:sonar
+
+  unit:
+    name: Unit tests
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm rebuild embedded-postgres @embedded-postgres/linux-x64
+      - run: npm run test:unit
+
+  # Vitest splits the integration test files between the shards; each shard runs its files one after another, each
+  # file with its own Postgres, as the whole suite does on one machine.
+  integration:
+    name: Integration tests ${{ matrix.shard }}/${{ strategy.job-total }}
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm rebuild embedded-postgres @embedded-postgres/linux-x64
+      - run: npm run test:integration -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  tests:
+    name: Tests
+    needs: [static, unit, integration]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          STATIC: ${{ needs.static.result }}
+          UNIT: ${{ needs.unit.result }}
+          INTEGRATION: ${{ needs.integration.result }}
+        run: |
+          echo "Static checks: $STATIC. Unit tests: $UNIT. Integration tests, every shard: $INTEGRATION."
+          [ "$STATIC" = success ] && [ "$UNIT" = success ] && [ "$INTEGRATION" = success ]
+
+  privacy:
+    name: Privacy scan
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      # The terms live in the PRIVACY_TERMS secret, one per line, never in the repo. A pull request from a fork gets
+      # no secrets, so it is checked for key patterns only. Each commit's own additions and every commit message are
+      # scanned, so a term added and removed again is still caught. Matches are counted, never printed, because the
+      # log is public.
+      - name: Scan new lines and commit messages
+        env:
+          PRIVACY_TERMS: ${{ secrets.PRIVACY_TERMS }}
+          FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          keys='sk_(live|test)_[A-Za-z0-9]{10,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|github''_pat_[A-Za-z0-9_]{20,}|BEGIN [A-Z ]*PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}'
+          # The repository owner's public GitHub identity is allowed (it is in merge commit messages). GitHub names
+          # hold only letters, digits and hyphens, so the name is safe in the sed pattern.
+          strip="s/[0-9]*\\+?$REPO_OWNER@users\\.noreply\\.github\\.com//g; s/$REPO_OWNER//g"
+          if [ -n "$PRIVACY_TERMS" ]; then
+            terms=$(printf '%s\n' "$PRIVACY_TERMS" | tr -d '\r' | grep -v '^[[:space:]]*$' | paste -sd'|')
+          elif [ "$FROM_FORK" = "true" ]; then
+            echo "::notice::A pull request from a fork gets no secrets, so only key patterns are checked."
+            terms=""
+          else
+            echo "::error::The PRIVACY_TERMS secret is not set."
+            exit 1
+          fi
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            BASE_SHA=$(git rev-list --max-parents=0 HEAD | tail -n 1)
+          fi
+          base=$(git merge-base "$BASE_SHA" HEAD)
+          # The added lines of a patch, without its headers: inside each hunk, a line with a "+" in the hunk's prefix
+          # columns (one per parent, so a merge's combined diff counts too).
+          added_lines() {
+            awk '/^diff --/ { h = 0; next } /^@@+ / { match($0, /^@+/); n = RLENGTH - 1; h = 1; next } h && index(substr($0, 1, n), "+") { print substr($0, n + 1) }'
+          }
+          # Each commit's own additions, every merge the branch brings (side-branch merges included) against its first
+          # parent (what the merge brought in, even when a later commit removes it again), and the net change against
+          # the base.
+          added=$({
+            git log -p -U0 --cc --format= "$base..HEAD"
+            git rev-list --merges "$base..HEAD" | while IFS= read -r merge; do git diff -U0 "$merge^1" "$merge"; done
+            git diff -U0 "$base" HEAD
+          } | added_lines)
+          messages=$(git log --format='%an %ae%n%B' "$base..HEAD")
+          # Lines of $1 that match the extended pattern $2, ignoring case, after the allowed identity is removed.
+          count() { printf '%s\n' "$1" | sed -E "$strip" | grep -c -i -E "$2" || true; }
+          term_lines=0
+          term_messages=$(count "$messages" "co-authored-by")
+          if [ -n "$terms" ]; then
+            term_lines=$(count "$added" "$terms")
+            term_messages=$(count "$messages" "$terms|co-authored-by")
+          fi
+          key_lines=$(printf '%s\n' "$added" | grep -c -E "$keys" || true)
+          key_messages=$(printf '%s\n' "$messages" | grep -c -E "$keys" || true)
+          if [ "$term_lines$term_messages$key_lines$key_messages" != "0000" ]; then
+            echo "::error::Private terms or key patterns found: $term_lines added lines and $term_messages commit message lines with a term, $key_lines added lines and $key_messages commit message lines with a key pattern. Run the scan locally to see them."
+            exit 1
+          fi
+          echo "No private terms or key patterns in $(git rev-list --count "$base..HEAD") commits."
+
+  # Every spec and flow runs on 3 machines, each taking every third spec file (scripts/e2e-shard.mjs); spec files given
+  # by hand run on one machine. Each shard runs its specs in lanes, as scripts/e2e-all.sh does on one machine.
+  e2e-shards:
+    name: Browser tests ${{ matrix.shard }}/${{ strategy.job-total }}
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.task == 'browser-tests')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.specs != '' && '[1]' || '[1, 2, 3]') }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm rebuild embedded-postgres @embedded-postgres/linux-x64
+      - run: npx playwright install --with-deps chromium
+      - name: Run the specs
+        env:
+          SPECS: ${{ inputs.specs }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        # SPECS is split into file names on purpose. The failed specs are passed on for the nightly issue.
+        run: |
+          set +e
+          scripts/e2e-all.sh $SPECS
+          code=$?
+          mkdir -p .local-preview/e2e-shard
+          cat .local-preview/e2e-all/*/summary.txt 2>/dev/null | sed -n 's/^Failed ([0-9]*): //p' | tail -n 1 > .local-preview/e2e-shard/failed.txt
+          exit $code
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failed-${{ matrix.shard }}
+          path: .local-preview/e2e-shard/failed.txt
+          retention-days: 1
+          overwrite: true
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: .local-preview/e2e-all
+          retention-days: 7
+          overwrite: true
+
+  e2e:
+    name: Browser tests
+    needs: e2e-shards
+    if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.task == 'browser-tests'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      failed: ${{ steps.failed.outputs.failed }}
+    steps:
+      # A shard that stopped before its specs ran has no list; the nightly issue then points to the run.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: e2e-failed-*
+          path: failed
+      - name: Collect the failed specs
+        id: failed
+        run: echo "failed=$(find failed -name failed.txt -exec cat {} + 2>/dev/null | paste -sd ' ' -)" >> "$GITHUB_OUTPUT"
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.e2e-shards.result }}
+        run: |
+          echo "Browser tests, every shard: $SHARDS."
+          [ "$SHARDS" = success ]
+      # Marks a run that covered every spec and flow, which the release gate (scripts/release-gate.mjs) looks for. A run
+      # of chosen spec files, or any other manual task, does not get it.
+      - name: Every spec ran
+        if: success() && (github.event_name == 'schedule' || (inputs.task == 'browser-tests' && inputs.specs == ''))
+        run: echo "Every browser spec and flow ran and passed."
+
+  nightly-issue:
+    name: Nightly issue
+    needs: e2e
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, comment on or close the nightly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.e2e.result }}
+          FAILED: ${{ needs.e2e.outputs.failed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          label=nightly
+          gh label create "$label" --color B60205 --description "The nightly browser tests failed" --force > /dev/null
+          open=$(gh issue list --label "$label" --state open --json number --jq '.[0].number // empty')
+          day=$(date -u +%Y-%m-%d)
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --body "Passing again on $day: $RUN_URL"
+              gh issue close "$open"
+            fi
+            exit 0
+          fi
+          body=$(printf '%s\n\n%s\n\n%s\n\n%s' \
+            "The nightly browser tests on main did not pass on $day ($RESULT)." \
+            "Failed specs: ${FAILED:-see the run}" \
+            "Run, with the results to download: $RUN_URL" \
+            "Rerun these: Actions, CI, Run workflow, browser-tests, with the spec files above.")
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "Nightly browser tests failed" --label "$label" --body "$body"
+          fi
+
+  manuals:
+    name: Manuals
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'manuals'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm rebuild embedded-postgres @embedded-postgres/linux-x64
+      - run: npx playwright install --with-deps chromium
+      - name: Take the screenshots
+        env:
+          CHAPTERS: ${{ inputs.chapters }}
+        # CHAPTERS is split into chapter names on purpose.
+        run: |
+          if [ -n "$CHAPTERS" ]; then scripts/capture-local.sh --only $CHAPTERS; else scripts/capture-local.sh; fi
+      - name: Build the PDFs
+        run: npx tsx --tsconfig tsconfig.node.json scripts/build-manuals.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manuals
+          path: |
+            docs/manuals/images
+            docs/manuals/pdf
+          retention-days: 14

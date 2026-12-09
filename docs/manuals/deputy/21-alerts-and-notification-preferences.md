@@ -1,0 +1,17 @@
+# Alerts and your alert choices
+
+1. Choose the bell to open **Alerts**. On a phone it is at the top of **Home**; on a computer it is in the top bar. Openings, changes, billing reminders and payments show here.
+
+   ![Alerts](../images/deputy/21-alerts-and-notification-preferences-1-phone.webp)
+
+2. To choose how you are told, open **Profile** and find **Alerts**. Each alert has an **Email** and a **Push** box. Untick the ones you do not want. **Select all** and **Unselect all**, above the first alert, turn every alert's **Email** and **Push** on or off at once and save straight away. The list includes **Your backup turn gets a new deadline**, **Your cancellation request is decided**, **An ops plan is due soon** and **An ops plan is overdue**. If you manage a vendor, the list also has **A vendor sends a detail request** and **A vendor changes a request or detail**.
+
+   ![Alert choices on Profile](../images/deputy/21-alerts-and-notification-preferences-2-desktop.webp)
+
+3. Some boxes are greyed out with **Turned off by your agency**. The agency switched that channel off for everyone, so your choice cannot turn it on. Your own choices still apply to everything else.
+4. Under **Quiet hours**, tick **Hold push alerts during quiet hours** and set the times. Choose **Save quiet hours**.
+5. At the top of **Profile**, under **This device**, turn on **Push alerts** for this phone or computer. On a computer, the **Push** switch in the top bar does the same. Do this once on each device; turning it off here leaves your other devices as they are.
+
+Before a detail you are on starts, you get a reminder (72 and 24 hours before, unless your agency or the detail set other times). It has the date and time, the place with an **Open in Maps** link in your saved maps app, your position and pay, the description, any reminder note, the officer safety notes and the site contact. You still get it while you have offered your spot. To stop the email or push, untick **Reminders before a detail you are on starts**.
+
+Every alert also goes to your in-app inbox, whatever you choose. Coordinator messages always reach you.

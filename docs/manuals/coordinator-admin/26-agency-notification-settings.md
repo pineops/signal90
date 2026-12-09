@@ -1,0 +1,24 @@
+# Agency notification settings
+
+Switch Email and Push on or off for each kind of alert and each group: vendors, deputies and personnel, and coordinators and admins.
+
+1. Open **Management**, then **Notifications**.
+2. Each row is one kind of alert, such as **Detail changed** or **Detail canceled**. Turn the switch for a group's Email or Push on or off. A dash means that group never gets that alert.
+
+   ![Notification settings](../images/coordinator-admin/26-agency-notification-settings-1-desktop.webp)
+
+3. Changes save as you go.
+
+While your agency does not use W-9s, the W-9 alert rows are hidden. Their switches are kept and come back as they were when W-9s are turned back on.
+
+## What people see
+
+- When a switch is on, each person's own alert choices still apply.
+- When a switch is off, their Profile shows that box greyed out with **Turned off by your agency**.
+- A coordinator or admin who works a detail gets the same alerts as a deputy about it, under the **Deputies and personnel** switches. For an alert both groups get (ops plans, messages, an invoice email that failed), one about their own work (their ops plan as Incident Commander, their invoice, a message to them) goes out if either their group's switch or the **Deputies and personnel** switch is on.
+- The in-app inbox always keeps a record.
+- Sign-in codes, invites, password resets and the invoice email itself are always on.
+- Messages from coordinators go by email and push whatever the switches and each person's own choices. Push reaches only devices where the person turned on **Push alerts**, and while outgoing email is paused the email is kept in the **Outbox** instead of sent.
+- The notice that someone's account was suspended goes only to their in-app inbox, never by email or push.
+
+To change what an email says, rather than whether it goes, see [Email messages](36-email-messages.md).

@@ -1,0 +1,1 @@
+ALTER TABLE "jobs" ADD COLUMN "backup_turn_minutes" integer;

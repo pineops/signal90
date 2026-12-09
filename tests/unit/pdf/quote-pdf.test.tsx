@@ -1,0 +1,88 @@
+import { describe, expect, test } from "vitest";
+import { PDFParse } from "pdf-parse";
+import { renderInvoicePdf, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
+import { pdfPageImages } from "@/lib/pdf/pdf-pages";
+import { renderQuotePdf, type QuoteDeputy } from "@/lib/pdf/quote-pdf";
+import { agencyInstant } from "@/domain/time/agency-time";
+
+function page(over: Partial<InvoicePdfData> = {}): InvoicePdfData {
+  return {
+    number: "Quote for detail #17",
+    revision: 0,
+    kind: "detail",
+    issuedAt: agencyInstant(2026, 12, 1, 9, 0),
+    vendor: { name: "Lakeside Stadium", billingEmails: ["ap@lakeside.example"] },
+    job: { number: 17, title: "Stadium security", location: "100 Main St, Cedar Springs", startAt: agencyInstant(2026, 12, 4, 17, 30), endAt: agencyInstant(2026, 12, 4, 21, 30) },
+    payee: { name: "Dana Whitaker", mailingAddress: "12 Oak Lane\nCedar Springs, FL 32403", email: "dana@example.test" },
+    agency: { name: "Bayside County Sheriff's Office", sheriffName: "", address: "", phone: "", website: "", logo: null },
+    workedMinutes: 240,
+    minutes: 240,
+    minimumMinutes: 240,
+    rateCents: 7500,
+    totalCents: 30000,
+    paid: null,
+    replyTo: "billing@sheriff.example",
+    ...over,
+  };
+}
+
+async function read(pdf: Buffer): Promise<{ text: string; pages: number }> {
+  const parser = new PDFParse({ data: new Uint8Array(pdf) });
+  try {
+    const r = await parser.getText();
+    return { text: r.text, pages: r.total };
+  } finally {
+    await parser.destroy();
+  }
+}
+
+const deputy = (over: Partial<QuoteDeputy> = {}): QuoteDeputy => ({ page: page(), w9Note: null, w9: null, ...over });
+
+describe("renderQuotePdf", () => {
+  test("a cover with each deputy and the total, then a Quote page per deputy", async () => {
+    const lee = page({ payee: { name: "Lee Park", mailingAddress: "", email: "lee@example.test" }, minutes: 300, workedMinutes: 300, totalCents: 37500 });
+    const pdf = await renderQuotePdf({ preparedAt: agencyInstant(2026, 12, 1, 9, 0), deputies: [deputy(), deputy({ page: lee })], totalCents: 67500 });
+    expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+    const { text, pages } = await read(pdf);
+    expect(pages).toBe(3);
+    expect(text).toContain("Quote, prepared Tue, Dec 1, 2026");
+    expect(text).toContain("Detail #17");
+    expect(text).toContain("Billed to Lakeside Stadium");
+    expect(text).toContain("$675.00");
+    expect(text).toContain("Quote for detail #17");
+    expect(text).toContain("Hours scheduled");
+    expect(text).toContain("Mailing address not on file");
+    expect(text).toContain("Estimate from the scheduled hours. The invoice sent after the detail is the amount due.");
+    expect(text).not.toContain("Total due");
+    expect(text).not.toContain("Hours worked");
+    expect(text).not.toMatch(/\bInvoice\b/);
+  });
+
+  test("a W-9 follows its deputy's page; a deputy without one gets the line instead", async () => {
+    const w9 = await renderInvoicePdf(page({ number: "W9-STAND-IN" }));
+    const lee = page({ payee: { name: "Lee Park", mailingAddress: "1 Elm St", email: "lee@example.test" } });
+    const pdf = await renderQuotePdf({ preparedAt: new Date(), deputies: [deputy({ w9 }), deputy({ page: lee, w9Note: "No W-9 on file" })], totalCents: 60000 });
+    const { text, pages } = await read(pdf);
+    // Cover, Dana's page, her W-9 (drawn as an image, so its words are not text), Lee's page.
+    expect(pages).toBe(4);
+    expect(text).not.toContain("W9-STAND-IN");
+    expect(text.match(/No W-9 on file/g)).toHaveLength(1);
+  });
+
+  test("a W-9 file that cannot be read leaves a line on the deputy's page", async () => {
+    const pdf = await renderQuotePdf({ preparedAt: new Date(), deputies: [deputy({ w9: Buffer.from("%PDF-1.4\nnot really a form") })], totalCents: 30000 });
+    const { text, pages } = await read(pdf);
+    expect(pages).toBe(2);
+    expect(text).toContain("The W-9 on file could not be added.");
+  });
+});
+
+describe("pdfPageImages", () => {
+  test("draws each page as a PNG at the page's own size", async () => {
+    const [img, ...rest] = await pdfPageImages(await renderInvoicePdf(page()));
+    expect(rest).toHaveLength(0);
+    expect(img.png.subarray(1, 4).toString()).toBe("PNG");
+    expect(Math.round(img.width)).toBe(612);
+    expect(Math.round(img.height)).toBe(792);
+  });
+});

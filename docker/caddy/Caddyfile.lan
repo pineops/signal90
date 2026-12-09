@@ -1,0 +1,30 @@
+# Proxies in front of Caddy (a Cloudflare tunnel or Cloudflare's proxy) whose word on the visitor's address is believed:
+# CADDY_TRUSTED_PROXIES in .env, ranges separated by spaces or private_ranges (docs/self-hosting.md). Unset: no one,
+# and the address that connected to Caddy is the visitor's. From a trusted proxy the visitor's address is
+# CF-Connecting-IP, else X-Forwarded-For read from the right past the trusted proxies.
+{
+	servers {
+		trusted_proxies static {$CADDY_TRUSTED_PROXIES}
+		trusted_proxies_strict
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+# Used only when SITE_DOMAIN is empty: plain HTTP on port 80, for an install with no domain name, reachable only on
+# the local network. Passwords and sign-in codes cross the network unencrypted; prefer a domain (Caddyfile.https).
+:80 {
+	encode zstd gzip
+
+	# Next's static files are read-only: anything but GET and HEAD is refused here, as Next itself answers it with a 500.
+	@staticWrite {
+		path /_next/static/*
+		not method GET HEAD
+	}
+	respond @staticWrite 405
+
+	reverse_proxy web:3000 {
+		# The one client address the app believes (web trusts this header only from Caddy's network): the visitor's,
+		# as settled above.
+		header_up X-Forwarded-For {client_ip}
+	}
+}

@@ -1,0 +1,38 @@
+# Billing a detail
+
+After a detail ends, you bill the vendor from Signal 90. If you bill the scheduled hours, the invoice goes straight to the vendor. If you change the hours, a coordinator reviews it first. (Your agency can also choose to review every invoice; the button on the form tells you which will happen.)
+
+1. Open **Billing**. **To bill** lists your details that have ended. Home also shows **Ready to bill**, and a banner at the top with **Go to billing** while anything is waiting to be billed. Choose **Review and send invoice**.
+
+   ![Billing, To bill](../images/deputy/14-billing-a-detail-1-phone.webp)
+
+2. Check **Hours worked**. The **Start** and **End** are filled in from the detail. **Billed** shows the hours after rounding up to 15 minutes and the 4-hour minimum, then the **Rate** and the **Total**.
+
+   ![Bill this detail](../images/deputy/14-billing-a-detail-2-phone.webp)
+
+3. If you worked different hours, change **Start** or **End**, and pick a **Reason**: **Started late**, **Ended early** or **Vendor asked me to stay**. Changed hours go to a coordinator for review, so the button reads **Submit for review** instead of **Send invoice**.
+4. Under **Invoice**, tick **Attach my W-9** to send your W-9 with it, which emails your Social Security or tax ID number to the vendor, outside Signal 90's encryption, where it cannot be recalled. The box can be ticked only when you have an approved W-9. If the vendor needs a W-9 signed this year and yours is older, the form says so and the invoice goes without it. When the invoice goes out at once with no review and your W-9 can go, the button asks you to choose **Send with the W-9** first. A W-9 approved after you opened the form is not added by itself: reload the page to attach it. If one became able to go while the box was ticked, nothing is sent and you are asked to reload the page, so you can confirm it first. The card shows where the invoice goes and that questions go to the extra duty office.
+5. If the vendor paid you at the detail, tick **Paid at the detail** and enter the **Method** and any **Check or reference number**. The vendor gets the invoice marked Paid as a receipt. Only you can record this; a coordinator who bills for you cannot.
+
+   ![The rest of the bill form](../images/deputy/14-billing-a-detail-3-phone.webp)
+
+6. Choose **Send invoice** (or **Submit for review**). You need a mailing address in **Profile** first; it prints on the invoice. The invoice moves to **Waiting** until you are paid. If you ticked **Paid at the detail**, it goes straight to **Paid** instead, unless a coordinator reviews it first. Its label there says what happened:
+   - **Vendor's turn**: it went to the vendor by email.
+   - **Queued to send**: your agency sends this vendor's invoices weekly or monthly, so it goes with the next batch. Under **Waiting** it reads, for example, "Scheduled to send Fri, Dec 4, with the weekly send."
+   - **Approved, not sent**: this vendor does not get invoices by email, so it was approved but not sent. If the vendor pays you anyway, mark it received to close it.
+   - **In review**: a coordinator checks it first, then approves it or sends it back to you. A sent-back invoice shows **Returned**; bill it again from **To bill**. A re-bill always goes to a coordinator for review.
+
+   ![Billing, Waiting](../images/deputy/14-billing-a-detail-4-phone.webp)
+
+> Nothing can be billed before the detail's scheduled end time, and the end time you bill cannot be later than now. Times well past the schedule, or times that overlap another detail you billed, go to a coordinator for review, and the button reads **Submit for review**.
+
+> On the night clocks fall back, 1:00 to 1:59 AM happens twice, so a start or end in that hour cannot be billed. Enter 2:00 AM or later (or 12:59 AM or earlier) and say why in the reason.
+
+## Notes for future deputies
+
+Once a detail you are signed up for has started, you can leave a note for the next deputies, such as parking, check-in or what to bring.
+
+1. Open the detail. Under **Deputy notes**, choose **Add a note for future deputies**.
+2. Write the **Note for future deputies**. No personal details.
+3. If the detail has a location, pick what it **Applies to**: **This location** or **Every detail for this vendor**.
+4. Choose **Send for review**. A coordinator reviews it before other deputies see it, and you are told whether it was approved. Vendors never see it.

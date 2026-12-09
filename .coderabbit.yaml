@@ -1,0 +1,11 @@
+# CodeRabbit review settings.
+language: en-US
+reviews:
+  profile: chill
+  path_filters:
+    # Generated or binary files: manual screenshots and PDFs, the lockfile and migration snapshots.
+    - "!docs/manuals/**/*.png"
+    - "!docs/manuals/**/*.webp"
+    - "!docs/manuals/pdf/**"
+    - "!package-lock.json"
+    - "!src/db/migrations/meta/**"

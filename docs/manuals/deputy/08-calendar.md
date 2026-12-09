@@ -1,0 +1,16 @@
+# The calendar
+
+The calendar shows every detail you are allowed to see, by day.
+
+1. Open **Calendar**. From **Details**, the **List**, **Calendar** and **Map** buttons switch between the three views.
+2. Pick **Day**, **Week**, **Month** or **List**. Use the arrows to move to the previous or next day, week or month. **List** shows the details ahead, with no arrows. On a phone, tap a day to see its details.
+
+   ![The month calendar](../images/deputy/08-calendar-1-phone.webp)
+
+3. Each detail has a colored stripe and, in the month view, a small shape before its time. The **Key** under the calendar says what each color and shape means: **Open**, **Filled**, **Not released or held**, **Past** and **Canceled (struck through)**. **(you)** marks the details you are on.
+
+   ![The key](../images/deputy/08-calendar-2-phone.webp)
+
+4. Choose **Filters** to show only some details. It is the same panel as on **Details**, and the filters you set there carry over: for example **My details only**, **Open spots only**, **This week**, a status, a vendor or a **Person signed up**. **This week** narrows the details shown; the month stays on screen. **Sort by** is for the list only. Choose **Apply**.
+
+> The color is never the only clue. Every detail also says its status in words.

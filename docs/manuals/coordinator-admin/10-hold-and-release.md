@@ -1,0 +1,13 @@
+# Hold and Release
+
+A held detail stays unreleased. Deputies do not see it in their lists, except the people already on it and deputies who manage its vendor.
+
+1. Open the detail and choose **Manage this detail**. Under **Manage**, one button holds or releases it: **Hold** on a detail that is not held, **Release** on a held one. Neither shows once the detail has started. A held detail is off the open lists and takes no new sign-ups. People already on it keep their spots.
+2. On a series, choose whether it applies to this detail only or to this and the later ones.
+3. If the detail's normal release time is still ahead, you choose: **Release at the normal time** waits for the agency's usual release day and time, and **Release now** opens it for sign-up straight away.
+
+   ![Manage on a held detail](../images/coordinator-admin/10-hold-and-release-1-desktop.webp)
+
+> Holding a detail pays and tells no one. It only stops new sign-ups until you release it. While it is held, the people on it get no reminders. A vendor's payment hold is different; see [Vendors and payment holds](16-vendors-and-payment-holds.md). A confidential detail is never released, so it has no **Hold** or **Release**; see [Confidential details](35-confidential-details.md).
+
+When the agency opens details earlier by years of service, senior deputies can sign up before the normal release time. **Release now** still opens the detail for everyone at once. See [Settings](25-settings.md).

@@ -1,0 +1,164 @@
+# Signal 90 on one Linux machine: Caddy (HTTPS) in front of one web container, the worker and PostgreSQL. Files
+# (W-9s, contracts, ops plans, logos) are kept on disk in the files volume, shared by web, the worker and migrate.
+# Settings: .env holds Compose's own secrets (copy .env.example); app.env holds the app's settings (copy
+# app.env.example). Guide: docs/self-hosting.md.
+#
+#   docker compose up -d --build
+#
+# The migrate service runs the release step once (migrations, queue schema, built-in seed, demo data for training)
+# and exits; web and the worker start only after it succeeded. Compose runs one web instance on purpose: the API key
+# rate limit is kept per process.
+#
+# Several installs on one server: give each its own folder and, in its .env, its own COMPOSE_PROJECT_NAME and EDGE_SUBNET
+# (and EXTRA_DUTY_IMAGE if they run different versions), plus one shared Caddy and its TRUSTED_PROXY (docs/self-hosting.md).
+# Unset, each has today's single-install value.
+name: ${COMPOSE_PROJECT_NAME:-extra-duty}
+
+# Every container keeps at most five 10 MB log files, so a busy install cannot fill the disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app: &app
+  image: ${EXTRA_DUTY_IMAGE:-extra-duty}:${EXTRA_DUTY_TAG:-latest}
+  build: .
+  # The app's own settings. Later files win: docker/storage.env sets disk storage under /data, and app.env may
+  # override any of it (STORAGE_DRIVER=s3 and the S3_* settings for S3 storage). Compose reads .env (database
+  # passwords) for interpolation only; it never reaches web or the worker.
+  env_file:
+    - docker/storage.env
+    - app.env
+  # The same folder in every app container: the worker attaches W-9s and invoice PDFs, and migrate writes the demo
+  # files. FILES_PATH in .env makes it a folder on the host (a bind mount); unset, it is the named volume "files".
+  volumes:
+    - ${FILES_PATH:-files}:/data
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+# What web and the worker see besides the env files: the app's database role (rows only, never the owner). These
+# win over app.env. Storage settings are deliberately not here, so app.env can choose S3 instead of disk.
+x-app-env: &app-env
+  DATABASE_URL: postgres://extra_duty_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@postgres:5432/extra_duty
+  TRAINING_DATABASE_URL: postgres://extra_duty_app:${APP_DB_PASSWORD}@postgres:5432/extra_duty_training
+  # The mount point above. With disk storage, the entry point refuses to start if a storage folder is outside it
+  # (files there would be lost when the container is recreated).
+  FILES_MOUNT: /data
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: extra_duty_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: extra_duty
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Runs once, on the first start with an empty volume: the app role and the training database.
+      - ./docker/postgres/init.sh:/docker-entrypoint-initdb.d/10-extra-duty.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U extra_duty_owner -d extra_duty"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *logging
+    networks: [backend]
+
+  # The release step: exactly once per deploy, before web and the worker serve.
+  migrate:
+    <<: *app
+    restart: "no"
+    logging: *logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # The one app container with the owner role: the release step changes the schema.
+    environment:
+      <<: *app-env
+      ROLE: migrate
+      DATABASE_URL: postgres://extra_duty_owner:${POSTGRES_PASSWORD}@postgres:5432/extra_duty
+      TRAINING_DATABASE_URL: postgres://extra_duty_owner:${POSTGRES_PASSWORD}@postgres:5432/extra_duty_training
+    networks: [backend]
+
+  web:
+    <<: *app
+    environment:
+      <<: *app-env
+      ROLE: web
+      PORT: "3000"
+      # Only Caddy's network may set the client address (sign-in throttling keys on it): the edge network below, or
+      # the shared Caddy's network (docs/self-hosting.md). Unset, it follows EDGE_SUBNET.
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-${EDGE_SUBNET:-172.30.27.0/29}}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    logging: *logging
+    # web joins both networks. gw_priority 1 on backend makes backend its default route, so web's own traffic (S3,
+    # the AWS instance role at 169.254.169.254) leaves through backend and scripts/block-imds.sh, which blocks that
+    # address for the edge subnet, affects only Caddy.
+    networks:
+      backend:
+        gw_priority: 1
+      edge: {}
+
+  worker:
+    <<: *app
+    environment:
+      <<: *app-env
+      ROLE: worker
+    logging: *logging
+    networks: [backend]
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      # Healthy, not just started: the first requests would otherwise get 502 while Next prepares.
+      web:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      # A domain name: HTTPS, and every plain-HTTP request (by IP address too) redirects to it. Empty: plain HTTP on
+      # the local network only (see docs/self-hosting.md for why a domain is better).
+      SITE_DOMAIN: ${SITE_DOMAIN:-}
+      # Proxies in front of Caddy whose word on the visitor's address it believes (see .env.example). Unset: none.
+      CADDY_TRUSTED_PROXIES: ${CADDY_TRUSTED_PROXIES:-}
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        if [ -n "$$SITE_DOMAIN" ]; then exec caddy run --config /etc/caddy/Caddyfile.https --adapter caddyfile;
+        else exec caddy run --config /etc/caddy/Caddyfile.lan --adapter caddyfile; fi
+    volumes:
+      - ./docker/caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [edge]
+
+networks:
+  backend: {}
+  # Caddy and web only. If its range clashes with your network or another install, set EDGE_SUBNET in .env to a new
+  # range; TRUSTED_PROXY above follows it unless set on its own.
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-172.30.27.0/29}
+
+volumes:
+  postgres-data: {}
+  # Uploaded files: live in /data/live, training in /data/training. Back it up with the database.
+  files: {}
+  caddy-data: {}
+  caddy-config: {}

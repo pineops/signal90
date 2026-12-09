@@ -1,0 +1,2 @@
+# Keep LF line endings in the repo and in Windows checkouts: the shell scripts and tests expect them.
+* text=auto eol=lf
