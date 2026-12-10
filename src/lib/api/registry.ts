@@ -677,6 +677,14 @@ export const routes = define({
     response: record("The request."),
     status: 201,
   },
+  "POST /users/{id}/w9/received": {
+    tag: "Users",
+    summary: "Record a W-9 received outside Signal 90",
+    description: "Coordinators and admins, only while the agency keeps W-9s outside Signal 90. Records the person's W-9 as on file, signed on `signedOn` (YYYY-MM-DD, not in the future), with no file, as the Received form on their W-9 card does. It becomes their latest W-9, approved. The person is notified; audited.",
+    body: z.object({ signedOn: text }),
+    response: z.object({ id: text, status: text, signedOn: text }),
+    status: 201,
+  },
   "POST /users/{id}/w9/review": {
     tag: "Users",
     summary: "Approve or reject a person's W-9",
