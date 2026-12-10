@@ -36,6 +36,7 @@ export function invoiceSettingsProblem(email: Parameters<typeof emailConfigProbl
  * write to an admin instead. Exported for tests.
  */
 export function settingsAlertFor(problem: SettingsProblem, role: string): { body: string; link: string } {
+  if (!problem.adminOnly && role === "assistant_coordinator") return { body: `Ask a coordinator or admin to set ${problem.what} in Management, Settings, Billing and invoices before ${PURPOSE}.`, link: "/messages/new" };
   if (!problem.adminOnly) return { body: `Set ${problem.what} in Management, Settings, Billing and invoices before ${PURPOSE}.`, link: "/admin/settings/billing" };
   if (role === "admin") return { body: `Set ${problem.what} in Management, System, Email before ${PURPOSE}.`, link: "/admin/system/email" };
   return { body: `Ask an admin to set ${problem.what} in Management, System, Email before ${PURPOSE}.`, link: "/messages/new" };
