@@ -5,48 +5,12 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { useTestDb } from "../../setup/test-db";
 import { foldersUpTo } from "../../setup/migrations";
+import { STAFF_TYPES_0_18_0 } from "../../setup/staff-types-0-18-0";
 import { createDb } from "@/db/client";
 import { migrationsFolder } from "@/db/migrate";
 import { getSettings } from "@/domain/settings/settings";
 import { settings } from "@/db/schema";
 import { CATALOG, STAFF_GROUPS, type CatalogKey } from "@/domain/notifications/catalog";
-
-/** Every catalog type that listed the single staff group in 0.18.0 (catalog.ts at 582e43b). */
-const STAFF_TYPES_0_18_0 = [
-  "deputyNote.submitted",
-  "signup_request.new",
-  "invoice.review_waiting",
-  "invoice.batch_due",
-  "invoice.email_failed",
-  "server.backup_overdue",
-  "server.disk_low",
-  "settings.email_incomplete",
-  "payment_issue.opened",
-  "payment_issue.waiting_on",
-  "payment_issue.overdue",
-  "payment.issue_opened",
-  "vendor.request_submitted",
-  "vendor.request_edited",
-  "vendor.contract_expiring",
-  "ops_plan.due_soon",
-  "ops_plan.overdue",
-  "ops_plan.submitted",
-  "ops_plan.resubmitted",
-  "ops_plan.review_waiting",
-  "ops_plan.no_reviewers",
-  "ops_plan.agreed",
-  "ops_plan.due",
-  "auth.sign_in_code",
-  "auth.invite",
-  "auth.password_reset",
-  "settings.email_replaced",
-  "settings.test_email",
-  "message.received",
-  "message.ack_reminder",
-  "shift_request.new",
-  "hire_date_request.new",
-  "access_review.reminder",
-] as const satisfies readonly CatalogKey[];
 
 const SQL_FILE = join(process.cwd(), "src/db/migrations/0069_assistant_coordinator.sql");
 
