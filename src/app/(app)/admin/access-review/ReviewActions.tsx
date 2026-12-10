@@ -44,6 +44,7 @@ function ChangeEditor({ itemId, access, onClose }: Readonly<{ itemId: string; ac
         <FormField label="Role">
           <Select value={role} onChange={(e) => setRole(e.target.value as StaffRole)}>
             <option value="personnel">Personnel</option>
+            <option value="assistant_coordinator">Assistant coordinator</option>
             <option value="coordinator">Coordinator</option>
             {access.canAdmin || access.role === "admin" ? <option value="admin">Admin</option> : null}
           </Select>

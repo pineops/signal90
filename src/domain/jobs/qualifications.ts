@@ -4,7 +4,7 @@ import { qualificationRequests, qualifications, userQualifications, users } from
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
-import { assertNotOwnRequest } from "../auth/roles";
+import { assertNotOwnRecord, assertNotOwnRequest } from "../auth/roles";
 import { NotFoundError, RuleViolation, ValidationError } from "../errors";
 import { assertCanTouchRole } from "../users/users";
 
@@ -12,7 +12,10 @@ export type Qualification = typeof qualifications.$inferSelect;
 export type UserQualification = typeof userQualifications.$inferSelect;
 export type QualificationRequest = typeof qualificationRequests.$inferSelect;
 
-/** Flags on an admin account are changed only by admins, like the rest of that account. */
+/** An assistant coordinator's own flags are given or removed by someone else (owner decision 10). */
+const OWN_FLAGS = "You cannot give or remove your own special flags.";
+
+/** Flags on an account are changed only by those who may change the account (mayTouchRole). */
 /**
  * Also locks the person's row until commit, the lock an access review's change takes, so a grant or revoke never
  * lands between that review's before and after snapshots.
@@ -101,6 +104,7 @@ export async function grantQualification(
   tag?: { bulkId?: string },
 ): Promise<UserQualification> {
   assertCan(actor, "qualification.grant");
+  assertNotOwnRecord(actor, userId, OWN_FLAGS);
   await assertCanTouchUser(actor, tx, userId);
   const qualification = await getQualification(tx, qualificationId);
   if (!qualification.active) throw new ValidationError("This qualification is turned off.");
@@ -130,6 +134,7 @@ export async function revokeQualification(
   tag?: { bulkId?: string },
 ): Promise<UserQualification> {
   assertCan(actor, "qualification.grant");
+  assertNotOwnRecord(actor, userId, OWN_FLAGS);
   await assertCanTouchUser(actor, tx, userId);
   const before = await activeGrant(tx, userId, qualificationId);
   if (!before) throw new NotFoundError("This person does not hold that qualification.");

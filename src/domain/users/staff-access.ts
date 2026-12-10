@@ -14,7 +14,7 @@ import { buildEmail } from "../email-messages/store";
 import { NotFoundError, ValidationError } from "../errors";
 import { getSettings, getSettingsLocked } from "../settings/settings";
 import { cleanMailingAddress } from "./contact";
-import { assertCanTouchRole, getUserOrThrow } from "./users";
+import { assertCanTouchRole, getUserOrThrow, mayTouchRole } from "./users";
 
 /** Ties each person's audit entry to one bulk change (src/domain/users/bulk.ts). */
 export type BulkTag = { bulkId?: string };
@@ -96,9 +96,9 @@ export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: stri
 }
 
 /**
- * The accounts "Set deputies and coordinators to the agency address" covers: every active staff account (suspended ones included),
- * not vendors or deactivated accounts. Admin accounts only when an admin presses it. In id order; locked when about
- * to change them, not for the preview.
+ * The accounts "Set ... to the agency address" covers: every active staff account (suspended ones included) the actor
+ * may change, not vendors or deactivated accounts. Admin accounts only when an admin presses it; coordinator accounts
+ * not when an assistant coordinator does. In id order; locked when about to change them, not for the preview.
  */
 async function agencyAddressAccounts(actor: Actor, tx: Tx, lock: boolean) {
   const q = tx
@@ -107,7 +107,7 @@ async function agencyAddressAccounts(actor: Actor, tx: Tx, lock: boolean) {
     .where(and(ne(users.role, "vendor"), eq(users.active, true)))
     .orderBy(asc(users.id));
   const rows = lock ? await q.for("update") : await q;
-  return rows.filter((u) => u.role !== "admin" || actor.role === "admin");
+  return rows.filter((u) => mayTouchRole(actor, u.role));
 }
 
 /** `lock`: read under the settings row lock, so an agency address save at the same moment waits or is seen. */
@@ -118,22 +118,22 @@ async function agencyAddressToCopy(tx: Tx, lock = false): Promise<string> {
 }
 
 /**
- * What the confirmation showed: the address, how many accounts change, how many of them are deputies, coordinators
- * and admins (`roles`), and `key`, naming exactly which ones.
+ * What the confirmation showed: the address, how many accounts change, how many of them are deputies, assistant
+ * coordinators, coordinators and admins (`roles`), and `key`, naming exactly which ones.
  */
-export type AgencyAddressPreview = { address: string; toChange: number; roles: { personnel: number; coordinator: number; admin: number }; key: string };
+export type AgencyAddressPreview = { address: string; toChange: number; roles: { personnel: number; assistant_coordinator: number; coordinator: number; admin: number }; key: string };
 
 /** The address and the accounts it goes to (in id order), as one value: a different account changing alters it. */
 const previewKey = (address: string, ids: string[]) => createHash("sha256").update(JSON.stringify([address, ids])).digest("hex");
 
-/** What "Set deputies and coordinators to the agency address" would do: the address, and which accounts would change. */
+/** What "Set ... to the agency address" would do: the address, and which accounts would change. */
 export async function agencyAddressTargets(actor: Actor, tx: Tx): Promise<AgencyAddressPreview> {
   assertCan(actor, "user.manage");
   const address = await agencyAddressToCopy(tx);
   const changing = (await agencyAddressAccounts(actor, tx, false)).filter((u) => u.mailingAddress !== address);
   const ids = changing.map((u) => u.id);
   const count = (role: string) => changing.filter((u) => u.role === role).length;
-  return { address, toChange: ids.length, roles: { personnel: count("personnel"), coordinator: count("coordinator"), admin: count("admin") }, key: previewKey(address, ids) };
+  return { address, toChange: ids.length, roles: { personnel: count("personnel"), assistant_coordinator: count("assistant_coordinator"), coordinator: count("coordinator"), admin: count("admin") }, key: previewKey(address, ids) };
 }
 
 /**

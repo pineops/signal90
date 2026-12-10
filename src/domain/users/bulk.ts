@@ -5,12 +5,13 @@ import { invites, qualifications, ranks, userQualifications, users } from "@/db/
 import type { Actor } from "../actor";
 import { createInvite } from "../auth/invites";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord } from "../auth/roles";
 import { DomainError, NotFoundError, ValidationError } from "../errors";
 import { grantQualification, revokeQualification } from "../jobs/qualifications";
 import { shiftClashesFor, type ShiftClash } from "../shifts/clashes";
 import { currentShiftText, currentShiftTexts, setUserShift, shiftChoiceText } from "../shifts/manage";
 import { sendStaffPasswordReset } from "./staff-access";
-import { updateUser, type User } from "./users";
+import { ASSISTANT_ACCOUNTS, mayTouchRole, ROLE_GIVERS, updateUser, type User } from "./users";
 
 /**
  * Bulk changes on Management, Users (owner request 2026-11-28): one action for many people. Each person is changed in
@@ -112,23 +113,36 @@ async function hasSignedIn(tx: Tx, u: User): Promise<boolean> {
 
 type SkipCheck = (actor: Actor, tx: Tx, u: User, a: BulkUserAction, ctx: Ctx) => Promise<string | null> | string | null;
 
+const OWN_ROW = "You cannot change your own rank, flags or shift.";
+/** An assistant coordinator's own row: their rank, flags and shift are set by someone else (owner decision 10). */
+const ownRow = (actor: Actor, u: User) => actsAsDeputyOnOwnRecord(actor.role) && u.id === actor.userId;
+
 /** Each action's own reason to skip a person, after the checks every action shares. */
 const SKIP: Record<BulkUserAction["kind"], SkipCheck> = {
-  flag_add: async (_actor, tx, u, a, ctx) => ((await holdsFlag(tx, u.id, (a as { qualificationId: string }).qualificationId)) ? `Already has ${ctx.flagName}.` : null),
-  flag_remove: async (_actor, tx, u, a, ctx) => ((await holdsFlag(tx, u.id, (a as { qualificationId: string }).qualificationId)) ? null : `Does not have ${ctx.flagName}.`),
-  rank: (_actor, _tx, u, a, ctx) => {
+  flag_add: async (actor, tx, u, a, ctx) => {
+    if (ownRow(actor, u)) return OWN_ROW;
+    return (await holdsFlag(tx, u.id, (a as { qualificationId: string }).qualificationId)) ? `Already has ${ctx.flagName}.` : null;
+  },
+  flag_remove: async (actor, tx, u, a, ctx) => {
+    if (ownRow(actor, u)) return OWN_ROW;
+    return (await holdsFlag(tx, u.id, (a as { qualificationId: string }).qualificationId)) ? null : `Does not have ${ctx.flagName}.`;
+  },
+  rank: (actor, _tx, u, a, ctx) => {
+    if (ownRow(actor, u)) return OWN_ROW;
     if (u.rankId !== (a as { rankId: string | null }).rankId) return null;
     return ctx.rankName ? `Already ${ctx.rankName}.` : "Already has no rank.";
   },
   role: (actor, _tx, u, a) => {
     const role = (a as { role: StaffRole }).role;
+    if (actor.role === "assistant_coordinator") return ROLE_GIVERS;
     if (u.id === actor.userId) return "You cannot change your own role.";
     if (u.role === role) return `Already ${ROLE_WORD[role]}.`;
     return role === "admin" && actor.role !== "admin" ? "Only admins can make someone an admin." : null;
   },
   password_reset: () => null,
   resend_invite: async (_actor, tx, u) => ((await hasSignedIn(tx, u)) ? "Has already signed in, so there is no invite to resend." : null),
-  shift: (_actor, _tx, u, a) => {
+  shift: (actor, _tx, u, a) => {
+    if (ownRow(actor, u)) return OWN_ROW;
     const s = a as { shiftTeamId: string | null; shiftTimeId: string | null };
     return u.shiftTeamId === s.shiftTeamId && u.shiftTimeId === s.shiftTimeId ? "Already on this shift." : null;
   },
@@ -137,7 +151,7 @@ const SKIP: Record<BulkUserAction["kind"], SkipCheck> = {
 /** Why the action does not apply to this person (or a rule blocks it), or null when it does. No writes. */
 async function skipReason(actor: Actor, tx: Tx, u: User, a: BulkUserAction, ctx: Ctx): Promise<string | null> {
   if (!u.active) return "The account is turned off.";
-  if (u.role === "admin" && actor.role !== "admin") return "Only admins can change admin accounts.";
+  if (!mayTouchRole(actor, u.role)) return actor.role === "assistant_coordinator" ? ASSISTANT_ACCOUNTS : "Only admins can change admin accounts.";
   return SKIP[a.kind](actor, tx, u, a, ctx);
 }
 

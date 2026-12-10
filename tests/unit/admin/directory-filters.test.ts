@@ -59,6 +59,13 @@ describe("Users list filters", () => {
     expect(parseUserFilters(Object.fromEntries(userFilterParams(f)))).toEqual(f);
   });
 
+  test("the role filter offers assistant coordinators, and sorting by role puts them between deputies and coordinators", () => {
+    expect(parseUserFilters({ role: "assistant_coordinator" }).role).toBe("assistant_coordinator");
+    const mixed = [row({ name: "Casey", role: "coordinator" }), row({ name: "Drew", role: "assistant_coordinator" }), row({ name: "Avery" })];
+    expect(applyUserFilters(mixed, { ...NO_USER_FILTERS, role: "assistant_coordinator" }, 1).matching.map((u) => u.name)).toEqual(["Drew"]);
+    expect(applyUserFilters(mixed, { ...NO_USER_FILTERS, sort: "role" }, 1).matching.map((u) => u.name)).toEqual(["Avery", "Drew", "Casey"]);
+  });
+
   test("withoutW9 drops a W-9 filter and a W-9 sort when the agency does not use W-9s", () => {
     const f = parseUserFilters({ w9: "missing", sort: "w9", dir: "desc", role: "personnel" });
     expect(withoutW9(f)).toEqual({ ...f, w9: "", sort: "name", dir: "asc" });

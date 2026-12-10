@@ -9,7 +9,7 @@ import type { Actor, Role } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { createInvite } from "../auth/invites";
 import { assertCan } from "../auth/policy";
-import { actsAsDeputyOnOwnRecord } from "../auth/roles";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRecord, isAgencyStaff } from "../auth/roles";
 import { forgetTrustedDevices, normalizeEmail, revokeResetTokens } from "../auth/sign-in-policy";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { cleanChangedPhone, cleanPhone } from "../phone";
@@ -43,11 +43,45 @@ export type UpdateUserInput = Partial<
   Pick<CreateUserInput, "name" | "phone" | "role" | "rankId" | "badgeNumber"> & { mailingAddress: string | null }
 >;
 
-/** Only admins may create, change, suspend or deactivate an admin account. */
-export function assertCanTouchRole(actor: Actor, targetRole: Role): void {
-  if (targetRole === "admin" && actor.role !== "admin") {
-    throw new ForbiddenError("Only admins can manage admin accounts.");
+export const ASSISTANT_ACCOUNTS = "Assistant coordinators can change only deputy and assistant coordinator accounts.";
+export const ROLE_GIVERS = "Only coordinators and admins give or change roles.";
+const ADMIN_ACCOUNTS = "Only admins can manage admin accounts.";
+
+/**
+ * Whether `actor` may create, change, suspend or deactivate an account of `targetRole`: admins any; coordinators any
+ * but an admin's; assistant coordinators deputies, other assistant coordinators and vendor logins, never a
+ * coordinator's or an admin's (owner decision).
+ */
+export function mayTouchRole(actor: Pick<Actor, "role">, targetRole: Role): boolean {
+  switch (actor.role) {
+    case "admin":
+      return true;
+    case "coordinator":
+      return targetRole !== "admin";
+    case "assistant_coordinator":
+      return !isAgencyStaff(targetRole);
+    default:
+      return false;
   }
+}
+
+/** Refuses an account `actor` may not change (mayTouchRole). */
+export function assertCanTouchRole(actor: Actor, targetRole: Role): void {
+  if (mayTouchRole(actor, targetRole)) return;
+  throw new ForbiddenError(actor.role === "assistant_coordinator" ? ASSISTANT_ACCOUNTS : ADMIN_ACCOUNTS);
+}
+
+/**
+ * Refuses giving an account the role `to` (`from` its role now, or null for a new account). An assistant coordinator
+ * creates deputies only and never changes a role; only admins give or take away admin. The same role is no change.
+ */
+export function assertMayGiveRole(actor: Actor, from: Role | null, to: Role): void {
+  if (from === to) return;
+  if (actor.role === "assistant_coordinator") {
+    if (from === null && to === "personnel") return;
+    throw new ForbiddenError(ROLE_GIVERS);
+  }
+  if (actor.role !== "admin" && (from === "admin" || to === "admin")) throw new ForbiddenError(ADMIN_ACCOUNTS);
 }
 
 export async function getUserOrThrow(tx: Tx, id: string): Promise<User> {
@@ -94,7 +128,7 @@ export async function createUser(actor: Actor, tx: Tx, input: CreateUserInput): 
   const name = input.name.trim();
   if (!name) throw new ValidationError("Name is required.");
   if (!ROLES.has(input.role)) throw new ValidationError("Role is not valid.");
-  assertCanTouchRole(actor, input.role);
+  assertMayGiveRole(actor, null, input.role);
   const [dup] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
   if (dup) throw new ValidationError("An account with this email already exists.");
   await assertRankExists(tx, input.rankId);
@@ -163,11 +197,13 @@ export async function updateUser(actor: Actor, tx: Tx, id: string, input: Update
   }
   if (input.role !== undefined) {
     if (!ROLES.has(input.role)) throw new ValidationError("Role is not valid.");
-    assertCanTouchRole(actor, input.role);
+    assertMayGiveRole(actor, before.role, input.role);
     if (before.role === "admin" && input.role !== "admin" && before.active) await assertAnotherAdmin(tx, id);
     patch.role = input.role;
   }
   if (input.rankId !== undefined) {
+    // An assistant coordinator's own rank is set by a coordinator or another assistant coordinator (owner decision 10).
+    if (input.rankId !== before.rankId) assertNotOwnRecord(actor, id, "You cannot change your own rank.");
     await assertRankExists(tx, input.rankId);
     patch.rankId = input.rankId;
   }

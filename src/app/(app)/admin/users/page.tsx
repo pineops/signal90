@@ -16,7 +16,7 @@ import { Icon } from "@/ui/icons";
 import { PageTitle, TabLinks } from "../../_personnel/TabLinks";
 import { dateLabel } from "../../_personnel/format";
 import { managementActor } from "../_admin/session";
-import { ROLE_LABEL } from "../_admin/labels";
+import { ROLE_LABEL, roleChoices } from "../_admin/labels";
 import { InviteUser } from "./UserActions";
 import { AgencyAddressReset } from "./AgencyAddressReset";
 import { UsersTable, type SortHeader, type UserRowView } from "./UsersTable";
@@ -84,7 +84,7 @@ function Filters({ f, q, show, ranks, flags, remember, w9s }: Readonly<{ f: User
         <input type="hidden" name="sort" value={f.sort} />
         <input type="hidden" name="dir" value={f.dir} />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <FilterSelect label="Role" name="role" value={f.role} options={[["personnel", "Personnel"], ["coordinator", "Coordinator"], ["admin", "Admin"]]} />
+          <FilterSelect label="Role" name="role" value={f.role} options={(["personnel", "assistant_coordinator", "coordinator", "admin"] as const).map((r): [string, string] => [r, ROLE_LABEL[r]])} />
           <FilterSelect label="Rank" name="rank" value={f.rank} options={[...ranks.map((r): [string, string] => [r.id, r.name]), ["none", "No rank"]]} />
           <FilterSelect label="Mailing address" name="address" value={f.address} options={Object.entries(ADDRESS_STATUS_LABEL)} />
           {w9s ? <FilterSelect label="W-9" name="w9" value={f.w9} options={Object.entries(W9_STATUS_LABEL)} /> : null}
@@ -176,14 +176,15 @@ export default async function UsersPage({ searchParams }: Readonly<Props>) {
     <div className="flex flex-col gap-4.5">
       <PageTitle>Users</PageTitle>
       <InviteUser
-        canInviteAdmins={actor.role === "admin"}
+        roleChoices={roleChoices(actor.role)}
         ranks={ranks.map((r) => ({ id: r.id, name: r.name }))}
         flags={flags.map((x) => ({ id: x.id, name: x.name }))}
         shifts={{ teams: shifts.teams.map((t) => ({ id: t.id, name: t.name })), times: shifts.times.map((t) => ({ id: t.id, name: t.label })) }}
         agencyAddress={settings.agency.address.trim()}
         addressLocked={!settings.staffAddressSelfEdit}
       />
-      <AgencyAddressReset agencyAddress={settings.agency.address.trim()} admin={actor.role === "admin"} />
+      {/* managementActor admits staff only. */}
+      <AgencyAddressReset agencyAddress={settings.agency.address.trim()} viewer={actor.role as "admin" | "coordinator" | "assistant_coordinator"} />
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <TabLinks
           label="Which accounts"
@@ -223,7 +224,7 @@ export default async function UsersPage({ searchParams }: Readonly<Props>) {
           flags={flags.map((x) => ({ id: x.id, name: x.name }))}
           ranks={ranks.map((r) => ({ id: r.id, name: r.name }))}
           shifts={{ teams: shifts.teams.map((t) => ({ id: t.id, name: t.name })), times: shifts.times.map((t) => ({ id: t.id, name: t.label })) }}
-          canAdmin={actor.role === "admin"}
+          roleChoices={roleChoices(actor.role)}
         />
       )}
       {pages > 1 ? (

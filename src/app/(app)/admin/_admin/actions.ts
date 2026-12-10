@@ -67,7 +67,7 @@ import { saveGroup } from "./settings-save";
 /** Server actions for the Management screens: each checks the person, calls one service and reports back. */
 
 const blank = (v: string | undefined) => (v ?? "").trim() || null;
-const STAFF_ROLES: ReadonlySet<Role> = new Set<Role>(["admin", "coordinator", "personnel"]);
+const STAFF_ROLES: ReadonlySet<Role> = new Set<Role>(["admin", "coordinator", "assistant_coordinator", "personnel"]);
 const W9_EMAIL_NEEDED = "Enter the email address where people send their W-9.";
 const W9_EMAIL_INVALID = "Enter a valid email address.";
 

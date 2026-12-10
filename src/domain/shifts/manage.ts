@@ -5,8 +5,9 @@ import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
 import { assertNotOwnRecord } from "../auth/roles";
-import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { NotFoundError, ValidationError } from "../errors";
 import { agencyDateOnly } from "../time/agency-time";
+import { assertCanTouchRole } from "../users/users";
 import { endOpenShiftRequests } from "./shift-request-end";
 import { clockLabel, type TeamPattern } from "./shifts";
 
@@ -191,7 +192,7 @@ export async function writeUserShift(actor: Actor, tx: Tx, userId: string, s: Sh
   const [before] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
   if (!before || before.role === "vendor") throw new NotFoundError("User not found.");
   if (!before.active) throw new ValidationError("The account is turned off.");
-  if (before.role === "admin" && actor.role !== "admin") throw new ForbiddenError("Only admins can change admin accounts.");
+  assertCanTouchRole(actor, before.role);
   const [after] = await tx.update(users).set({ shiftTeamId: s.shiftTeamId, shiftTimeId: s.shiftTimeId }).where(eq(users.id, userId)).returning();
   await recordAudit(tx, {
     actor,

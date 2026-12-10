@@ -9,6 +9,7 @@ import { isSuspended } from "../users/suspension";
 import { addressStatus, signInStatus, w9Status, type AddressStatus, type SignInStatus, type W9Status } from "../users/account-status";
 import { agencyDayKey } from "../time/agency-time";
 import { unbilledWork, unpaidInvoices, type DepartureInvoice, type DepartureUnbilled } from "../users/departure";
+import { mayTouchRole } from "../users/users";
 
 /** Read models for the Management screens. Each checks the person first; writes go through the domain services. */
 
@@ -128,7 +129,7 @@ export async function userRecord(actor: Actor, tx: Tx, id: string, now: Date = n
     suspended: isSuspended(row.u, now),
     flags,
     invite: invite ?? null,
-    canChange: row.u.role !== "admin" || actor.role === "admin",
+    canChange: mayTouchRole(actor, row.u.role),
     departure: departureOf(row.u, by?.name ?? null),
     unbilled: row.u.active ? [] : await unbilledWork(tx, id, now),
     unpaid: row.u.active ? [] : await unpaidInvoices(tx, id),
@@ -170,7 +171,7 @@ export async function flagOverview(actor: Actor, tx: Tx): Promise<{ flags: FlagR
     .orderBy(asc(qualificationRequests.createdAt));
   // An assistant coordinator never decides their own request (owner decision 10).
   const own = (userId: string) => actsAsDeputyOnOwnRecord(actor.role) && userId === actor.userId;
-  return { flags, requests: requests.map(({ userRole, ...r }) => ({ ...r, canDecide: !own(r.userId) && (userRole !== "admin" || actor.role === "admin") })) };
+  return { flags, requests: requests.map(({ userRole, ...r }) => ({ ...r, canDecide: !own(r.userId) && mayTouchRole(actor, userRole) })) };
 }
 
 export type FlagRecord = {
@@ -197,8 +198,9 @@ export async function flagRecord(actor: Actor, tx: Tx, id: string): Promise<Flag
     .from(users)
     .where(and(eq(users.active, true), ne(users.role, "vendor")))
     .orderBy(asc(users.name));
-  // Coordinators cannot change admin accounts, flags included.
-  const mayChange = (role: Role) => role !== "admin" || actor.role === "admin";
+  // Flags change only on accounts the actor may change (no admin's for a coordinator, no coordinator's or admin's for an
+  // assistant coordinator).
+  const mayChange = (role: Role) => mayTouchRole(actor, role);
   return {
     flag,
     holders: holders.map(({ role, ...h }) => ({ ...h, canChange: mayChange(role) })),

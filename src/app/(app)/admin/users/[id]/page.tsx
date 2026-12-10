@@ -15,7 +15,7 @@ import { ContactList, EmailLinks, PhoneLink } from "@/ui/components/ContactList"
 import { Notice } from "@/ui/components/Notice";
 import { PageTitle } from "../../../_personnel/TabLinks";
 import { dateLabel, dateTime, dayLabel } from "../../../_personnel/format";
-import { ROLE_LABEL } from "../../_admin/labels";
+import { ROLE_LABEL, roleChoices } from "../../_admin/labels";
 import { managementActor } from "../../_admin/session";
 import { AccessActions, EditAccount, EditMailingAddress, GrantFlag, ManagedVendors, LiftSuspension, ReactivateForm, RevokeFlag, SuspendForm, WriteOffDetail } from "../UserActions";
 import { UNPAID_STATUS_LABEL } from "../departure-labels";
@@ -34,7 +34,9 @@ import { invoicePath, jobHref } from "@/domain/links";
 import { currentShiftText, listShiftSetup } from "@/domain/shifts/manage";
 import { ownOpenShiftRequest } from "@/domain/shifts/shift-requests";
 import { ownOpenHireDateRequest } from "@/domain/users/hire-date";
+import type { Role } from "@/domain/actor";
 import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
+import { ASSISTANT_ACCOUNTS } from "@/domain/users/users";
 import { HireDateCard, ShiftCard } from "./ShiftHireDateCards";
 
 
@@ -134,7 +136,7 @@ function LeftOpenWork({ rec }: Readonly<{ rec: UserRec }>) {
 }
 
 /** The account's facts and status, with the edit form for those who may change it. */
-function AccountCard({ rec, ranks, canPickAdmin }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; canPickAdmin: boolean }>) {
+function AccountCard({ rec, ranks, roleChoices }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; roleChoices: Role[] }>) {
   const u = rec.user;
   const status = accountStatus(rec);
   return (
@@ -169,7 +171,7 @@ function AccountCard({ rec, ranks, canPickAdmin }: Readonly<{ rec: UserRec; rank
         <EditAccount
           userId={u.id}
           ranks={ranks.map((r) => ({ id: r.id, name: r.name }))}
-          canPickAdmin={canPickAdmin}
+          roleChoices={roleChoices}
           initial={{ name: u.name, phone: u.phone ?? "", role: u.role, rankId: u.rankId ?? "", badgeNumber: u.badgeNumber ?? "" }}
         />
       ) : null}
@@ -293,12 +295,12 @@ export default async function UserPage({ params }: Readonly<Props>) {
         <Link href="/admin/users">Users</Link>
       </p>
       <PageTitle>{u.name}</PageTitle>
-      {!rec.canChange ? <Notice tone="info">Only admins can change admin accounts.</Notice> : null}
+      {!rec.canChange ? <Notice tone="info">{actor.role === "assistant_coordinator" ? ASSISTANT_ACCOUNTS : "Only admins can change admin accounts."}</Notice> : null}
       <LeftAgency rec={rec} />
       <LeftOpenWork rec={rec} />
       <div className="grid items-start gap-4.5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-4.5">
-          <AccountCard rec={rec} ranks={ranks} canPickAdmin={actor.role === "admin"} />
+          <AccountCard rec={rec} ranks={ranks} roleChoices={roleChoices(actor.role)} />
           <FlagsCard rec={rec} flags={flags} />
           <ShiftCard rec={rec} shift={shift} own={own} />
           <HireDateCard rec={rec} request={hireRequest} today={agencyDayKey(now)} now={now} own={own} />

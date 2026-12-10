@@ -20,6 +20,7 @@ import { ReviewList, type ReviewRow } from "./ReviewList";
 import { listRanks } from "@/domain/ranks/ranks";
 import { listQualifications } from "@/domain/jobs/qualifications";
 import { KEEP_STALE_DAYS } from "@/domain/users/access-review";
+import { mayTouchRole } from "@/domain/users/users";
 import { Button } from "@/ui/components/Button";
 import { FormField, Select } from "@/ui/components/FormField";
 
@@ -86,9 +87,9 @@ export default async function AccessReviewPage({ searchParams }: Readonly<Props>
     rankName: p.rankName,
     flags: p.flags,
     lastSignIn: lastSignIn(p.lastSignInAt),
-    canDeactivate: p.role !== "admin" || actor.role === "admin",
+    canDeactivate: mayTouchRole(actor, p.role),
     access:
-      p.role === "vendor" || (p.role === "admin" && actor.role !== "admin")
+      p.role === "vendor" || !mayTouchRole(actor, p.role)
         ? undefined
         : {
             role: p.role,

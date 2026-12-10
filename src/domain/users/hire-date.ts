@@ -12,6 +12,7 @@ import { yearsOfService } from "../release/seniority";
 import { cleanNote } from "../shifts/requests";
 import { agencyDateOnly, agencyDayKey } from "../time/agency-time";
 import { dayText } from "../w9/w9";
+import { assertCanTouchRole } from "./users";
 
 /**
  * Date of hire (owner decision 2026-12-03). A deputy enters it once on Profile; coordinators and admins approve or
@@ -244,7 +245,7 @@ export async function setHireDate(actor: Actor, tx: Tx, userId: string, hireDate
   const value = hireDate === null ? null : checkHireDate(hireDate, now);
   const before = await lockPerson(tx, userId);
   if (!before || before.role === "vendor") throw new NotFoundError("User not found.");
-  if (before.role === "admin" && actor.role !== "admin") throw new ForbiddenError("Only admins can change admin accounts.");
+  assertCanTouchRole(actor, before.role);
   if (before.hireDate !== value) await writeHireDate(actor, tx, before, value);
   await endOpenHireDateRequests(tx, userId, "replaced", now, actor);
 }
