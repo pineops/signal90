@@ -1,7 +1,7 @@
 import type { Role } from "@/domain/actor";
 import type { NotePresetContext } from "@/domain/jobs/job-types";
 
-export const ROLE_LABEL: Record<Role, string> = { admin: "Admin", coordinator: "Coordinator", personnel: "Personnel", vendor: "Vendor" };
+export const ROLE_LABEL: Record<Role, string> = { admin: "Admin", coordinator: "Coordinator", assistant_coordinator: "Assistant coordinator", personnel: "Personnel", vendor: "Vendor" };
 
 /** Where each note preset is offered. */
 export const PRESET_CONTEXT_LABEL: Record<NotePresetContext, string> = {

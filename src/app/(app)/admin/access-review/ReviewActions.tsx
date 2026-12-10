@@ -9,7 +9,7 @@ import { decideReviewItemAction, reviewChangeAction, startReviewAction } from ".
 import { CheckGroup } from "../_admin/forms";
 
 type Option = { id: string; name: string };
-type StaffRole = "personnel" | "coordinator" | "admin";
+type StaffRole = "personnel" | "coordinator" | "admin" | "assistant_coordinator";
 /** What the editor starts from, for a person (not a vendor login). */
 export type EditableAccess = { role: StaffRole; rankId: string; flagIds: string[]; ranks: Option[]; flags: Option[]; canAdmin: boolean };
 

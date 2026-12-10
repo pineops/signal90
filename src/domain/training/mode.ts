@@ -52,10 +52,12 @@ export async function contextForSession(session: { id: string; userId: string })
     row: (await tx.select({ mode: sessions.mode, practiceRole: sessions.practiceRole }).from(sessions).where(eq(sessions.id, session.id)))[0],
   }));
   if (!user || !row) return null;
-  if (row.mode === "training" && row.practiceRole && can(user, "training.switch") && trainingConfigured()) {
+  // The assistant coordinator practice role arrives with its demo user; until then such a session stays live.
+  const practice = row.practiceRole === "assistant_coordinator" ? null : row.practiceRole;
+  if (row.mode === "training" && practice && can(user, "training.switch") && trainingConfigured()) {
     const run = runnerFor("training");
-    const actor = await run((tx) => practiceActor(tx, row.practiceRole!));
-    if (actor) return { sessionId: session.id, user, actor, mode: "training", practiceRole: row.practiceRole, run };
+    const actor = await run((tx) => practiceActor(tx, practice));
+    if (actor) return { sessionId: session.id, user, actor, mode: "training", practiceRole: practice, run };
   }
   return { sessionId: session.id, user, actor: user, mode: "live", practiceRole: null, run: runnerFor("live") };
 }

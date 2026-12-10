@@ -319,7 +319,7 @@ export function auditChanges(before: unknown, after: unknown, entityType = ""): 
 /** The changes as one readable line each, for the CSV. */
 export const changesText = (c: AuditChange[]) => c.map((x) => `${x.field}: ${x.before} to ${x.after}`).join("; ");
 
-const ROLE_LABEL: Record<string, string> = { admin: "Admin", coordinator: "Coordinator", personnel: "Deputy", vendor: "Vendor" };
+const ROLE_LABEL: Record<string, string> = { admin: "Admin", coordinator: "Coordinator", assistant_coordinator: "Assistant coordinator", personnel: "Deputy", vendor: "Vendor" };
 export const roleLabel = (r: string | null) => (r ? (ROLE_LABEL[r] ?? r) : null);
 
 const textOf = (v: unknown, key: string): string | null => {

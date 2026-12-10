@@ -1,3 +1,4 @@
+import type { Role } from "@/domain/actor";
 import type { NotificationType } from "./types";
 
 /**
@@ -250,7 +251,7 @@ export function channelsFor(entry: CatalogEntry, group: RecipientGroup): readonl
 }
 
 /** The group a recipient counts in for this type. Staff on a detail get detail alerts as personnel. */
-export function groupFor(role: "admin" | "coordinator" | "personnel" | "vendor", entry: CatalogEntry): RecipientGroup {
+export function groupFor(role: Role, entry: CatalogEntry): RecipientGroup {
   if (role === "vendor") return "vendor";
   const staff = role === "admin" || role === "coordinator";
   if (staff && entry.groups.includes("staff")) return "staff";

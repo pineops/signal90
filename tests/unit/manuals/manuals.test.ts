@@ -73,6 +73,7 @@ describe("manual access", () => {
     expect(manualsFor("vendor")).toEqual(["vendor"]);
     expect(manualsFor("coordinator")).toEqual(["deputy", "coordinator-admin", "vendor"]);
     expect(manualsFor("admin")).toEqual(["deputy", "coordinator-admin", "vendor"]);
+    expect(manualsFor("assistant_coordinator")).toEqual(["deputy", "coordinator-admin", "vendor"]);
   });
 
   test("chapter slugs drop the number; image names cannot leave the folder", () => {

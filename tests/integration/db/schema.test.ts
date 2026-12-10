@@ -80,3 +80,10 @@ test("a new assignment is allowed after the first is canceled", async () => {
   const res = await client.query(`select count(*)::int as n from assignments where job_id = $1`, [ids.jobId]);
   expect(res.rows[0].n).toBe(2);
 });
+
+test("user_role and practice_role hold assistant_coordinator", async () => {
+  const r = await client.query(`select unnest(enum_range(null::user_role))::text as v`);
+  expect(r.rows.map((x) => x.v)).toContain("assistant_coordinator");
+  const p = await client.query(`select unnest(enum_range(null::practice_role))::text as v`);
+  expect(p.rows.map((x) => x.v)).toContain("assistant_coordinator");
+});

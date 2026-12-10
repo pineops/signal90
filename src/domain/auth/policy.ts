@@ -115,7 +115,8 @@ export const ACTIONS = Object.keys(RULES) as readonly Action[];
 
 export type PolicyContext = { ownerUserId?: string; vendorId?: string };
 
-const LEVEL: Record<Role, number> = { vendor: 0, personnel: 1, coordinator: 2, admin: 3 };
+// Task 2 sets the real rung for assistant_coordinator.
+const LEVEL: Record<Role, number> = { vendor: 0, personnel: 1, assistant_coordinator: 1, coordinator: 2, admin: 3 };
 const MIN: Record<Level, number> = { personnel: 1, coordinator: 2, admin: 3 };
 
 function vendorMatches(actor: Actor, ctx?: PolicyContext): boolean {

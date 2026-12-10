@@ -18,7 +18,7 @@ import { updateUser, type User } from "./users";
  * skipped with the reason. Every person changed gets their own audit entry carrying the same bulk id.
  */
 
-export type StaffRole = "personnel" | "coordinator" | "admin";
+export type StaffRole = "personnel" | "coordinator" | "admin" | "assistant_coordinator";
 export type BulkUserAction =
   | { kind: "flag_add"; qualificationId: string }
   | { kind: "flag_remove"; qualificationId: string }
@@ -36,8 +36,8 @@ export type BulkResult = { bulkId: string; summary: string; changed: Array<BulkP
 /** The most people one bulk action takes. */
 export const BULK_MAX = 500;
 const MAX_REASON = 500;
-const STAFF_ROLES: ReadonlySet<StaffRole> = new Set<StaffRole>(["personnel", "coordinator", "admin"]);
-const ROLE_WORD: Record<string, string> = { personnel: "Personnel", coordinator: "Coordinator", admin: "Admin", vendor: "Vendor" };
+const STAFF_ROLES: ReadonlySet<StaffRole> = new Set<StaffRole>(["personnel", "coordinator", "admin", "assistant_coordinator"]);
+const ROLE_WORD: Record<string, string> = { personnel: "Personnel", coordinator: "Coordinator", assistant_coordinator: "Assistant coordinator", admin: "Admin", vendor: "Vendor" };
 
 /** What the action needs to know once, for every person. */
 type Ctx = { flagName?: string; rankName?: string | null; shiftText?: string; ranks: Map<string, string> };
