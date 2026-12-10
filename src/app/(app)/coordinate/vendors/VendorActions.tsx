@@ -43,7 +43,7 @@ function VendorFieldsForm({ value, onChange }: Readonly<{ value: VendorFields; o
       <FormField label="Default rate per hour" hint="Blank uses the agency default.">
         <Input inputMode="decimal" value={value.rate} onChange={set("rate")} />
       </FormField>
-      <FormField label="Minimum billable time (hours)" hint="Shorter details are billed at this length. Blank uses the agency minimum.">
+      <FormField label="Minimum billable time (hours)" hint="Shorter details are billed at this length. Blank uses the agency minimum. A change applies from now on: details not yet billed keep the minimum they had.">
         <Input inputMode="decimal" value={value.minimumHours} onChange={set("minimumHours")} maxLength={5} />
       </FormField>
       <FormField label="Notes" hint="Coordinators only.">

@@ -1,7 +1,7 @@
-import { and, asc, eq, inArray, isNull, lte, or, gte, isNotNull } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, lte, notExists, or, gte, isNotNull } from "drizzle-orm";
 import { tidyAddress } from "@/lib/address-match";
 import type { Tx } from "@/db/client";
-import { users, vendorDocuments, vendorHolds, vendorLocations, vendors, vendorTypes, vendorUsers } from "@/db/schema";
+import { assignments, jobs, users, vendorDocuments, vendorHolds, vendorLocations, vendors, vendorTypes, vendorUsers } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { afterAddressSave } from "../addresses/review";
@@ -159,6 +159,45 @@ function setInvoiceOptions(patch: Partial<typeof vendors.$inferInsert>, input: P
   }
 }
 
+const KEPT_MINIMUM_REASON = "The vendor's minimum billable time changed. This detail keeps the minimum that applied before.";
+
+/**
+ * A vendor minimum applies only from now on (owner decision 2026-12-09). Before it changes, the minimum that applied
+ * until now is written onto the vendor's details not billed yet that have no minimum of their own: a detail with a
+ * sign-up or late cancellation still to bill, or with nothing billed. Each one is audited.
+ */
+async function keepEarlierMinimum(actor: Actor, tx: Tx, before: Vendor): Promise<void> {
+  const minimum = before.minimumBillableMinutes ?? (await getSettings(tx)).minimumBillableMinutes;
+  const ofJob = (statuses: Array<(typeof assignments.status.enumValues)[number]>) =>
+    tx
+      .select({ id: assignments.id })
+      .from(assignments)
+      .where(and(eq(assignments.jobId, jobs.id), inArray(assignments.status, statuses)));
+  const kept = await tx
+    .update(jobs)
+    .set({ minimumBillableMinutes: minimum })
+    .where(
+      and(
+        eq(jobs.vendorId, before.id),
+        isNull(jobs.minimumBillableMinutes),
+        or(exists(ofJob(["pending_short", "signed_up", "backup", "late_canceled"])), notExists(ofJob(["billed", "paid"]))),
+      ),
+    )
+    .returning({ id: jobs.id });
+  // Sequential: audit writes in this transaction.
+  for (const job of kept) {
+    await recordAudit(tx, {
+      actor,
+      action: "job.minimum_kept",
+      entityType: "job",
+      entityId: job.id,
+      before: { minimumBillableMinutes: null },
+      after: { minimumBillableMinutes: minimum },
+      reason: KEPT_MINIMUM_REASON,
+    });
+  }
+}
+
 export async function updateVendor(actor: Actor, tx: Tx, id: string, input: Partial<VendorInput>): Promise<Vendor> {
   assertCan(actor, "vendor.manage");
   const before = await getVendorRow(tx, id);
@@ -179,6 +218,7 @@ export async function updateVendor(actor: Actor, tx: Tx, id: string, input: Part
   if (input.notes !== undefined) patch.notes = cleanText(input.notes);
   setInvoiceOptions(patch, input);
   if (Object.keys(patch).length === 0) return before;
+  if (patch.minimumBillableMinutes !== undefined && patch.minimumBillableMinutes !== before.minimumBillableMinutes) await keepEarlierMinimum(actor, tx, before);
   const [after] = await tx.update(vendors).set(patch).where(eq(vendors.id, id)).returning();
   await recordAudit(tx, { actor, action: "vendor.update", entityType: "vendor", entityId: id, before, after });
   return after;

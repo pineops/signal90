@@ -27,6 +27,7 @@ const EXACT: Record<string, string> = {
   "job.rate_override": "Rate approved outside the agency range",
   "job.rate_override_cleared": "Rate exception removed",
   "job.rate_changed": "Rate changed with people signed up",
+  "job.minimum_kept": "Minimum billable time kept when the vendor's changed",
   "email.test": "Test email sent",
   "auth.sign_in": "Signed in",
   "auth.password_reset_blocked": "Password reset refused: account turned off",
