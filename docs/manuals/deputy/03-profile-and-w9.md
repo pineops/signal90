@@ -74,5 +74,5 @@ Flags mark training or skills a detail can ask for, such as K9 or Incident Comma
 
 1. Open **Profile** and find the **Flags** card. It lists each of your agency's flags.
 2. A flag you hold says **You have this flag**.
-3. For a flag you lack, choose **Request**. The flag shows **Requested** while a coordinator decides.
+3. For a flag you lack, choose **Request**. The flag shows **Requested** while a coordinator decides, and "Flag request sent." stays under it until you leave the page.
 4. When a coordinator approves it, the card says **You have this flag**. If it was not approved, the card says so, with their note, and you can choose **Request** again.

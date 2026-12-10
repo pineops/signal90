@@ -311,7 +311,8 @@ function FlagsCard({ flags }: Readonly<{ flags: MyFlag[] | null }>) {
               </span>
               {f.state === "held" ? <Chip tone="success">You have this flag</Chip> : null}
               {f.state === "requested" ? <Chip tone="attention">Requested</Chip> : null}
-              {f.state === "none" || f.state === "denied" ? <RequestFlag qualificationId={f.id} name={f.name} /> : null}
+              {/* Kept while Requested, so the confirmation of a request just sent stays after the page redraws. */}
+              {f.state === "held" ? null : <RequestFlag qualificationId={f.id} name={f.name} requestable={f.state === "none" || f.state === "denied"} />}
             </li>
           ))}
         </ul>
