@@ -19,7 +19,7 @@ Add Signal 90 to your phone's home screen and it opens like an app, with its own
 ## iPhone with Safari
 
 1. Open Signal 90 in Safari.
-2. Tap **Share** (the square with an arrow pointing up).
+2. Tap **Share** (the square with an arrow pointing up). If you do not see it, tap the three dots first.
 3. Scroll down and tap **Add to Home Screen**, then **Add**.
 4. Open Signal 90 from the new icon on your Home Screen, not from Safari. From now on, always open it from that icon.
 

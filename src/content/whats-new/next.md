@@ -4,14 +4,18 @@
 - Forgot password: asking for a new reset link ends any earlier link that was not used.
 - To-do: a new Lifted sign-up locks list shows each lifted billing lock, and End or shorten ends a lift now or gives it an earlier end, with a reason kept in the audit log.
 - Vendors: coordinators can set a vendor's minimum billable time on the vendor form, and the vendor's request form shows it; left blank, the agency minimum applies. A change applies from now on: the vendor's details not yet billed keep the minimum they had.
-- Vendor requests: when vendors cannot set the rate, the request form says the agency sets the hourly rate, and a request that still carries a rate is refused with a plain message instead of losing the rate.
+- Vendor requests: when vendors cannot set the rate, the request form says the agency sets the hourly rate, and a vendor's request that still carries a rate is refused with a plain message instead of losing the rate. A rate a coordinator enters on a vendor request is kept.
 - Vendor requests: a requested detail whose rate differs from the vendor's default shows that rate on its Vendor request card.
-- Invoices: Send now is refused while outgoing email is paused, with a message that says so.
+- Invoices: Send now and Resend are refused while outgoing email is paused, with a message that says so.
+- Invoices: an invoice already issued keeps its "minimum applied" line when the agency or vendor minimum changes later.
 - Email Outbox: the page now says who can open it.
 - Management, Users: the agency address button and its confirmation now say they change deputies and coordinators, and admins when an admin presses it, with a count for each.
 - Profile: "Flag request sent." stays on screen after the page refreshes.
 - Management, W-9s: Delete stored W-9 files now waits until a Download all W-9s has finished with every stored file in it, and the page says how many are not in a finished download yet.
 - Management, W-9s: a stored W-9 file missing from storage is named in a list inside the zip instead of stopping the download.
+- Management, W-9s: a Download all W-9s that finds none of the stored files in storage does not count, and the page says to check the storage settings.
 - Management, W-9s: after a delete, the page says how many deleted W-9 files are still waiting to be removed from storage.
 - Help: a new deputy chapter, Add Signal 90 to your phone, shows how to add it to the home screen and turn on push alerts.
 - Self-hosting: Caddy now sends the HTTPS-only header (Strict-Transport-Security) only when the app has not, so it is sent once. With one shared Caddy for several installs, put a ? before Strict-Transport-Security in its header line, as the self-hosting guide shows. The Caddy that comes with Signal 90 needs nothing.
+- Self-hosting guide: a restore over an existing database prints 3 harmless pg-boss errors, and moving to a new S3 bucket, slow uploads and restores are explained.
+- API: creating a vendor now keeps the invoice send schedule it is given.
