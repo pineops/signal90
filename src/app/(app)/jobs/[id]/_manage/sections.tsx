@@ -21,7 +21,7 @@ import { clock, dateLabel, dateTime, dayLabel, plural, timeRange, whenText } fro
 import { DetailInvoiceHold } from "../../../coordinate/_coordinator/ChoiceSave";
 import type { DetailWire } from "../../../coordinate/_coordinator/detail-input";
 import { RateOverrideNote } from "../../../coordinate/_coordinator/rate-override";
-import { Facts } from "../../../coordinate/_coordinator/ui";
+import { Facts, OwnRequestNote } from "../../../coordinate/_coordinator/ui";
 import {
   AssignForm,
   AttachContract,
@@ -435,7 +435,7 @@ export function SignupRequestsCard({ c }: Readonly<{ c: DetailContext }>) {
             <p className="m-0 text-sm">{r.checks.map((m) => (m.endsWith(".") ? m : `${m}.`)).join(" ")}</p>
             {r.note ? <p className="m-0 text-sm">Note: {r.note}</p> : null}
             <p className="m-0 text-sm text-muted">Asked {dateTime(r.requestedAt)}</p>
-            <SignupRequestDecision requestId={r.id} who={r.userName} />
+            {r.userId === c.d.ownId ? <OwnRequestNote /> : <SignupRequestDecision requestId={r.id} who={r.userName} />}
           </li>
         ))}
       </ul>

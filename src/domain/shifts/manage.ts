@@ -4,6 +4,7 @@ import { shiftTeams, shiftTimes, users } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { assertNotOwnRecord } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { agencyDateOnly } from "../time/agency-time";
 import { endOpenShiftRequests } from "./shift-request-end";
@@ -174,9 +175,18 @@ export async function currentShiftTexts(tx: Tx, people: Array<{ id: string; shif
   );
 }
 
-/** Puts a deputy on a team and shift time, or on none; audited as `user.shift`. Ends their open shift request as replaced. */
+/**
+ * Puts a deputy on a team and shift time, or on none; audited as `user.shift`. Ends their open shift request as
+ * replaced. An assistant coordinator's own shift goes through a shift request (owner decision 10).
+ */
 export async function setUserShift(actor: Actor, tx: Tx, userId: string, s: ShiftChoice, tag: { bulkId?: string } = {}): Promise<void> {
+  assertNotOwnRecord(actor, userId, "Your shift goes through approval. Ask for it on Profile.");
   assertCan(actor, "shiftTeams.manage");
+  await writeUserShift(actor, tx, userId, s, tag);
+}
+
+/** setUserShift without the permission check, for an approved shift request (whoever may decide it sets the shift). */
+export async function writeUserShift(actor: Actor, tx: Tx, userId: string, s: ShiftChoice, tag: { bulkId?: string } = {}): Promise<void> {
   await shiftChoiceText(tx, s);
   const [before] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
   if (!before || before.role === "vendor") throw new NotFoundError("User not found.");

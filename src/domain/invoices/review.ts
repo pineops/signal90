@@ -5,6 +5,7 @@ import { emit } from "@/domain/notifications/notify";
 import type { Actor } from "@/domain/actor";
 import { ownRecord, recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { assertNotOwnRecord } from "@/domain/auth/roles";
 import { applyResponsibility, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } from "@/domain/billing/payments";
 import { billableMinutes, invoiceTotal, lateCancelMinutes, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
@@ -37,6 +38,7 @@ export type ReviewRow = {
   id: string;
   number: number;
   payeeName: string;
+  payeeUserId: string;
   vendorName: string;
   jobNumber: number;
   jobTitle: string;
@@ -129,6 +131,7 @@ export function sendableLater(inv: Pick<Invoice, "status" | "deputyPaidAt" | "se
 export async function approveInvoice(actor: Actor, tx: Tx, id: string, now: Date = new Date(), opts: ApproveOptions = {}): Promise<Invoice> {
   assertCan(actor, "invoice.review");
   let inv = await lockInvoice(tx, id);
+  assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator approves your invoice.");
   const original = inv;
   if (inv.status !== "pending_review") throw violation("not_pending", "Only an invoice waiting for review can be approved.");
   if (opts.send !== undefined && typeof opts.send !== "boolean") throw new ValidationError("Choose whether to send the invoice.");
@@ -501,6 +504,7 @@ export async function listInvoicesForReview(actor: Actor, tx: Tx): Promise<Revie
     id: inv.id,
     number: inv.number,
     payeeName,
+    payeeUserId: inv.payeeUserId,
     vendorName,
     jobNumber: job.number,
     jobTitle: job.title,

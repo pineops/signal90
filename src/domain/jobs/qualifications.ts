@@ -4,6 +4,7 @@ import { qualificationRequests, qualifications, userQualifications, users } from
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { assertNotOwnRequest } from "../auth/roles";
 import { NotFoundError, RuleViolation, ValidationError } from "../errors";
 import { assertCanTouchRole } from "../users/users";
 
@@ -281,6 +282,7 @@ export async function decideQualificationRequest(
   // Locked until commit: a second coordinator deciding the same request waits here, then sees it decided.
   const [before] = await tx.select().from(qualificationRequests).where(eq(qualificationRequests.id, requestId)).for("update");
   if (!before) throw new NotFoundError("Request not found.");
+  assertNotOwnRequest(actor, before.userId);
   if (before.status !== "pending") {
     const message = "This request was already decided.";
     throw new RuleViolation([{ check: "qualification_request.pending", ok: false, message }], message);

@@ -1,0 +1,298 @@
+import { beforeAll, describe, expect, test } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { uuidv7 } from "uuidv7";
+import { useTestDb } from "../../setup/test-db";
+import { useEmailQueue } from "../../setup/email-queue";
+import { makeUser } from "./helpers";
+import { HOUR, setupFixture } from "../assignments/helpers";
+import { addressReviews, assignments, files, invoiceEvents, invoices, jobs, qualifications, shiftTeams, shiftTimes, users, w9s } from "@/db/schema";
+import type { Actor } from "@/domain/actor";
+import { approveAddressReview } from "@/domain/addresses/review";
+import { assignPerson, liftVendorRestriction, restrictFromVendor } from "@/domain/assignments/coordinator";
+import { eligibilityFor, signUp } from "@/domain/assignments/signup";
+import { OWN_REQUEST } from "@/domain/auth/roles";
+import { overrideBillingLock } from "@/domain/billing/lock";
+import { applyResponsibility, coordinatorCloseInvoice } from "@/domain/billing/payments";
+import { flagOverview } from "@/domain/admin/views";
+import { coordinatorTodo } from "@/domain/coordinator/views";
+import { RuleViolation } from "@/domain/errors";
+import { createInvoice } from "@/domain/invoices/invoices";
+import { approveInvoice } from "@/domain/invoices/review";
+import { decideQualificationRequest, requestQualification } from "@/domain/jobs/qualifications";
+import { getJob } from "@/domain/jobs/jobs";
+import { addIssueNote, closeIssue, reportNonPayment, setIssueWaitingOn } from "@/domain/payment-issues/issues";
+import { getSettings, updateSettings } from "@/domain/settings/settings";
+import { setUserShift } from "@/domain/shifts/manage";
+import { approveSignupRequest, denySignupRequest, requestSignup } from "@/domain/shifts/requests";
+import { approveShiftRequest, denyShiftRequest, requestShift } from "@/domain/shifts/shift-requests";
+import { updateOwnContact } from "@/domain/users/contact";
+import { approveHireDateRequest, denyHireDateRequest, requestHireDate, setHireDate } from "@/domain/users/hire-date";
+import { updateMailingAddressFor } from "@/domain/users/staff-access";
+import { liftSuspension, suspendUser } from "@/domain/users/suspension";
+import { updateUser } from "@/domain/users/users";
+import { waiveLateCancelPay } from "@/domain/vendor-portal/requests";
+import { recordW9Received } from "@/domain/w9/received";
+import { reviewW9 } from "@/domain/w9/w9";
+
+const NOW = new Date("2035-01-02T15:00:00Z");
+const AFTER = new Date("2036-03-01T15:00:00Z");
+
+describe("an assistant coordinator's own record", () => {
+  const get = useTestDb();
+  useEmailQueue(get);
+  let f: Awaited<ReturnType<typeof setupFixture>>;
+  let admin: Actor;
+  /** A second assistant coordinator, who decides what the first cannot. */
+  let other: Actor;
+  let workTeam = "";
+  let dayTime = "";
+  let flagId = "";
+  let seq = 0;
+
+  beforeAll(async () => {
+    const { db } = get();
+    f = await setupFixture(db, "aor");
+    admin = (await makeUser(db, "admin", "aor-admin@example.test")).actor;
+    other = await assistant();
+    // mkJob details run 5 PM to 11 PM; Alpha works 4 PM to 8 PM every day.
+    const [team] = await db.insert(shiftTeams).values({ name: "Alpha", cycle: "1", anchorDate: "2035-01-01" }).returning();
+    const [time] = await db.insert(shiftTimes).values({ label: "4 PM to 8 PM", startTime: "16:00", endTime: "20:00" }).returning();
+    const [flag] = await db.insert(qualifications).values({ name: "Own record flag" }).returning();
+    workTeam = team.id;
+    dayTime = time.id;
+    flagId = flag.id;
+  });
+
+  async function assistant(): Promise<Actor> {
+    const rankId = f.rank["Deputy Sheriff"];
+    const { actor } = await makeUser(get().db, "assistant_coordinator", `aor-asst${seq++}@example.test`, { rankId });
+    return { ...actor, rankId };
+  }
+  const onWorkShift = (a: Actor) => get().db.update(users).set({ shiftTeamId: workTeam, shiftTimeId: dayTime }).where(eq(users.id, a.userId));
+  const askShift = (a: Actor) => f.run((tx) => requestShift(a, tx, { shiftTeamId: workTeam, shiftTimeId: dayTime, wantedOn: "2035-01-04" }, NOW));
+  const wv = async () => (await f.run((tx) => getSettings(tx))).signupWarningVersion;
+  /** A one-spot detail with its clock 72 hours before it starts. */
+  async function detail() {
+    const d = await f.mkJob();
+    return { ...d, now: new Date(d.job.startAt.getTime() - 72 * HOUR) };
+  }
+  async function invoiceFor(payee: Actor, status: "pending_review" | "sent") {
+    const { job, positionId } = await f.mkJob();
+    const [a] = await get().db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: payee.userId, status: "billed" }).returning();
+    const inv = await f.run((tx) => createInvoice(tx, { assignmentId: a.id, minutes: 360, rateCents: 7000, status }));
+    if (status === "sent") {
+      const since = new Date("2036-02-01T15:00:00Z");
+      await get().db.update(invoices).set({ sentAt: since }).where(eq(invoices.id, inv.id));
+      await f.run((tx) => applyResponsibility(tx, inv.id, since));
+    }
+    return inv;
+  }
+
+  test("sends their date of hire for approval and cannot set it themselves", async () => {
+    const asst = await assistant();
+    await expect(f.run((tx) => requestHireDate(asst, tx, { hireDate: "2015-03-01" }, NOW))).resolves.toMatchObject({ status: "open" });
+    await expect(f.run((tx) => setHireDate(asst, tx, asst.userId, "2015-03-01", NOW))).rejects.toThrow("Your date of hire goes through approval. Send it on Profile.");
+    await expect(f.run((tx) => requestHireDate(f.coord, tx, { hireDate: "2015-03-01" }, NOW))).rejects.toThrow(
+      "Only deputies and assistant coordinators send their date of hire for approval. Set your own on your user page.",
+    );
+  });
+
+  test("cannot decide their own date of hire, shift, sign-up or flag request; another assistant can", async () => {
+    const asst = await assistant();
+    const hire = await f.run((tx) => requestHireDate(asst, tx, { hireDate: "2015-03-01" }, NOW));
+    await expect(f.run((tx) => approveHireDateRequest(asst, tx, hire.id, {}, NOW))).rejects.toThrow(OWN_REQUEST);
+    await expect(f.run((tx) => denyHireDateRequest(asst, tx, hire.id, {}, NOW))).rejects.toThrow(OWN_REQUEST);
+    expect(await f.run((tx) => approveHireDateRequest(other, tx, hire.id, {}, NOW))).toMatchObject({ outcome: "approved" });
+
+    const shift = await askShift(asst);
+    await expect(f.run((tx) => approveShiftRequest(asst, tx, shift.id, {}, NOW))).rejects.toThrow(OWN_REQUEST);
+    await expect(f.run((tx) => denyShiftRequest(asst, tx, shift.id, {}, NOW))).rejects.toThrow(OWN_REQUEST);
+    expect(await f.run((tx) => approveShiftRequest(other, tx, shift.id, {}, NOW))).toMatchObject({ outcome: "approved" });
+
+    const d = await detail();
+    expect((await f.run((tx) => eligibilityFor(asst, tx, d.job.id, d.now))).canRequest).toBe(true);
+    const signup = await f.run(async (tx) => requestSignup(asst, tx, d.positionId, { warningVersion: await wv(), now: d.now }));
+    await expect(f.run((tx) => approveSignupRequest(asst, tx, signup.id, {}, d.now))).rejects.toThrow(OWN_REQUEST);
+    await expect(f.run((tx) => denySignupRequest(asst, tx, signup.id, {}, d.now))).rejects.toThrow(OWN_REQUEST);
+    expect(await f.run((tx) => approveSignupRequest(other, tx, signup.id, {}, d.now))).toMatchObject({ outcome: "approved" });
+
+    const flag = await f.run((tx) => requestQualification(asst, tx, flagId));
+    await expect(f.run((tx) => decideQualificationRequest(asst, tx, flag.id, { approve: true }))).rejects.toThrow(OWN_REQUEST);
+    expect(await f.run((tx) => decideQualificationRequest(other, tx, flag.id, { approve: true }))).toMatchObject({ status: "approved" });
+  });
+
+  test("the decision lists hide Approve and Deny on their own requests", async () => {
+    const asst = await assistant();
+    const flag = await f.run((tx) => requestQualification(asst, tx, flagId));
+    const own = await f.run((tx) => flagOverview(asst, tx));
+    expect(own.requests.find((r) => r.id === flag.id)?.canDecide).toBe(false);
+    expect((await f.run((tx) => flagOverview(other, tx))).requests.find((r) => r.id === flag.id)?.canDecide).toBe(true);
+    await onWorkShift(asst);
+    const d = await detail();
+    const signup = await f.run(async (tx) => requestSignup(asst, tx, d.positionId, { warningVersion: await wv(), now: d.now }));
+    const todo = await f.run((tx) => coordinatorTodo(asst, tx, d.now));
+    expect(todo.flagRequests.find((r) => r.id === flag.id)?.userId).toBe(asst.userId);
+    expect(todo.signupRequests.find((r) => r.id === signup.id)?.userId).toBe(asst.userId);
+  });
+
+  test("asks for a shift and cannot set their own", async () => {
+    const asst = await assistant();
+    await expect(askShift(asst)).resolves.toMatchObject({ status: "open" });
+    await expect(f.run((tx) => setUserShift(asst, tx, asst.userId, { shiftTeamId: workTeam, shiftTimeId: dayTime }))).rejects.toThrow(
+      "Your shift goes through approval. Ask for it on Profile.",
+    );
+  });
+
+  test("Require a shift to sign up applies to them, with the deputy's message", async () => {
+    const asst = await assistant();
+    const d = await detail();
+    await f.run((tx) => updateSettings(admin, tx, { shiftRequired: true }));
+    try {
+      const check = (await f.run((tx) => eligibilityFor(asst, tx, d.job.id, d.now))).checks.find((c) => c.check === "shift_required");
+      expect(check).toMatchObject({ ok: false, message: "Set your shift on Profile before you sign up." });
+    } finally {
+      await f.run((tx) => updateSettings(admin, tx, { shiftRequired: false }));
+    }
+  });
+
+  test("their address locks like a deputy's when staff address self-edit is off", async () => {
+    const asst = await assistant();
+    await f.run((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: false }));
+    try {
+      await expect(f.run((tx) => updateOwnContact(asst, tx, { phone: null, mailingAddress: "12 Elm St, Springfield, IL 62701" }))).rejects.toThrow(
+        "Your coordinator manages your mailing address.",
+      );
+      await expect(f.run((tx) => updateMailingAddressFor(asst, tx, asst.userId, "12 Elm St, Springfield, IL 62701"))).rejects.toThrow(
+        "Your coordinator manages your mailing address.",
+      );
+      await f.run((tx) => updateMailingAddressFor(other, tx, asst.userId, "12 Elm St, Springfield, IL 62701"));
+    } finally {
+      await f.run((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: true }));
+    }
+  });
+
+  test("an address they keep as entered goes to review, and they cannot approve it themselves", async () => {
+    const asst = await assistant();
+    await f.run((tx) => updateOwnContact(asst, tx, { phone: null, mailingAddress: "40 Oak Ave, Springfield, IL 62701", mailingCheck: "kept" }));
+    const [review] = await get().db.select().from(addressReviews).where(eq(addressReviews.userId, asst.userId));
+    expect(review).toMatchObject({ address: "40 Oak Ave, Springfield, IL 62701", decidedAt: null });
+    await expect(f.run((tx) => approveAddressReview(asst, tx, review.id, review.address))).rejects.toThrow(OWN_REQUEST);
+    await f.run((tx) => approveAddressReview(other, tx, review.id, review.address));
+  });
+
+  test("a restriction from a vendor stops their own work on its details, which stay visible to them", async () => {
+    const asst = await assistant();
+    const d = await detail();
+    const restriction = await f.run((tx) => restrictFromVendor(f.coord, tx, asst.userId, f.vendorId, { reason: "Vendor asked", removeFromFutureDetails: false }));
+    const checks = (await f.run((tx) => eligibilityFor(asst, tx, d.job.id, d.now))).checks;
+    expect(checks.find((c) => c.check === "vendor_restricted")?.ok).toBe(false);
+    await expect(f.run(async (tx) => signUp(asst, tx, d.positionId, { warningVersion: await wv(), now: d.now, jobId: d.job.id }))).rejects.toBeInstanceOf(RuleViolation);
+    await expect(f.run((tx) => assignPerson(other, tx, d.positionId, asst.userId, { overrideReason: "Short staffed", notify: false, now: d.now }))).rejects.toThrow(
+      "Restricted people cannot be assigned, even with an override.",
+    );
+    await expect(f.run((tx) => getJob(asst, tx, d.job.id))).resolves.toBeDefined();
+    await expect(f.run((tx) => liftVendorRestriction(asst, tx, restriction.id, undefined, d.now))).rejects.toThrow(
+      "A coordinator or another assistant coordinator lifts a restriction on you.",
+    );
+  });
+
+  test("they cannot assign themselves past a failing rule; another assistant can", async () => {
+    const asst = await assistant();
+    await onWorkShift(asst);
+    const d = await detail();
+    await expect(f.run((tx) => assignPerson(asst, tx, d.positionId, asst.userId, { overrideReason: "Covering", notify: false, now: d.now }))).rejects.toThrow(
+      "A coordinator or another assistant coordinator assigns you past these rules.",
+    );
+    await expect(f.run((tx) => assignPerson(other, tx, d.positionId, asst.userId, { overrideReason: "Covering", notify: false, now: d.now }))).resolves.toMatchObject({
+      userId: asst.userId,
+      status: "signed_up",
+    });
+  });
+
+  test("cannot lift their own billing lock", async () => {
+    const asst = await assistant();
+    const until = new Date(AFTER.getTime() + 5 * 86_400_000);
+    await expect(f.run((tx) => overrideBillingLock(asst, tx, asst.userId, { reason: "Waiting on vendor", until }, AFTER))).rejects.toThrow(
+      "A coordinator or another assistant coordinator lifts your billing lock.",
+    );
+    await expect(f.run((tx) => overrideBillingLock(other, tx, asst.userId, { reason: "Waiting on vendor", until }, AFTER))).resolves.toMatchObject({ userId: asst.userId });
+  });
+
+  test("cannot approve or close their own invoice", async () => {
+    const asst = await assistant();
+    const pending = await invoiceFor(asst, "pending_review");
+    await expect(f.run((tx) => approveInvoice(asst, tx, pending.id, AFTER, { send: false }))).rejects.toThrow(
+      "A coordinator or another assistant coordinator approves your invoice.",
+    );
+    await expect(f.run((tx) => approveInvoice(other, tx, pending.id, AFTER, { send: false }))).resolves.toMatchObject({ status: "approved_unsent" });
+    const sent = await invoiceFor(asst, "sent");
+    await expect(f.run((tx) => coordinatorCloseInvoice(asst, tx, sent.id, { outcome: "paid", reason: "Paid at the office" }, AFTER))).rejects.toThrow(
+      "A coordinator or another assistant coordinator closes your invoice.",
+    );
+  });
+
+  test("cannot review or record their own W-9", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const [file] = await db
+      .insert(files)
+      .values({ storageKey: `w9/${uuidv7()}`, filename: "W-9.pdf", contentType: "application/pdf", size: 10, encrypted: true, ownerUserId: asst.userId, kind: "w9" })
+      .returning();
+    await db.update(w9s).set({ current: false }).where(eq(w9s.userId, asst.userId));
+    const [pending] = await db.insert(w9s).values({ userId: asst.userId, fileId: file.id, current: true, status: "pending", uploadedAt: NOW }).returning();
+    const approve = { decision: "approve" as const, signedOn: "2026-01-15" };
+    await expect(f.run((tx) => reviewW9(asst, tx, pending.id, approve, AFTER))).rejects.toThrow("A coordinator or another assistant coordinator reviews your W-9.");
+    await expect(f.run((tx) => reviewW9(other, tx, pending.id, approve, AFTER))).resolves.toMatchObject({ status: "approved" });
+    await f.run((tx) => updateSettings(admin, tx, { w9Storage: "outside", w9Email: "w9@sheriff.example" }));
+    try {
+      await expect(f.run((tx) => recordW9Received(asst, tx, asst.userId, "2026-01-15", AFTER))).rejects.toThrow("A coordinator or another assistant coordinator reviews your W-9.");
+    } finally {
+      await f.run((tx) => updateSettings(admin, tx, { w9Storage: "app", w9Email: "" }));
+    }
+  });
+
+  test("cannot waive late cancellation pay on a detail they are on", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const { job, positionId } = await f.mkJob();
+    await db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: asst.userId, status: "late_canceled" });
+    await db.update(jobs).set({ state: "canceled" }).where(eq(jobs.id, job.id));
+    await expect(f.run((tx) => waiveLateCancelPay(asst, tx, job.id, "Called off in time"))).rejects.toThrow(
+      "A coordinator or another assistant coordinator waives late cancellation pay on a detail you are on.",
+    );
+    await expect(f.run((tx) => waiveLateCancelPay(other, tx, job.id, "Called off in time"))).resolves.toHaveLength(1);
+  });
+
+  test("cannot lift their own suspension", async () => {
+    const asst = await assistant();
+    await f.run((tx) => suspendUser(other, tx, asst.userId, { reason: "Pending review", until: null, removeFutureAssignments: false }));
+    await expect(f.run((tx) => liftSuspension(asst, tx, asst.userId))).rejects.toThrow("A coordinator or another assistant coordinator lifts your suspension.");
+    await expect(f.run((tx) => liftSuspension(other, tx, asst.userId))).resolves.toMatchObject({ suspensionReason: null });
+  });
+
+  test("on their own invoice's payment issue they act as the payee and cannot move or close it", async () => {
+    const asst = await assistant();
+    const inv = await invoiceFor(asst, "sent");
+    const issue = await f.run((tx) => reportNonPayment(asst, tx, inv.id, "Never arrived", new Date("2036-08-01T15:00:00Z")));
+    await f.run((tx) => addIssueNote(asst, tx, issue.id, "Still nothing", "deputy", new Date("2036-08-02T09:00:00Z")));
+    const [note] = await get().db.select().from(invoiceEvents).where(and(eq(invoiceEvents.invoiceId, inv.id), eq(invoiceEvents.event, "issue_note")));
+    expect(note.party).toBe("deputy");
+    await expect(f.run((tx) => addIssueNote(asst, tx, issue.id, "Internal", "internal", new Date("2036-08-02T10:00:00Z")))).rejects.toThrow(
+      "Only staff can add internal notes.",
+    );
+    const MOVE = "A coordinator or another assistant coordinator moves or closes the payment issue on your invoice.";
+    await expect(f.run((tx) => setIssueWaitingOn(asst, tx, issue.id, "vendor", undefined, new Date("2036-08-02T15:00:00Z")))).rejects.toThrow(MOVE);
+    await expect(f.run((tx) => closeIssue(asst, tx, issue.id, "resolved", "Sorted", new Date("2036-08-03T15:00:00Z")))).rejects.toThrow(MOVE);
+    await expect(f.run((tx) => closeIssue(other, tx, issue.id, "resolved", "Sorted", new Date("2036-08-03T15:00:00Z")))).resolves.toMatchObject({ status: "resolved" });
+  });
+
+  // Review Focus 2
+  test("a deputy made an assistant keeps open requests, and approving them works", async () => {
+    const deputy = await f.person();
+    const hire = await f.run((tx) => requestHireDate(deputy, tx, { hireDate: "2016-01-01" }, NOW));
+    const shift = await askShift(deputy);
+    await f.run((tx) => updateUser(f.coord, tx, deputy.userId, { role: "assistant_coordinator" }));
+    expect(await f.run((tx) => approveHireDateRequest(f.coord, tx, hire.id, {}, NOW))).toMatchObject({ outcome: "approved" });
+    expect(await f.run((tx) => approveShiftRequest(f.coord, tx, shift.id, {}, NOW))).toMatchObject({ outcome: "approved" });
+  });
+});

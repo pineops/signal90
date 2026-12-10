@@ -16,7 +16,7 @@ import { Icon } from "@/ui/icons";
 import { dateLabel, dayLabel, localInput, relativeDay, timeRange } from "../../../_personnel/format";
 import { personnelActor } from "../../../_personnel/session";
 import { BillForm } from "./BillForm";
-import { isStaff } from "@/domain/auth/roles";
+import { actsAsDeputyOnOwnRecord, isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "Bill this detail" };
 
@@ -140,7 +140,7 @@ export default async function BillPage({ params }: Readonly<Props>) {
         vendorName={row.vendorName}
         vendorEmailsAtOnce={row.vendorEmailsApproved && effectiveSchedule(row.vendorSchedule, settings) === "immediate"}
         mailingAddress={data.contact.mailingAddress}
-        addressLocked={actor.role === "personnel" && !settings.staffAddressSelfEdit}
+        addressLocked={!onBehalf && actsAsDeputyOnOwnRecord(actor.role) && !settings.staffAddressSelfEdit}
         methods={data.methods}
         onBehalf={onBehalf}
         rebill={data.rebill}

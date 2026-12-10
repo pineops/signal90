@@ -12,7 +12,7 @@ import { getSettings } from "@/domain/settings/settings";
 import { w9Mode } from "@/domain/w9/in-use";
 import { outsideRange } from "@/domain/jobs/rate";
 import { openSignupRequests } from "@/domain/shifts/requests";
-import { isStaff } from "@/domain/auth/roles";
+import { actsAsDeputyOnOwnRecord, isStaff } from "@/domain/auth/roles";
 
 /** Everything the coordinator's detail page shows, in one transaction; null when there is no such detail. */
 export async function loadDetail(actor: Actor, id: string, now: Date) {
@@ -51,6 +51,8 @@ export async function loadDetail(actor: Actor, id: string, now: Date) {
       views: job.confidential && seesAllConfidential(actor) ? await confidentialViews(actor, tx, id, 50) : [],
       // Deputies asking to sign up past their shift, the rest rule or a missing flag; coordinators and admins decide them.
       signupRequests: isStaff(actor.role) ? await openSignupRequests(tx, job.id) : [],
+      // An assistant coordinator never decides their own sign-up request (owner decision 10).
+      ownId: actsAsDeputyOnOwnRecord(actor.role) ? actor.userId : null,
     };
   });
 }

@@ -4,7 +4,7 @@ import { assignments, invoiceEvents, invoices, jobs, paymentIssueNotes, paymentI
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
-import { isStaff } from "@/domain/auth/roles";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRecord, isStaff } from "@/domain/auth/roles";
 import {
   applyResponsibility,
   coordinatorCloseInvoice,
@@ -64,6 +64,13 @@ async function lockIssue(tx: Tx, issueId: string): Promise<{ issue: PaymentIssue
   return { issue, inv };
 }
 
+const OWN_ISSUE = "A coordinator or another assistant coordinator moves or closes the payment issue on your invoice.";
+
+/** Staff acting as staff on the issue: not an assistant coordinator on their own invoice, who acts as its payee (owner decision 10). */
+function actsAsStaffOn(actor: Actor, inv: Invoice): boolean {
+  return isStaff(actor.role) && !(actsAsDeputyOnOwnRecord(actor.role) && actor.userId === inv.payeeUserId);
+}
+
 function requireOpen(issue: PaymentIssue): void {
   if (issue.status !== "open") throw violation("closed", "This payment issue is already closed");
 }
@@ -110,8 +117,8 @@ export async function reportNonPayment(actor: Actor, tx: Tx, invoiceId: string, 
 }
 
 /**
- * Adds a note. Coordinators and admins choose `deputy` (default, the payee sees it) or `internal` (staff
- * only); the payee's own notes are always `deputy`.
+ * Adds a note. Staff choose `deputy` (default, the payee sees it) or `internal` (staff only); the payee's own notes,
+ * an assistant coordinator's on their own invoice included, are always `deputy`.
  */
 export async function addIssueNote(
   actor: Actor,
@@ -122,7 +129,8 @@ export async function addIssueNote(
   now: Date = new Date(),
 ): Promise<void> {
   const { issue, inv } = await lockIssue(tx, issueId);
-  if (isStaff(actor.role)) assertCan(actor, "paymentIssue.manage");
+  const staff = actsAsStaffOn(actor, inv);
+  if (staff) assertCan(actor, "paymentIssue.manage");
   else {
     assertCan(actor, "paymentIssue.report");
     if (actor.userId !== inv.payeeUserId) throw new ForbiddenError();
@@ -137,7 +145,7 @@ export async function addIssueNote(
     invoiceId: inv.id,
     actorUserId: actor.userId,
     event: "issue_note",
-    party: isStaff(actor.role) ? "coordinator" : "deputy",
+    party: staff ? "coordinator" : "deputy",
     note: visibility === "internal" ? null : text,
     vendorVisible: false,
     at: now,
@@ -210,6 +218,7 @@ export async function setIssueWaitingOn(
   assertCan(actor, "paymentIssue.manage");
   if (party !== "vendor" && party !== "deputy" && party !== "coordinator") throw new ValidationError("Choose who the issue waits on: the vendor, the deputy or a coordinator.");
   const { issue, inv } = await lockIssue(tx, issueId);
+  assertNotOwnRecord(actor, inv.payeeUserId, OWN_ISSUE);
   requireOpen(issue);
   const text = note?.trim() || null;
   // A note to the vendor is the one note the vendor reads; the others stay with the payee and staff.
@@ -270,6 +279,7 @@ export async function closeIssue(
   assertCan(actor, "paymentIssue.manage");
   if (outcome !== "paid" && outcome !== "resolved" && outcome !== "written_off") throw new ValidationError("Choose Paid, Resolved or Written off.");
   const { issue, inv } = await lockIssue(tx, issueId);
+  assertNotOwnRecord(actor, inv.payeeUserId, OWN_ISSUE);
   requireOpen(issue);
   const text = note?.trim() || null;
   if (outcome === "written_off" && !text) throw new ValidationError("Give a reason for writing this off");

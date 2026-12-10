@@ -15,7 +15,7 @@ import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { changeRequestVendorId, jobVendorId, rowVendorId } from "../auth/scope";
 import { assertCan, type Action } from "../auth/policy";
-import { isStaff } from "../auth/roles";
+import { assertNotOwnRecord, isStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError, type CheckResult } from "../errors";
 import { uploadFile } from "../files/files";
 import { storeDeputyDocument, type DeputyDocumentInput } from "../jobs/attachments";
@@ -639,7 +639,8 @@ export async function vendorCancelJob(
 /**
  * Coordinators and admins, also on a detail canceled after it started (owner decision 2026-12-02; it was admins only),
  * for example a cancellation made in time that reached the system late. Unbilled late cancellations become plain
- * cancellations; the people are told.
+ * cancellations; the people are told. An assistant coordinator with late cancellation pay of their own on the detail
+ * leaves the waiver to someone else (owner decision 10).
  */
 export async function waiveLateCancelPay(actor: Actor, tx: Tx, jobId: string, reason: string): Promise<Array<typeof assignments.$inferSelect>> {
   assertCan(actor, "lateCancel.waive");
@@ -648,6 +649,11 @@ export async function waiveLateCancelPay(actor: Actor, tx: Tx, jobId: string, re
   // The job row lock: the detail cannot be reactivated and canceled again under the waive.
   const job = await lockJob(tx, jobId);
   if (job.state !== "canceled") throw new ValidationError("Only a canceled detail has late cancellation pay.");
+  const [mine] = await tx
+    .select({ userId: assignments.userId })
+    .from(assignments)
+    .where(and(eq(assignments.jobId, jobId), eq(assignments.userId, actor.userId), eq(assignments.status, "late_canceled")));
+  assertNotOwnRecord(actor, mine?.userId, "A coordinator or another assistant coordinator waives late cancellation pay on a detail you are on.");
   const waived = await tx
     .update(assignments)
     .set({ status: "canceled", removalReason: "Late cancellation pay waived" })

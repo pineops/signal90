@@ -67,3 +67,8 @@ export function Facts({ items }: Readonly<{ items: Array<[string, ReactNode]> }>
     </dl>
   );
 }
+
+/** In place of Approve and Deny on the viewer's own request: someone else decides it (owner decision 10). */
+export function OwnRequestNote() {
+  return <span className="text-sm text-muted">Another coordinator or assistant coordinator decides your request.</span>;
+}

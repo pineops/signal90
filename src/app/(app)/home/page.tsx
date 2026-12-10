@@ -30,7 +30,7 @@ import { personnelActor } from "../_personnel/session";
 import { Section } from "../_personnel/TabLinks";
 import { firstTodoItems, todoCount, type TodoItem } from "../coordinate/_coordinator/todo";
 import { agencyTimeZone } from "@/domain/time/agency-time";
-import { isStaff } from "@/domain/auth/roles";
+import { actsAsDeputyOnOwnRecord, isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -119,9 +119,9 @@ function TodoCard({ count, items }: Readonly<{ count: number; items: TodoItem[] 
   );
 }
 
-/** Why the person cannot sign up for want of a shift (Require a shift to sign up), or null. Deputies only. */
+/** Why the person cannot sign up for want of a shift (Require a shift to sign up), or null. Not for coordinators and admins. */
 async function shiftNotice(actor: Actor, tx: Tx): Promise<string | null> {
-  if (actor.role !== "personnel") return null;
+  if (!actsAsDeputyOnOwnRecord(actor.role)) return null;
   const required = (await getSettings(tx)).shiftRequired;
   return (await missingShiftMessage(tx, actor.userId, required, (await personShift(tx, actor.userId)) !== null)) ?? null;
 }

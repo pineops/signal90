@@ -5,6 +5,7 @@ import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { afterAddressSave } from "../addresses/review";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord } from "../auth/roles";
 import { NotFoundError, ValidationError } from "../errors";
 import { cleanChangedPhone } from "../phone";
 import { getSettings } from "../settings/settings";
@@ -55,7 +56,7 @@ export async function updateOwnContact(actor: Actor, tx: Tx, input: { phone: str
   const phone = cleanChangedPhone(input.phone, before.phone);
   // The agency can keep mailing addresses to admins and coordinators (owner, 2026-12-07). The same address sent back,
   // however it was stored, still saves and is kept exactly as stored.
-  const locked = actor.role === "personnel" && !(await getSettings(tx)).staffAddressSelfEdit;
+  const locked = actsAsDeputyOnOwnRecord(actor.role) && !(await getSettings(tx)).staffAddressSelfEdit;
   let mailingAddress = before.mailingAddress;
   if (input.mailingAddress !== undefined) {
     const cleaned = cleanMailingAddress(input.mailingAddress);

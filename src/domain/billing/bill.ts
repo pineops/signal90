@@ -5,6 +5,7 @@ import type { Actor } from "@/domain/actor";
 import { lockUser } from "@/domain/assignments/signup";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { applyResponsibility, closeIfPaidOnSpot, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } from "@/domain/billing/payments";
 import { billableMinutes, hoursChanged, invoiceTotal, lateCancelBillableText, lateCancelMinutes, resolveMinimum, reviewDecision } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
@@ -100,8 +101,8 @@ async function assertPayeeReady(tx: Tx, userId: string, input: BillInput): Promi
   }
   const [payee] = await tx.select({ mailingAddress: users.mailingAddress, role: users.role }).from(users).where(eq(users.id, userId));
   if (!payee?.mailingAddress?.trim()) {
-    // A deputy cannot add it when the agency keeps mailing addresses (staffAddressSelfEdit off).
-    const locked = payee?.role === "personnel" && !(await getSettings(tx)).staffAddressSelfEdit;
+    // A deputy or assistant coordinator cannot add their own when the agency keeps mailing addresses (staffAddressSelfEdit off).
+    const locked = !!payee && actsAsDeputyOnOwnRecord(payee.role) && !(await getSettings(tx)).staffAddressSelfEdit;
     throw violation("mailing_address", locked ? "Ask your coordinator to add your mailing address before billing" : "Add your mailing address in Profile before billing");
   }
 

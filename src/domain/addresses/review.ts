@@ -5,7 +5,7 @@ import { addressReviews, users, vendorLocations, vendors } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
-import { isStaff } from "../auth/roles";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRequest, isStaff } from "../auth/roles";
 import { NotFoundError, ValidationError } from "../errors";
 import { vendorAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
@@ -13,7 +13,8 @@ import { emit } from "../notifications/notify";
 /**
  * Address review (owner decision 2026-11-29). A deputy or vendor who saves an address without a map match (Keep as
  * entered, no match, or a lookup that did not answer) has it used at once and checked by a coordinator, who approves
- * it on To-do or corrects it where it is kept. A coordinator or admin saving an address is final and needs no review.
+ * it on To-do or corrects it where it is kept. Staff saving an address is final and needs no review, except an
+ * assistant coordinator saving their own, which is reviewed as a deputy's is (owner decision 10).
  */
 export type AddressTarget = { kind: "mailing"; userId: string } | { kind: "location"; locationId: string };
 
@@ -30,13 +31,14 @@ async function openReview(tx: Tx, target: AddressTarget): Promise<Review | undef
 
 /**
  * Called after an address is saved. Nothing when the address did not change. Staff: an open review closes as
- * corrected. A deputy or vendor: an unverified address opens a review (or updates the open one); a verified or
- * cleared address withdraws the open one, which no longer applies.
+ * corrected. A deputy or vendor, or an assistant coordinator saving their own: an unverified address opens a review
+ * (or updates the open one); a verified or cleared address withdraws the open one, which no longer applies.
  */
 export async function afterAddressSave(actor: Actor, tx: Tx, target: AddressTarget, saved: { before: string | null; after: string | null; verified: boolean }, now: Date = new Date()): Promise<void> {
   if ((saved.before ?? "") === (saved.after ?? "")) return;
   const open = await openReview(tx, target);
-  if (isStaff(actor.role)) {
+  const ownAsDeputy = target.kind === "mailing" && target.userId === actor.userId && actsAsDeputyOnOwnRecord(actor.role);
+  if (isStaff(actor.role) && !ownAsDeputy) {
     if (open) await decide(actor, tx, open, "corrected", saved.after, now);
     return;
   }
@@ -92,6 +94,7 @@ export async function approveAddressReview(actor: Actor, tx: Tx, reviewId: strin
   const [review] = await tx.select().from(addressReviews).where(eq(addressReviews.id, reviewId)).for("update");
   if (!review) throw new NotFoundError("Address review not found.");
   if (review.decidedAt) throw new ValidationError("This address was already reviewed.");
+  if (review.kind === "mailing" && review.userId) assertNotOwnRequest(actor, review.userId);
   if (review.address !== shownAddress) throw new ValidationError("This address changed since the page loaded. Reload To-do and review it again.");
   await decide(actor, tx, review, "approved", review.address, now);
 }

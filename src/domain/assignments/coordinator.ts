@@ -4,7 +4,7 @@ import { assignments, jobs, vendorRestrictions } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
-import { isStaff } from "../auth/roles";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRecord, isStaff } from "../auth/roles";
 import { assignmentVendorId, positionVendorId } from "../auth/scope";
 import { ASSIGNMENT_ONLY, evaluateSignup } from "../eligibility/eligibility";
 import { NotFoundError, RuleViolation, ValidationError, type CheckResult } from "../errors";
@@ -20,11 +20,12 @@ export type VendorRestriction = typeof vendorRestrictions.$inferSelect;
 
 const RESTRICTED_ABSOLUTE = "Restricted people cannot be assigned, even with an override.";
 const STAFF_OVERRIDE = "Only a coordinator or admin can assign someone past these rules.";
+const OWN_OVERRIDE = "A coordinator or another assistant coordinator assigns you past these rules.";
 
 /**
  * Puts a person in a position. Failing checks need `overrideReason`; a vendor restriction cannot be overridden. Only
- * coordinators and admins override: a vendor manager assigns only people who pass every rule, themselves included
- * (owner decision 2026-11-29).
+ * staff override: a vendor manager assigns only people who pass every rule, themselves included (owner decision
+ * 2026-11-29), and so does an assistant coordinator assigning themselves (owner decision 10).
  */
 export async function assignPerson(
   actor: Actor,
@@ -53,6 +54,7 @@ export async function assignPerson(
   }
   if (problems.some((c) => c.check === "already_on_job")) throw new RuleViolation(problems);
   if (problems.length > 0 && !isStaff(actor.role)) throw new RuleViolation(problems, STAFF_OVERRIDE);
+  if (problems.length > 0 && userId === actor.userId && actsAsDeputyOnOwnRecord(actor.role)) throw new RuleViolation(problems, OWN_OVERRIDE);
   if (problems.length > 0 && !override) throw new RuleViolation(problems);
 
   const row = await insertAssignment(tx, {
@@ -172,6 +174,7 @@ export async function liftVendorRestriction(actor: Actor, tx: Tx, restrictionId:
   assertCan(actor, "vendorRestriction.manage");
   const [before] = await tx.select().from(vendorRestrictions).where(eq(vendorRestrictions.id, restrictionId));
   if (!before) throw new NotFoundError("Restriction not found.");
+  assertNotOwnRecord(actor, before.userId, "A coordinator or another assistant coordinator lifts a restriction on you.");
   if (before.liftedAt) throw new ValidationError("This restriction is already lifted.");
   const [after] = await tx
     .update(vendorRestrictions)

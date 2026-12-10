@@ -4,6 +4,7 @@ import { jobPositions, jobs, positionTypes, signupRequests, users } from "@/db/s
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRequest } from "../auth/roles";
 import { evaluateSignup, REQUESTABLE_CHECKS } from "../eligibility/eligibility";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError, type CheckName, type CheckResult } from "../errors";
 import { validatePlannedTimes } from "../jobs/status";
@@ -77,7 +78,7 @@ export async function requestSignup(
   input: { warningVersion: number; note?: string; plannedStartAt?: Date; plannedEndAt?: Date; jobId?: string; now?: Date },
 ): Promise<SignupRequest> {
   assertCan(actor, "job.signup");
-  if (actor.role !== "personnel") throw new ForbiddenError("Only deputies can ask for approval.");
+  if (!actsAsDeputyOnOwnRecord(actor.role)) throw new ForbiddenError("Only deputies and assistant coordinators can ask for approval.");
   const now = input.now ?? new Date();
   const note = cleanNote(input.note);
   if ((input.plannedStartAt === undefined) !== (input.plannedEndAt === undefined)) throw new ValidationError("Give both a planned start and a planned end.");
@@ -248,6 +249,7 @@ export async function approveSignupRequest(actor: Actor, tx: Tx, id: string, inp
   const decisionNote = cleanNote(input.note);
   const [peek] = await tx.select({ userId: signupRequests.userId, jobId: signupRequests.jobId }).from(signupRequests).where(eq(signupRequests.id, id));
   if (!peek) throw new NotFoundError("Request not found.");
+  assertNotOwnRequest(actor, peek.userId);
   // Lock order everywhere: the person, then the job, then the request.
   await lockUser(tx, peek.userId);
   const job = await lockJob(tx, peek.jobId);
@@ -299,6 +301,7 @@ export async function denySignupRequest(actor: Actor, tx: Tx, id: string, input:
   assertCan(actor, "signupRequest.decide");
   const decisionNote = cleanNote(input.note);
   const request = await lockOpenRequest(tx, id);
+  assertNotOwnRequest(actor, request.userId);
   const [after] = await tx
     .update(signupRequests)
     .set({ status: "denied", decidedBy: actor.userId, decidedAt: now, decisionNote, updatedAt: now })
@@ -360,6 +363,7 @@ export async function sweepSignupRequests(tx: Tx, now: Date): Promise<number> {
 
 export type SignupRequestRow = {
   id: string;
+  userId: string;
   userName: string;
   jobId: string;
   number: number;
@@ -388,6 +392,7 @@ export async function openSignupRequests(tx: Tx, jobId?: string): Promise<Signup
     .orderBy(asc(signupRequests.createdAt), asc(signupRequests.id));
   return rows.map(({ r, ...x }) => ({
     id: r.id,
+    userId: r.userId,
     userName: x.userName,
     jobId: r.jobId,
     number: x.number,

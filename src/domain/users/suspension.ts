@@ -4,6 +4,7 @@ import { accounts, assignments, jobs, users } from "@/db/schema";
 import type { Actor } from "../actor";
 import { ownRecord, recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { assertNotOwnRecord } from "../auth/roles";
 import { emit } from "../notifications/notify";
 import { ValidationError } from "../errors";
 import { isInactive } from "../auth/inactivity";
@@ -79,7 +80,10 @@ export async function suspendUser(actor: Actor, tx: Tx, id: string, input: Suspe
 }
 
 export async function liftSuspension(actor: Actor | "system", tx: Tx, id: string): Promise<User> {
-  if (actor !== "system") assertCan(actor, "user.suspend");
+  if (actor !== "system") {
+    assertCan(actor, "user.suspend");
+    assertNotOwnRecord(actor, id, "A coordinator or another assistant coordinator lifts your suspension.");
+  }
   const before = await getUserOrThrow(tx, id);
   if (actor !== "system") assertCanTouchRole(actor, before.role);
   if (before.suspensionReason === null) return before;

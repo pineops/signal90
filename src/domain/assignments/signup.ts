@@ -19,6 +19,7 @@ import {
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord } from "../auth/roles";
 import { realBillingLockReader } from "../billing/lock";
 import { evaluateCaps } from "../caps/caps";
 import { personalReleaseAt } from "../release/seniority";
@@ -352,7 +353,7 @@ export async function buildContext(tx: Tx, a: ContextArgs): Promise<EligibilityC
     rollingWindowHours: settings.rollingCapWindowHours,
     shift,
     restHours,
-    shiftMissing: await missingShiftMessage(tx, a.userId, settings.shiftRequired, assigned !== null, user.role !== "personnel"),
+    shiftMissing: await missingShiftMessage(tx, a.userId, settings.shiftRequired, assigned !== null, !actsAsDeputyOnOwnRecord(user.role)),
   };
 }
 
@@ -555,7 +556,7 @@ function withOfferGate(r: EligibilityResult): EligibilityResult {
 }
 
 /**
- * `canRequest`: a deputy can ask a coordinator to approve this spot (it is open to them by count and only the shift,
+ * `canRequest`: a deputy or assistant coordinator can ask another staff member to approve this spot (it is open to them by count and only the shift,
  * rest or flag checks fail). `openRequestId`: their open request on the detail, if any.
  */
 export type JobEligibility = EligibilityResult & { jobPositionId: string; backupPosition: number; canRequest: boolean; openRequestId: string | null };
@@ -596,7 +597,7 @@ export async function eligibilityByPosition(actor: Actor, tx: Tx, jobId: string,
     if (free > 0 && free - (await heldByOffers(tx, position.id, actor.userId)) <= 0) r = withOfferGate(r);
     const problems = failing(r);
     const canRequest =
-      actor.role === "personnel" && !openRequestId && free > 0 && problems.length > 0 && problems.every((c) => REQUESTABLE_CHECKS.has(c.check as CheckName));
+      actsAsDeputyOnOwnRecord(actor.role) && !openRequestId && free > 0 && problems.length > 0 && problems.every((c) => REQUESTABLE_CHECKS.has(c.check as CheckName));
     evaluated.push({ ...r, jobPositionId: position.id, backupPosition: r.canBackup ? await nextBackupPosition(tx, position.id) : 0, canRequest, openRequestId }); // NOSONAR: reads in one transaction
   }
   return evaluated;

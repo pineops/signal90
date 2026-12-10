@@ -2,23 +2,25 @@ import { and, asc, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Tx } from "@/db/client";
 import { shiftRequests, shiftTeams, shiftTimes, users } from "@/db/schema";
-import type { Actor } from "../actor";
+import type { Actor, Role } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRequest } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { coordinatorAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { agencyDateOnly } from "../time/agency-time";
 import { dayText } from "../w9/w9";
 import { shiftClashesFor, type ShiftClash } from "./clashes";
-import { setUserShift } from "./manage";
+import { writeUserShift } from "./manage";
 import { endRequest, PROFILE_LINK, type ShiftEndReason } from "./shift-request-end";
 import { cleanNote } from "./requests";
 
 /**
  * Shift requests (owner decision 2026-12-03): a deputy asks for a shift team and shift time, or a change of shift, from
- * Profile. Coordinators and admins approve or deny it on To-do; approval sets the shift that day. Only deputies send
- * them: staff set their own shift directly.
+ * Profile. Staff approve or deny it on To-do; approval sets the shift that day. Only deputies and assistant
+ * coordinators (treated as a deputy for their own record, owner decision 10) send them: coordinators and admins set
+ * their own shift directly.
  */
 
 export type ShiftRequest = typeof shiftRequests.$inferSelect;
@@ -37,7 +39,7 @@ export async function requestShift(
   input: { shiftTeamId: string; shiftTimeId: string; wantedOn: string; note?: string },
   now: Date = new Date(),
 ): Promise<ShiftRequest> {
-  if (actor.role !== "personnel") throw new ForbiddenError("Only deputies can ask for a shift. Set your own on your user page.");
+  if (!actsAsDeputyOnOwnRecord(actor.role)) throw new ForbiddenError("Only deputies and assistant coordinators ask for a shift. Set your own on your user page.");
   const note = cleanNote(input.note);
   if (typeof input.wantedOn !== "string" || !agencyDateOnly(input.wantedOn)) throw new ValidationError("Enter the date the shift should start.");
   // The person first, so two requests at once queue up.
@@ -92,13 +94,13 @@ export async function withdrawShiftRequest(actor: Actor, tx: Tx, id: string, now
 }
 
 /** Why an open request can no longer be approved: its team or time is gone, or the account cannot have a shift. */
-function endReason(user: { active: boolean; role: string } | undefined, choiceGone: boolean): ShiftEndReason | null {
-  if (!user?.active || user.role !== "personnel") return "inactive";
+function endReason(user: { active: boolean; role: Role } | undefined, choiceGone: boolean): ShiftEndReason | null {
+  if (!user?.active || !actsAsDeputyOnOwnRecord(user.role)) return "inactive";
   return choiceGone ? "removed" : null;
 }
 
 /**
- * Approves a request: marks it approved, then sets the shift through `setUserShift` (audited as `user.shift`). Ends it
+ * Approves a request: marks it approved, then sets the shift through `writeUserShift` (audited as `user.shift`). Ends it
  * instead when the team or time was removed or the account was turned off.
  */
 export async function approveShiftRequest(actor: Actor, tx: Tx, id: string, input: { note?: string }, now: Date = new Date()): Promise<ShiftApproveOutcome> {
@@ -109,6 +111,7 @@ export async function approveShiftRequest(actor: Actor, tx: Tx, id: string, inpu
     .from(shiftRequests)
     .where(eq(shiftRequests.id, id));
   if (!peek) throw new NotFoundError("Request not found.");
+  assertNotOwnRequest(actor, peek.userId);
   // Lock order: the team and time, the person, then the request. Removing a team or time locks it before the requests
   // on it, so it is waited for here and then reads as gone. The person is locked "no key update" so a denial
   // notifying them at the same moment is not blocked while it holds the request.
@@ -127,7 +130,7 @@ export async function approveShiftRequest(actor: Actor, tx: Tx, id: string, inpu
     .where(eq(shiftRequests.id, id))
     .returning();
   await recordAudit(tx, { actor, action: "shift_request.approve", entityType: "shift_request", entityId: id, before: request, after });
-  await setUserShift(actor, tx, request.userId, { shiftTeamId: request.shiftTeamId, shiftTimeId: request.shiftTimeId });
+  await writeUserShift(actor, tx, request.userId, { shiftTeamId: request.shiftTeamId, shiftTimeId: request.shiftTimeId });
   await emit(
     tx,
     {
@@ -147,6 +150,7 @@ export async function denyShiftRequest(actor: Actor, tx: Tx, id: string, input: 
   assertCan(actor, "shiftRequest.decide");
   const decisionNote = cleanNote(input.note);
   const request = await lockOpenRequest(tx, id);
+  assertNotOwnRequest(actor, request.userId);
   const [after] = await tx
     .update(shiftRequests)
     .set({ status: "denied", decidedBy: actor.userId, decidedAt: now, decisionNote, updatedAt: now })

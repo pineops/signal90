@@ -3,6 +3,7 @@ import type { Tx } from "@/db/client";
 import { accessReviewItems, accessReviews, invites, qualificationRequests, qualifications, ranks, userQualifications, users, w9RequestPeople, w9Requests, w9s } from "@/db/schema";
 import type { Actor, Role } from "../actor";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord } from "../auth/roles";
 import { NotFoundError } from "../errors";
 import { isSuspended } from "../users/suspension";
 import { addressStatus, signInStatus, w9Status, type AddressStatus, type SignInStatus, type W9Status } from "../users/account-status";
@@ -167,7 +168,9 @@ export async function flagOverview(actor: Actor, tx: Tx): Promise<{ flags: FlagR
     .innerJoin(qualifications, eq(qualifications.id, qualificationRequests.qualificationId))
     .where(eq(qualificationRequests.status, "pending"))
     .orderBy(asc(qualificationRequests.createdAt));
-  return { flags, requests: requests.map(({ userRole, ...r }) => ({ ...r, canDecide: userRole !== "admin" || actor.role === "admin" })) };
+  // An assistant coordinator never decides their own request (owner decision 10).
+  const own = (userId: string) => actsAsDeputyOnOwnRecord(actor.role) && userId === actor.userId;
+  return { flags, requests: requests.map(({ userRole, ...r }) => ({ ...r, canDecide: !own(r.userId) && (userRole !== "admin" || actor.role === "admin") })) };
 }
 
 export type FlagRecord = {

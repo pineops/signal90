@@ -3,6 +3,7 @@ import { rateDollars } from "@/domain/jobs/rate";
 import Link from "next/link";
 import { withTx } from "@/ui/shell/request";
 import { can } from "@/domain/auth/policy";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { liftedLocks, type LiftedLock } from "@/domain/billing/lock";
 import { coordinatorTodo, type CoordinatorTodo } from "@/domain/coordinator/views";
 import { waitingText } from "@/domain/invoices/batch";
@@ -21,7 +22,7 @@ import { clock, dateTime, dayLabel, hoursText, longDay, monthDay, plural, prefix
 import { coordinatorActor } from "./_coordinator/session";
 import { manageHref, todoCount, todoLine } from "./_coordinator/todo";
 import { uploadedBy } from "../_shared/w9";
-import { CountSection, Row, Rows } from "./_coordinator/ui";
+import { CountSection, OwnRequestNote, Row, Rows } from "./_coordinator/ui";
 import { ApproveAddress, ApproveInvoiceButton, ChangeLift, FlagDecision, HireDateRequestDecision, LiftLock, LockedCancel, NoteReview, ShiftRequestDecision, SignupRequestDecision } from "./TodoActions";
 import type { SignupRequestRow } from "@/domain/shifts/requests";
 import type { ShiftRequestRow } from "@/domain/shifts/shift-requests";
@@ -260,7 +261,7 @@ function ScheduledSends({ sends }: Readonly<{ sends: CoordinatorTodo["scheduledS
 }
 
 /** "Sign-up requests": deputies asking to sign up past their shift, the rest rule or a missing flag, oldest first. */
-function SignupRequests({ rows, now }: Readonly<{ rows: SignupRequestRow[]; now: Date }>) {
+function SignupRequests({ rows, now, ownId }: Readonly<{ rows: SignupRequestRow[]; now: Date; ownId: string | null }>) {
   if (rows.length === 0) return null;
   return (
     <CountSection id="signup-requests" title="Sign-up requests" count={rows.length}>
@@ -271,7 +272,7 @@ function SignupRequests({ rows, now }: Readonly<{ rows: SignupRequestRow[]; now:
             title={`${r.userName}: #${r.number} ${r.title}`}
             href={manageHref(r.number)}
             meta={`${whenText(r.plannedStartAt ?? r.startAt, r.plannedEndAt ?? r.endAt, now)}, ${r.positionName}. Asked ${dateTime(r.requestedAt)}.`}
-            actions={<SignupRequestDecision requestId={r.id} who={r.userName} />}
+            actions={r.userId === ownId ? <OwnRequestNote /> : <SignupRequestDecision requestId={r.id} who={r.userName} />}
           >
             <p className="m-0 max-w-[70ch]">{r.checks.map((m) => (m.endsWith(".") ? m : `${m}.`)).join(" ")}</p>
             {r.note ? <p className="m-0 max-w-[70ch]">Note: {r.note}</p> : null}
@@ -283,7 +284,7 @@ function SignupRequests({ rows, now }: Readonly<{ rows: SignupRequestRow[]; now:
 }
 
 /** "Shift requests": deputies asking for a team and shift time, oldest first, with the sign-ups it would block. */
-function ShiftRequests({ rows }: Readonly<{ rows: ShiftRequestRow[] }>) {
+function ShiftRequests({ rows, ownId }: Readonly<{ rows: ShiftRequestRow[]; ownId: string | null }>) {
   if (rows.length === 0) return null;
   return (
     <CountSection id="shift-requests" title="Shift requests" count={rows.length}>
@@ -294,7 +295,7 @@ function ShiftRequests({ rows }: Readonly<{ rows: ShiftRequestRow[] }>) {
             title={`${r.userName}: ${r.requested}`}
             href={`/admin/users/${r.userId}#shift`}
             meta={`Now ${r.currentShift === "No shift" ? "on no shift" : r.currentShift}. Wants it from ${dayText(r.wantedOn)}. Asked ${dateTime(r.requestedAt)}.`}
-            actions={<ShiftRequestDecision requestId={r.id} who={r.userName} />}
+            actions={r.userId === ownId ? <OwnRequestNote /> : <ShiftRequestDecision requestId={r.id} who={r.userName} />}
           >
             {r.note ? <p className="m-0 max-w-[70ch]">Note: {r.note}</p> : null}
             <ClashList clashes={r.clashes} lead="Approving would block these sign-ups. They stay as they are; handle each on its detail." />
@@ -306,7 +307,7 @@ function ShiftRequests({ rows }: Readonly<{ rows: ShiftRequestRow[] }>) {
 }
 
 /** "Date of hire to approve": deputies who entered their date of hire, oldest first. */
-function HireDateRequests({ rows }: Readonly<{ rows: HireDateRequestRow[] }>) {
+function HireDateRequests({ rows, ownId }: Readonly<{ rows: HireDateRequestRow[]; ownId: string | null }>) {
   if (rows.length === 0) return null;
   return (
     <CountSection id="hire-date-requests" title="Date of hire to approve" count={rows.length}>
@@ -317,7 +318,7 @@ function HireDateRequests({ rows }: Readonly<{ rows: HireDateRequestRow[] }>) {
             title={`${r.userName}: ${dayText(r.hireDate)}`}
             href={`/admin/users/${r.userId}#hire-date`}
             meta={`${plural(r.years, "year")} of service today. Entered ${dateTime(r.requestedAt)}.`}
-            actions={<HireDateRequestDecision requestId={r.id} who={r.userName} />}
+            actions={r.userId === ownId ? <OwnRequestNote /> : <HireDateRequestDecision requestId={r.id} who={r.userName} />}
           />
         ))}
       </Rows>
@@ -333,6 +334,8 @@ export default async function TodoPage() {
   const actor = await coordinatorActor();
   const shell = await loadShell();
   const now = new Date();
+  // An assistant coordinator's own requests and invoices show without Approve and Deny (owner decision 10).
+  const ownId = actsAsDeputyOnOwnRecord(actor.role) ? actor.userId : null;
   // Only someone who may change lifts sees them; anyone else who opens To-do gets the page without the list.
   const [t, lifted] = await withTx(
     async (tx) => [await coordinatorTodo(actor, tx, now), can(actor, "billing.overrideLock") ? await liftedLocks(actor, tx, now) : []] as const,
@@ -395,15 +398,15 @@ export default async function TodoPage() {
         <CountSection title="Flag requests" count={t.flagRequests.length}>
           <Rows>
             {t.flagRequests.map((f) => (
-              <Row key={f.id} title={`${f.userName}: ${f.qualificationName}`} meta={f.note ?? `Asked ${dateTime(f.requestedAt)}`} actions={<FlagDecision requestId={f.id} who={f.userName} />} />
+              <Row key={f.id} title={`${f.userName}: ${f.qualificationName}`} meta={f.note ?? `Asked ${dateTime(f.requestedAt)}`} actions={f.userId === ownId ? <OwnRequestNote /> : <FlagDecision requestId={f.id} who={f.userName} />} />
             ))}
           </Rows>
         </CountSection>
       ) : null}
 
-      <SignupRequests rows={t.signupRequests} now={now} />
-      <ShiftRequests rows={t.shiftRequests} />
-      <HireDateRequests rows={t.hireDateRequests} />
+      <SignupRequests rows={t.signupRequests} now={now} ownId={ownId} />
+      <ShiftRequests rows={t.shiftRequests} ownId={ownId} />
+      <HireDateRequests rows={t.hireDateRequests} ownId={ownId} />
 
       {t.w9Reviews.length ? (
         <CountSection title="W-9 to review" count={t.w9Reviews.length}>
@@ -450,7 +453,9 @@ export default async function TodoPage() {
                 meta={`${i.formattedNumber}, ${i.jobTitle}. Worked ${hoursText(i.workedMinutes, true)}, scheduled ${hoursText(i.scheduledMinutes, true)}.`}
                 actions={
                   <>
-                    <ApproveInvoiceButton invoiceId={i.id} batched={i.batched} sendByDefault={i.sendByDefault} w9Email={i.w9Emailed ? { payeeName: i.payeeName, vendorName: i.vendorName } : undefined} />
+                    {i.payeeUserId === ownId ? null : (
+                      <ApproveInvoiceButton invoiceId={i.id} batched={i.batched} sendByDefault={i.sendByDefault} w9Email={i.w9Emailed ? { payeeName: i.payeeName, vendorName: i.vendorName } : undefined} />
+                    )}
                     <ButtonLink href={invoicePath(i.formattedNumber)} size="sm" variant="secondary" aria-label={`Edit or send back, ${i.formattedNumber}`}>
                       Edit or send back
                     </ButtonLink>

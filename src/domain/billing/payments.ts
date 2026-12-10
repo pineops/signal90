@@ -3,7 +3,7 @@ import type { Tx } from "@/db/client";
 import { assignments, invoiceEvents, invoices, paymentIssues, paymentMethods } from "@/db/schema";
 import { emit } from "@/domain/notifications/notify";
 import type { Actor } from "@/domain/actor";
-import { isStaff } from "@/domain/auth/roles";
+import { assertNotOwnRecord, isStaff } from "@/domain/auth/roles";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
@@ -310,6 +310,7 @@ export async function coordinatorCloseInvoice(actor: Actor, tx: Tx, invoiceId: s
   if (!reason) throw new ValidationError("Give a reason for closing this invoice");
   if (input.outcome !== "paid" && input.outcome !== "written_off") throw new ValidationError("Choose Paid or Written off.");
   const inv = await lockInvoice(tx, invoiceId);
+  assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator closes your invoice.");
   if (inv.status !== "sent" && inv.status !== "approved_unsent") throw violation("not_sent", "Only a sent invoice, or one approved without sending, can be closed.");
 
   await closeInvoice(tx, inv, input.outcome, now, actor, reason);

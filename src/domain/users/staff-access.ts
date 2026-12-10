@@ -8,6 +8,7 @@ import { recordAudit } from "../audit/audit";
 import { afterAddressSave } from "../addresses/review";
 import { appUrl } from "../auth/invites";
 import { assertCan } from "../auth/policy";
+import { assertNotOwnRecord } from "../auth/roles";
 import { RESET_REQUEST_LIMIT, RESET_TOKEN_PREFIX, RESET_TOKEN_SECONDS, revokeResetTokens } from "../auth/sign-in-policy";
 import { buildEmail } from "../email-messages/store";
 import { NotFoundError, ValidationError } from "../errors";
@@ -78,10 +79,14 @@ export async function signOutEverywhere(actor: Actor, tx: Tx, userId: string, no
   return ended.length;
 }
 
-/** Staff change a person's mailing address, with the same check as the person's own Profile. Blank clears. */
+/**
+ * Staff change a person's mailing address, with the same check as the person's own Profile. Blank clears. An assistant
+ * coordinator's own address locks as a deputy's does while the agency keeps mailing addresses (owner decision 10).
+ */
 export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: string, address: string | null): Promise<void> {
   // Locked, so a save racing this one reads this address as its before (and the review follows the stored address).
   const u = await staffTarget(actor, tx, userId, true);
+  if (!(await getSettings(tx)).staffAddressSelfEdit) assertNotOwnRecord(actor, userId, "Your coordinator manages your mailing address.");
   const mailingAddress = cleanMailingAddress(address);
   if (mailingAddress === u.mailingAddress) return;
   await tx.update(users).set({ mailingAddress, updatedAt: new Date() }).where(eq(users.id, userId));

@@ -5,6 +5,7 @@ import type { BillingLockReader } from "@/domain/assignments/signup";
 import type { Actor } from "@/domain/actor";
 import { ownRecord, recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { assertNotOwnRecord } from "@/domain/auth/roles";
 import { NotFoundError, ValidationError } from "@/domain/errors";
 import { emit } from "@/domain/notifications/notify";
 import { getSettings, type AgencySettings } from "@/domain/settings/settings";
@@ -261,7 +262,7 @@ function overrideReason(userId: unknown, reason: unknown, missing: string): stri
   return trimmed;
 }
 
-/** A coordinator or admin lifts the person's billing lock until `until`; the person is told. */
+/** Staff lift the person's billing lock until `until`; the person is told. An assistant coordinator never lifts their own. */
 export async function overrideBillingLock(
   actor: Actor,
   tx: Tx,
@@ -270,6 +271,7 @@ export async function overrideBillingLock(
   now: Date = new Date(),
 ) {
   assertCan(actor, "billing.overrideLock");
+  assertNotOwnRecord(actor, userId, "A coordinator or another assistant coordinator lifts your billing lock.");
   const reason = overrideReason(userId, input.reason, "Give a reason for the override.");
   if (!(input.until instanceof Date) || Number.isNaN(input.until.getTime()) || input.until.getTime() <= now.getTime()) {
     throw new ValidationError("The override must end in the future.");

@@ -1,15 +1,22 @@
 import type { Metadata } from "next";
 import { withTx } from "@/ui/shell/request";
-import { flagOverview } from "@/domain/admin/views";
+import { flagOverview, type FlagRequestRow } from "@/domain/admin/views";
 import { Card } from "@/ui/components/Card";
 import { EmptyState } from "@/ui/components/EmptyState";
 import { PageTitle } from "../../_personnel/TabLinks";
 import { dateLabel, plural } from "../../_personnel/format";
-import { CountSection, Row, Rows } from "../../coordinate/_coordinator/ui";
+import { CountSection, OwnRequestNote, Row, Rows } from "../../coordinate/_coordinator/ui";
 import { managementActor } from "../_admin/session";
 import { AddFlag, FlagList, FlagRequestActions } from "../_admin/lists";
 
 export const metadata: Metadata = { title: "Special flags" };
+
+/** Approve and Deny, or who decides the request instead: someone else for the viewer's own, an admin for an admin's. */
+function flagActions(r: FlagRequestRow, viewerId: string) {
+  if (r.canDecide) return <FlagRequestActions id={r.id} who={r.userName} />;
+  if (r.userId === viewerId) return <OwnRequestNote />;
+  return <span className="text-sm text-muted">An admin decides this one</span>;
+}
 
 /** Requests waiting for a decision first, then every flag with how many people hold it. */
 export default async function FlagsPage() {
@@ -27,7 +34,7 @@ export default async function FlagsPage() {
                 title={`${r.userName} asks for ${r.flagName}`}
                 href={`/admin/users/${r.userId}`}
                 meta={`Asked ${dateLabel(r.createdAt)}`}
-                actions={r.canDecide ? <FlagRequestActions id={r.id} who={r.userName} /> : <span className="text-sm text-muted">An admin decides this one</span>}
+                actions={flagActions(r, actor.userId)}
               >
                 {r.note ? <p className="m-0 text-body">{r.note}</p> : null}
               </Row>

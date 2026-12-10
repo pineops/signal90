@@ -9,6 +9,7 @@ import type { Actor, Role } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { createInvite } from "../auth/invites";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord } from "../auth/roles";
 import { forgetTrustedDevices, normalizeEmail, revokeResetTokens } from "../auth/sign-in-policy";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { cleanChangedPhone, cleanPhone } from "../phone";
@@ -21,7 +22,7 @@ import { parseLastDay, signupsAfter, unbilledWork, unpaidInvoices, type Departur
 
 export type User = typeof users.$inferSelect;
 
-const ROLES: ReadonlySet<Role> = new Set<Role>(["admin", "coordinator", "personnel", "vendor"]);
+const ROLES: ReadonlySet<Role> = new Set<Role>(["admin", "coordinator", "assistant_coordinator", "personnel", "vendor"]);
 
 export type CreateUserInput = {
   email: string;
@@ -181,9 +182,12 @@ export async function updateUser(actor: Actor, tx: Tx, id: string, input: Update
   return after;
 }
 
-/** Only deputies ask for a shift or send their date of hire: a role change away from personnel ends an open request. */
+/**
+ * Only deputies and assistant coordinators ask for a shift or send their date of hire: a role change to coordinator or
+ * admin ends an open request. A deputy made an assistant coordinator keeps theirs.
+ */
 async function endShiftRequestOffPersonnel(actor: Actor, tx: Tx, before: User, after: User): Promise<void> {
-  if (before.role !== "personnel" || after.role === "personnel") return;
+  if (!actsAsDeputyOnOwnRecord(before.role) || actsAsDeputyOnOwnRecord(after.role)) return;
   await endOpenShiftRequests(tx, { userId: after.id }, "inactive", new Date(), actor);
   await endOpenHireDateRequests(tx, after.id, "inactive", new Date(), actor);
 }

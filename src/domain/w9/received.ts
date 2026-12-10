@@ -4,12 +4,13 @@ import { w9RequestPeople, w9Requests, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { ownRecord, recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { assertNotOwnRecord } from "@/domain/auth/roles";
 import { NotFoundError, ValidationError } from "@/domain/errors";
 import { emit } from "@/domain/notifications/notify";
 import { getSettings, getSettingsLocked } from "@/domain/settings/settings";
 import { w9Mode, w9NextStep } from "./in-use";
 import { personStatus } from "./requests";
-import { approvedW9, checkSignedOn, currentW9, dayText, w9Person } from "./w9";
+import { approvedW9, checkSignedOn, currentW9, dayText, OWN_W9_REVIEW, w9Person } from "./w9";
 
 const MAX_REASON = 500;
 
@@ -22,6 +23,7 @@ async function assertOutside(actor: Actor, tx: Tx): Promise<void> {
 
 /** The person's new current W-9, approved at once with no file. The previous current row stops being current. */
 async function insertReceived(actor: Actor, tx: Tx, userId: string, signedOn: string, now: Date): Promise<{ w9Id: string }> {
+  assertNotOwnRecord(actor, userId, OWN_W9_REVIEW);
   await w9Person(tx, userId, true);
   const previous = await currentW9(tx, userId);
   if (previous) await tx.update(w9s).set({ current: false }).where(eq(w9s.id, previous.id));
