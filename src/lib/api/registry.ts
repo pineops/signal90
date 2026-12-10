@@ -174,6 +174,7 @@ const vendorCreate = z
   .loose();
 const pin = z.object({ lat: z.number(), lng: z.number(), source: z.enum(["auto", "manual"]) });
 const locationBody = z.object({ name: text, address: z.string().nullable(), notes: optText, pin: pin.nullable().optional() }).partial().loose();
+const vendorContactCreate = z.object({ name: text, phone: text, email: z.string().nullable().optional(), notes: optText });
 const locationCreate = z.object({ name: text, address: z.string().nullable().default(null), notes: optText, pin: pin.nullable().optional() }).loose();
 const auditSelection = z.object({ query: z.record(z.string(), z.union([z.string(), z.array(z.string())])).default({}), ids: ids.optional() });
 const audience = z.union([
@@ -727,6 +728,10 @@ export const routes = define({
   "PATCH /vendors/{id}/locations/{locationId}": { tag: "Vendors", summary: "Change a location", body: locationBody, response: record("The location.") },
   "PUT /vendors/{id}/locations/{locationId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a location", body: z.object({ active: z.boolean() }), response: record("The location.") },
   "PUT /vendors/{id}/locations/{locationId}/pin": { tag: "Vendors", summary: "Place a location's map pin", body: z.object({ lat: z.number(), lng: z.number() }), response: record("The location.") },
+  "GET /vendors/{id}/contacts": { tag: "Vendors", summary: "A vendor's site contacts", description: "The people deputies ask for on site, offered on the detail forms. Active ones by name, unless `includeInactive`.", query: z.object({ includeInactive: bool.optional() }).loose(), response: list("A site contact.") },
+  "POST /vendors/{id}/contacts": { tag: "Vendors", summary: "Add a site contact", description: "Coordinators, admins and the vendor's own users. Name and a 10-digit US phone are required; email and notes are optional.", body: vendorContactCreate, response: record("The site contact."), status: 201 },
+  "PATCH /vendors/{id}/contacts/{contactId}": { tag: "Vendors", summary: "Change a site contact", body: vendorContactCreate.partial(), response: record("The site contact.") },
+  "PUT /vendors/{id}/contacts/{contactId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a site contact", description: "Site contacts are never deleted; a deactivated one is no longer offered on new details.", body: z.object({ active: z.boolean() }), response: record("The site contact.") },
   "POST /vendors/{id}/logins": { tag: "Vendors", summary: "Add a vendor login", body: z.object({ email: text, name: text }), response: record("The user."), status: 201 },
   "POST /vendors/{id}/payment-hold": { tag: "Vendors", summary: "Place a payment hold", body: z.object({ reason: text }), response: record("The vendor.") },
   "DELETE /vendors/{id}/payment-hold": { tag: "Vendors", summary: "Resolve a payment hold", body: z.object({ outcome: z.enum(["fix_coming", "handled"]), note: text.optional() }), response: record("The vendor.") },

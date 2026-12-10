@@ -20,4 +20,5 @@
 - Self-hosting: Caddy now sends the HTTPS-only header (Strict-Transport-Security) only when the app has not, so it is sent once. With one shared Caddy for several installs, put a ? before Strict-Transport-Security in its header line, as the self-hosting guide shows. The Caddy that comes with Signal 90 needs nothing.
 - Self-hosting guide: a restore over an existing database prints 3 harmless pg-boss errors, and moving to a new S3 bucket, slow uploads and restores are explained.
 - API: creating a vendor now keeps the invoice send schedule it is given.
+- API: a vendor's site contacts can be listed, added, changed and deactivated.
 - API: coordinators and admins can record a person's W-9 as received, with its signature date, when the agency keeps W-9s outside Signal 90.
