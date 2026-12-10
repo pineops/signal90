@@ -252,6 +252,14 @@ export const routes = define({
     response: list("A detail."),
   },
   "POST /jobs": { tag: "Jobs", summary: "Create a detail", body: jobBody, response: record("The detail."), status: 201 },
+  "POST /jobs/series": {
+    tag: "Jobs",
+    summary: "Create a detail on several dates, as one series",
+    description: "The detail fields of `POST /jobs`, plus `dates` (agency days, YYYY-MM-DD, at most the form's limit). `startAt` and `endAt` give the wall-clock times used on every date. One detail per date, all in one new series, in date order; any failing date creates nothing and the message names it.",
+    body: jobBody.extend({ dates: z.array(text) }),
+    response: list("A detail."),
+    status: 201,
+  },
   "GET /jobs/{id}": {
     tag: "Jobs",
     summary: "One detail",
@@ -274,6 +282,21 @@ export const routes = define({
       "Coordinators and admins, before the detail ends. It returns to its state before the cancel under the normal release rules; no sign-up is restored. The reason is required and stays with staff. No late cancel happened, so the detail's late-cancel pay is canceled.",
     body: z.object({ reason: text }),
     response: record("The detail."),
+  },
+  "POST /jobs/{id}/hold": {
+    tag: "Jobs",
+    summary: "Hold a detail",
+    description: "It leaves the open lists and takes no new sign-ups; people already on it keep their spots and are not alerted. `scope` `series` also holds the later details of its series. Already held or closed details are skipped.",
+    body: z.object({ scope: z.enum(["one", "series"]).default("one") }),
+    response: list("A held detail."),
+  },
+  "POST /jobs/{id}/assign": {
+    tag: "Jobs",
+    summary: "Put a person on a detail",
+    description: "Coordinators and admins, and vendor managers for their vendors. `positionId` is one of the detail's positions. The sign-up rules apply unless `overrideReason` is given (audited). `notify` (default true) alerts the person.",
+    body: z.object({ positionId: text, userId: text, overrideReason: optText, notify: z.boolean().default(true) }),
+    response: record("The assignment."),
+    status: 201,
   },
   "POST /jobs/{id}/release-hold": { tag: "Jobs", summary: "Release a held detail", response: record("The detail.") },
   "GET /jobs/{id}/quote": {
@@ -338,6 +361,13 @@ export const routes = define({
   },
 
   // Assignments and billing
+  "POST /assignments/{id}/remove": {
+    tag: "Jobs",
+    summary: "Take a person off a detail",
+    description: "Coordinators and admins, and vendor managers for their vendors, with a comment the person sees.",
+    body: z.object({ comment: text }),
+    response: record("The assignment."),
+  },
   "POST /assignments/{id}/bill": {
     tag: "Billing",
     summary: "Bill a worked detail",
@@ -677,6 +707,13 @@ export const routes = define({
     }),
     response: record("The request."),
     status: 201,
+  },
+  "PUT /users/{id}/hire-date": {
+    tag: "Users",
+    summary: "Set or clear a person's date of hire",
+    description: "Coordinators and admins. `hireDate` is YYYY-MM-DD, not in the future and 1950 or later, or null to clear it. Audited.",
+    body: z.object({ hireDate: z.string().nullable() }),
+    response: z.object({ id: text, hireDate: z.string().nullable() }),
   },
   "POST /users/{id}/w9/received": {
     tag: "Users",

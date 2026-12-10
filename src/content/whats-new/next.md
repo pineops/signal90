@@ -21,4 +21,5 @@
 - Self-hosting guide: a restore over an existing database prints 3 harmless pg-boss errors, and moving to a new S3 bucket, slow uploads and restores are explained.
 - API: creating a vendor now keeps the invoice send schedule it is given.
 - API: a vendor's site contacts can be listed, added, changed and deactivated.
+- API: a detail can be created on several dates as one series, held (one detail or this and the later ones), and people put on or taken off a detail. A person's date of hire can be set or cleared.
 - API: coordinators and admins can record a person's W-9 as received, with its signature date, when the agency keeps W-9s outside Signal 90.
