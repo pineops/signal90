@@ -1,6 +1,6 @@
 # Home, To-do and the shared screens
 
-Coordinators and admins see the same tabs and pages as deputies: **Home**, **Details**, **Calendar**, **Billing**, **Messages** and **Profile**, in that order. Your staff work adds the tabs after the line: **To-do**, **Payments**, **Vendors**, **Reports** and **Management**. Admins have every coordinator power, plus the email server, security and API keys. Assistant coordinators see the same tabs, but their **Management** page shows only **Users**, **Special flags**, **W-9s**, **Note presets** and **Ops plans**. See [Assistant coordinators](42-assistant-coordinators.md).
+Coordinators and admins see the same tabs and pages as deputies: **Home**, **Details**, **Calendar**, **Billing**, **Messages** and **Profile**, in that order. Your staff work adds the tabs after the line: **To-do**, **Payments**, **Vendors**, **Reports** and **Management**. Admins have every coordinator power, plus the email server, security and API keys. Assistant coordinators see the same tabs, but their **Management** page shows only **Users**, **Special flags**, **W-9s** (while the agency uses W-9s), **Note presets** and **Ops plans**. See [Assistant coordinators](42-assistant-coordinators.md).
 
 ## Home
 

@@ -52,5 +52,5 @@ If you made a vendor manager an assistant coordinator, the link to their vendors
 
 - **Sign-in codes**: **System**, **Security** has its own **Assistant coordinators** switch. See [Email server and security](31-email-server-and-security.md).
 - **Training mode**: they practice as a deputy, an assistant coordinator or a vendor. They cannot reset training or open its **Outbox**. See [Training mode](28-training-mode.md).
-- **Alerts**: **Management**, **Notifications** has an **Assistant coordinators** column. Each assistant coordinator chooses Email and Push for every alert they get on **Profile**, **Alerts**. See [Agency notification settings](26-agency-notification-settings.md).
+- **Alerts**: **Management**, **Notifications** has an **Assistant coordinators** column. Each assistant coordinator chooses Email and Push for each alert that offers a choice on **Profile**, **Alerts**. See [Agency notification settings](26-agency-notification-settings.md).
 - **Messages**: a deputy's message to **Coordinators** reaches assistant coordinators too. See [Messages](33-messages.md).
