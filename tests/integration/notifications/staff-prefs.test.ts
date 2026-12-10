@@ -109,6 +109,28 @@ describe("staff members' own alert choices", () => {
     expect(settings.agencyOff["invoice.review_waiting"]).toEqual({ email: true, push: false });
   });
 
+  test("an alert that can be about their own work is not greyed while the deputy switch still sends it", async () => {
+    const coord = await person("coordinator");
+    const types = ["invoice.email_failed", "message.ack_reminder", "ops_plan.agreed"] as const;
+    await get().db.transaction((tx) => saveAgencyNotifications(admin, tx, Object.fromEntries(types.map((t) => [t, { coordinator: { email: false } }]))));
+    const offWithDeputyOn = (await get().db.transaction((tx) => alertSettings(coord.actor, tx))).agencyOff;
+    for (const t of types) expect(offWithDeputyOn[t]).toBeUndefined();
+    // With the deputy switch off too, nothing sends it, so the box is greyed.
+    await get().db.transaction((tx) => saveAgencyNotifications(admin, tx, Object.fromEntries(types.map((t) => [t, { personnel: { email: false } }]))));
+    const offBoth = (await get().db.transaction((tx) => alertSettings(coord.actor, tx))).agencyOff;
+    for (const t of types) expect(offBoth[t]).toEqual({ email: true, push: false });
+  });
+
+  test("staff cannot switch off the assignment alerts, which always go out", async () => {
+    const coord = await person("coordinator");
+    for (const t of ["assignment.assigned", "assignment.removed"]) {
+      await expect(get().db.transaction((tx) => setPreference(coord.actor, tx, t, { email: false, push: false }))).rejects.toThrow("This alert is not on your list.");
+    }
+    const deputy = await person("personnel");
+    await get().db.transaction((tx) => setPreference(deputy.actor, tx, "assignment.assigned", { email: false, push: true }));
+    expect(await prefsOf(deputy.row.id)).toHaveLength(1);
+  });
+
   test("saved personal choices from before the update stay", async () => {
     const coord = await person("coordinator");
     const asst = await person("assistant_coordinator");

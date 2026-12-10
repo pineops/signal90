@@ -1,7 +1,9 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Actor } from "@/domain/actor";
 import { CATALOG, CATEGORIES } from "@/domain/notifications/catalog";
-import { OWN_WORK_TYPES, personalAlertTypes } from "@/domain/notifications/personal";
+import { OWN_WORK_TYPES, personalAlertTypes, SENT_AS_OWN_WORK } from "@/domain/notifications/personal";
 import { isNotificationType } from "@/domain/notifications/types";
 
 const deputy: Actor = { userId: "u1", role: "personnel", rankId: null, vendorId: null };
@@ -11,6 +13,8 @@ const coordinator: Actor = { ...deputy, role: "coordinator" };
 const admin: Actor = { ...deputy, role: "admin" };
 const VENDOR_REQUESTS = ["vendor.request_submitted", "vendor.request_edited"];
 const ON = { w9s: true };
+/** Emitted `mandatory` at every call site: a personal choice never applies. */
+const ALWAYS_SENT = ["assignment.assigned", "assignment.removed"];
 
 /** A deputy's Alerts list in 0.18.0, in order. */
 const WORK_TYPES_0_18_0 = [
@@ -39,6 +43,14 @@ const WORK_TYPES_0_18_0 = [
   "message.received",
 ];
 
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) return sourceFiles(p);
+    return /\.(ts|tsx)$/.test(name) ? [p] : [];
+  });
+}
+
 describe("the alert types on a person's own Alerts list", () => {
   test("every listed type is a real notification type, listed once", () => {
     for (const a of [deputy, manager, asst, coordinator, admin]) {
@@ -61,8 +73,9 @@ describe("the alert types on a person's own Alerts list", () => {
     const list = personalAlertTypes(asst, ON);
     expect(list.map((t) => t.type)).toEqual(expect.arrayContaining(["invoice.review_waiting", "hire_date_request.new", "job.changed", "w9.approved"]));
     expect(list.find((t) => t.type === "invoice.review_waiting")).toEqual({ type: "invoice.review_waiting", label: "Invoice waiting for review", category: "Billing and invoices" });
-    // Every staff member also chooses the alerts a deputy's list has, since they work details too.
-    for (const a of [asst, coordinator, admin]) expect(personalAlertTypes(a, ON).map((t) => t.type)).toEqual(expect.arrayContaining([...WORK_TYPES_0_18_0, ...VENDOR_REQUESTS]));
+    // Every staff member also chooses the alerts a deputy's list has, since they work details too, less the always-sent ones.
+    const choosable = WORK_TYPES_0_18_0.filter((t) => !ALWAYS_SENT.includes(t));
+    for (const a of [asst, coordinator, admin]) expect(personalAlertTypes(a, ON).map((t) => t.type)).toEqual(expect.arrayContaining([...choosable, ...VENDOR_REQUESTS]));
   });
 
   test("a staff list is in catalog order, with the catalog's label and category", () => {
@@ -81,6 +94,14 @@ describe("the alert types on a person's own Alerts list", () => {
     }
   });
 
+  test("a staff list leaves out the assignment alerts, which always go out; a deputy's keeps them as in 0.18.0", () => {
+    for (const a of [asst, coordinator, admin]) {
+      const types = personalAlertTypes(a, ON).map((t) => t.type);
+      for (const t of ALWAYS_SENT) expect(types).not.toContain(t);
+    }
+    for (const a of [deputy, manager]) expect(personalAlertTypes(a, ON).map((t) => t.type)).toEqual(expect.arrayContaining(ALWAYS_SENT));
+  });
+
   test("an assistant's list has no access review reminder; a coordinator's has it", () => {
     expect(personalAlertTypes(asst, ON).map((t) => t.type)).not.toContain("access_review.reminder");
     expect(personalAlertTypes(coordinator, ON).map((t) => t.type)).toContain("access_review.reminder");
@@ -96,6 +117,28 @@ describe("the alert types on a person's own Alerts list", () => {
 
   test("the own-work set is today's work and vendor request types", () => {
     expect([...OWN_WORK_TYPES].sort()).toEqual([...WORK_TYPES_0_18_0, ...VENDOR_REQUESTS].sort());
+  });
+
+  test("the types sent as someone's own work are the own-work set and every type an emit marks as own work", () => {
+    expect([...SENT_AS_OWN_WORK].sort()).toEqual([...OWN_WORK_TYPES, "invoice.email_failed", "message.ack_reminder", "ops_plan.agreed"].sort());
+    // Every emit with ownWork in the source names a type in the set (the nearest `type:` to the ownWork line).
+    const NON_LITERAL: Record<string, string[]> = { "src/jobs/ops-plan-reminders.ts": ["ops_plan.due_soon", "ops_plan.overdue"] };
+    const found = new Set<string>();
+    for (const file of sourceFiles("src")) {
+      const lines = readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, i) => {
+        if (!/\bownWork\s*:/.test(line) || file.endsWith("types.ts")) return;
+        const near = lines
+          .map((l, j) => ({ m: /\btype:\s*("([^"]+)"|[\w.]+)/.exec(l), d: Math.abs(j - i) }))
+          .filter((x) => x.m && x.d <= 12)
+          .sort((x, y) => x.d - y.d)[0];
+        const key = relative(process.cwd(), file).split(sep).join("/");
+        if (near?.m?.[2]) found.add(near.m[2]);
+        else for (const t of NON_LITERAL[key] ?? [`unknown type in ${key}:${i + 1}`]) found.add(t);
+      });
+    }
+    expect(found.size).toBeGreaterThan(0);
+    for (const t of found) expect(SENT_AS_OWN_WORK).toContain(t);
   });
 
   test("lists the backup deadline and cancellation request alerts for everyone who works details (owner 2026-12-02)", () => {

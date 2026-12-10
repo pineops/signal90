@@ -44,6 +44,15 @@ const VENDOR_REQUEST_ALERTS: PersonalAlertType[] = [
 export const OWN_WORK_TYPES: ReadonlySet<NotificationType> = new Set([...WORK_ALERTS, ...VENDOR_REQUEST_ALERTS].map((t) => t.type));
 
 /**
+ * Every type an emit can mark as someone's own work (`ownWork`), which then also goes out under the deputy switch:
+ * the own-work set and the alerts about a staff member's own invoice, message or ops plan.
+ */
+export const SENT_AS_OWN_WORK: ReadonlySet<NotificationType> = new Set<NotificationType>([...OWN_WORK_TYPES, "invoice.email_failed", "message.ack_reminder", "ops_plan.agreed"]);
+
+/** Emitted `mandatory` at every call site, so a personal choice never applies: not on a staff list. */
+const ALWAYS_SENT: ReadonlySet<NotificationType> = new Set<NotificationType>(["assignment.assigned", "assignment.removed"]);
+
+/**
  * Every alert a staff member can switch, in catalog order: what their own group gets, and what the deputy group gets,
  * since they work details too. Never in-app-only, email-only, unused or always-sent alerts, and never W-9 alerts while
  * the agency does not use W-9s.
@@ -51,7 +60,7 @@ export const OWN_WORK_TYPES: ReadonlySet<NotificationType> = new Set([...WORK_AL
 function staffAlertTypes(actor: Actor, w9s: boolean): PersonalAlertType[] {
   const group = groupOfRole(actor.role);
   return Object.entries(CATALOG).flatMap(([key, entry]) => {
-    if (!isNotificationType(key) || entry.inAppOnly || entry.emailOnly || entry.unused || entry.locked) return [];
+    if (!isNotificationType(key) || entry.inAppOnly || entry.emailOnly || entry.unused || entry.locked || ALWAYS_SENT.has(key)) return [];
     if (!w9s && isW9Alert(key)) return [];
     if (channelsFor(entry, group).length === 0 && channelsFor(entry, "personnel").length === 0) return [];
     return [{ type: key, label: entry.label, category: entry.category }];

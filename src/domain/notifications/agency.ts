@@ -5,7 +5,7 @@ import { ValidationError } from "../errors";
 import { getSettings, saveNotificationChannels } from "../settings/settings";
 import { W9S_OFF } from "../w9/in-use";
 import { agencyChannelOn, CATALOG, channelsFor, expandLegacyStaff, groupFor, isW9Alert, STAFF_GROUPS, withoutW9Alerts, type AgencyChannels } from "./catalog";
-import { OWN_WORK_TYPES } from "./personal";
+import { SENT_AS_OWN_WORK } from "./personal";
 import { NOTIFICATION_TYPES, type NotificationType } from "./types";
 
 /**
@@ -46,7 +46,7 @@ export async function agencyTurnedOff(tx: Tx, role: Role): Promise<Partial<Recor
     const group = groupFor(role, entry);
     const has = channelsFor(entry, group);
     // A staff member's own-work alert also goes out under the deputy switch (owner decision 2026-12-02).
-    const alsoDeputy = (STAFF_GROUPS as readonly string[]).includes(group) && entry.groups.includes("personnel") && OWN_WORK_TYPES.has(type);
+    const alsoDeputy = (STAFF_GROUPS as readonly string[]).includes(group) && entry.groups.includes("personnel") && SENT_AS_OWN_WORK.has(type);
     const off = (channel: "email" | "push") => has.includes(channel) && !agencyChannelOn(stored, type, group, channel) && !(alsoDeputy && agencyChannelOn(stored, type, "personnel", channel));
     const email = off("email");
     const push = off("push");
