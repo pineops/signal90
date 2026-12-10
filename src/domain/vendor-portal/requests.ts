@@ -15,6 +15,7 @@ import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { changeRequestVendorId, jobVendorId, rowVendorId } from "../auth/scope";
 import { assertCan, type Action } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError, type CheckResult } from "../errors";
 import { uploadFile } from "../files/files";
 import { storeDeputyDocument, type DeputyDocumentInput } from "../jobs/attachments";
@@ -548,7 +549,7 @@ function cancelOf(row: JobChangeRequest): { reason: string } | null {
 
 /** A cancel request is a coordinator's or admin's call; a vendor manager, the requester or not, never decides it. */
 function assertDecidesCancel(actor: Actor): void {
-  if (actor.role !== "coordinator" && actor.role !== "admin") throw new ForbiddenError("Only coordinators and admins decide a cancellation request.");
+  if (!isStaff(actor.role)) throw new ForbiddenError("Only coordinators, assistant coordinators and admins decide a cancellation request.");
 }
 
 async function approveCancelRequest(actor: Actor, tx: Tx, row: JobChangeRequest, job: Job, cancel: { reason: string; cancelInvoices: boolean }, now: Date): Promise<Job> {
@@ -580,7 +581,7 @@ export async function cancelOrRequest(
   reason: string,
   opts: CancelOptions = {},
 ): Promise<{ canceled: Job } | { requested: JobChangeRequest }> {
-  if (actor.role === "coordinator" || actor.role === "admin") return { canceled: await cancelJob(actor, tx, jobId, reason, opts) };
+  if (isStaff(actor.role)) return { canceled: await cancelJob(actor, tx, jobId, reason, opts) };
   // The row lock, so the cutoff and the one-request check are decided once against the current detail.
   const job = await lockJob(tx, jobId);
   // A confidential detail has no vendor scope: a vendor manager never acts on one (owner decision 2026-11-27).

@@ -3,6 +3,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, users } from "@/db/schema";
 import { managesVendor } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import type { Actor } from "../actor";
 import { buildContext, loadPosition } from "../assignments/signup";
 import { evaluateSignup } from "../eligibility/eligibility";
@@ -37,7 +38,7 @@ const HOLDING = ["signed_up", "pending_short"] as const;
 const CLOCK = agencyFormatter({ hour: "numeric", minute: "2-digit" });
 
 /** Only coordinators and admins (who hold coordinator powers) may override a conflict, and a vendor manager on their vendor's detail. */
-const canOverrideConflicts = (actor: Actor, vendorId: string) => actor.role === "coordinator" || actor.role === "admin" || managesVendor(actor, vendorId);
+const canOverrideConflicts = (actor: Actor, vendorId: string) => isStaff(actor.role) || managesVendor(actor, vendorId);
 
 const MAX_CONFLICT_REASON = 500;
 

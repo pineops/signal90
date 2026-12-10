@@ -4,6 +4,7 @@ import { assignments, jobs, vendorRestrictions } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { assignmentVendorId, positionVendorId } from "../auth/scope";
 import { ASSIGNMENT_ONLY, evaluateSignup } from "../eligibility/eligibility";
 import { NotFoundError, RuleViolation, ValidationError, type CheckResult } from "../errors";
@@ -51,7 +52,7 @@ export async function assignPerson(
     throw new RuleViolation(problems, RESTRICTED_ABSOLUTE);
   }
   if (problems.some((c) => c.check === "already_on_job")) throw new RuleViolation(problems);
-  if (problems.length > 0 && actor.role !== "coordinator" && actor.role !== "admin") throw new RuleViolation(problems, STAFF_OVERRIDE);
+  if (problems.length > 0 && !isStaff(actor.role)) throw new RuleViolation(problems, STAFF_OVERRIDE);
   if (problems.length > 0 && !override) throw new RuleViolation(problems);
 
   const row = await insertAssignment(tx, {

@@ -5,6 +5,7 @@ import { assignments, jobPositions, jobs, jobTypes, users, vendorLocations, vend
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { ForbiddenError } from "../errors";
 import { startWindow, type JobSort } from "../jobs/jobs";
 import { listAllJobs, loadJobCards, myDetails, type JobCard, type MyDetail } from "../personnel/views";
@@ -110,11 +111,10 @@ const MAX_CAL_ENTRIES = 2000;
 const LIVE = ["pending_short", "signed_up", "backup", "billed", "paid", "late_canceled", "no_show"] as const;
 const FILLING = new Set(["signed_up", "pending_short", "billed", "paid", "no_show"]);
 
-const isStaff = (a: Actor) => a.role === "coordinator" || a.role === "admin";
 
 /** A deputy sees their own opening times (earlier with years of service); staff see the agency release time (null). */
 async function ownOpening(actor: Actor, tx: Tx): Promise<{ hireDate: string | null } | null> {
-  return isStaff(actor) ? null : { hireDate: await hireDateOf(tx, actor.userId) };
+  return isStaff(actor.role) ? null : { hireDate: await hireDateOf(tx, actor.userId) };
 }
 
 /** The status word a calendar entry shows; color is never the only signal. */
@@ -139,7 +139,7 @@ export function listedDay(startAt: Date, from: Date): string {
 
 /** The details in range the actor may see on the calendar, at most MAX_CAL_ENTRIES for staff. */
 async function calendarJobs(actor: Actor, tx: Tx, range: DetailRange, f: DetailFilters): Promise<{ rows: Array<typeof jobs.$inferSelect>; truncated: boolean }> {
-  if (isStaff(actor)) {
+  if (isStaff(actor.role)) {
     const rows = await tx
       .select()
       .from(jobs)
@@ -347,13 +347,13 @@ export async function filterOptions(actor: Actor, tx: Tx, range: DetailRange): P
   assertCan(actor, "job.read");
   const types = await tx.select({ id: jobTypes.id, name: jobTypes.name }).from(jobTypes).where(eq(jobTypes.active, true)).orderBy(asc(jobTypes.sortOrder), asc(jobTypes.name));
   const vtypes = await tx.select({ id: vendorTypes.id, name: vendorTypes.name }).from(vendorTypes).where(eq(vendorTypes.active, true)).orderBy(asc(vendorTypes.sortOrder), asc(vendorTypes.name));
-  if (isStaff(actor)) {
+  if (isStaff(actor.role)) {
     return {
       vendors: await tx.select({ id: vendors.id, name: vendors.name }).from(vendors).orderBy(asc(vendors.name)),
       vendorTypes: vtypes,
       types,
       locations: await tx.select({ id: vendorLocations.id, name: vendorLocations.name }).from(vendorLocations).where(eq(vendorLocations.active, true)).orderBy(asc(vendorLocations.name)),
-      people: await tx.select({ id: users.id, name: users.name }).from(users).where(and(eq(users.active, true), inArray(users.role, ["personnel", "coordinator", "admin"]))).orderBy(asc(users.name)),
+      people: await tx.select({ id: users.id, name: users.name }).from(users).where(and(eq(users.active, true), inArray(users.role, ["personnel", "assistant_coordinator", "coordinator", "admin"]))).orderBy(asc(users.name)),
       statuses: [...CAL_STATUSES],
     };
   }

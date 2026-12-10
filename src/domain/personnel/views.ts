@@ -24,6 +24,7 @@ import {
 } from "@/db/schema";
 import type { Actor } from "../actor";
 import { assertCan, managesJob } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { canReportNonPayment } from "../payment-issues/issues";
 import { responsibleDueAt, type Party } from "../billing/payments";
 import { loadUnbilled } from "../billing/lock";
@@ -532,7 +533,7 @@ export async function jobActivity(actor: Actor, tx: Tx, jobId: string, limit = 3
     ? await tx.select({ id: assignments.id, name: users.name, userId: users.id }).from(assignments).innerJoin(users, eq(users.id, assignments.userId)).where(inArray(assignments.id, assignmentIds))
     : [];
   const ownerById = new Map(owners.map((o) => [o.id, o]));
-  const coordinator = actor.role === "admin" || actor.role === "coordinator";
+  const coordinator = isStaff(actor.role);
   const [job] = coordinator ? [] : await tx.select({ state: jobs.state, vendorId: jobs.vendorId, confidential: jobs.confidential }).from(jobs).where(eq(jobs.id, jobId));
   // A vendor manager sees their vendor's detail as staff do, never a confidential one.
   const staff = coordinator || managesJob(actor, job);

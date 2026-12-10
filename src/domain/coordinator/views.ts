@@ -34,6 +34,7 @@ import { detailEvents, isPersonnelRemoval, signupHistory, type DetailEvent, type
 import { overdueAcknowledgements, type OverdueAck } from "../messages/acknowledgements";
 import { giveawayHistory, offeredNotTaken, openOffersOf, type GiveawayLine, type OfferedNotTaken } from "../assignments/giveaway";
 import { assertCan, isVendorManager } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { jobVendorId } from "../auth/scope";
 import { lockedPeople } from "../billing/lock";
 import { isOverdue, paidLabel, responsibleDueAt, type Party } from "../billing/payments";
@@ -72,7 +73,6 @@ import { livePosition, livePositionsOf } from "@/domain/jobs/live-position";
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
-const isStaff = (a: Actor) => a.role === "coordinator" || a.role === "admin";
 
 type LockedRow = { jobId: string; number: number; title: string; vendorName: string; startAt: Date; endAt: Date; holdPlacedAt: Date; signedUp: number; latePay: boolean };
 type RequestRow = { jobId: string; number: number; title: string; vendorName: string; locationName: string | null; startAt: Date; endAt: Date; dates: number; positions: string; flex: { earliestStartAt: Date; latestEndAt: Date } | null };
@@ -264,7 +264,7 @@ export async function coordinatorTodo(actor: Actor, tx: Tx, now: Date = new Date
   assertCan(actor, "job.update");
   const settings = await getSettings(tx);
 
-  const review = isStaff(actor) ? await findOpenReview(tx) : null;
+  const review = isStaff(actor.role) ? await findOpenReview(tx) : null;
   let accessReview: CoordinatorTodo["accessReview"] = null;
   if (review) {
     const [c] = await tx
@@ -432,9 +432,9 @@ export async function coordinatorTodo(actor: Actor, tx: Tx, now: Date = new Date
     changes,
     notes,
     flagRequests,
-    signupRequests: isStaff(actor) ? await openSignupRequests(tx) : [],
-    shiftRequests: isStaff(actor) ? await openShiftRequests(tx, now) : [],
-    hireDateRequests: isStaff(actor) ? await openHireDateRequests(tx, now) : [],
+    signupRequests: isStaff(actor.role) ? await openSignupRequests(tx) : [],
+    shiftRequests: isStaff(actor.role) ? await openShiftRequests(tx, now) : [],
+    hireDateRequests: isStaff(actor.role) ? await openHireDateRequests(tx, now) : [],
     missingContract,
     invoices: invoiceRows,
     issues,
@@ -444,12 +444,12 @@ export async function coordinatorTodo(actor: Actor, tx: Tx, now: Date = new Date
     locks,
     ratesOutOfRange: await ratesOutsideRange(tx, settings, now),
     sendInvoices: await dueInvoiceBatches(tx, settings, now),
-    departed: isStaff(actor) ? await departedUnbilled(tx, now) : [],
+    departed: isStaff(actor.role) ? await departedUnbilled(tx, now) : [],
     w9Reviews: settings.w9Enabled ? await pendingW9Reviews(tx) : [],
-    addressReviews: isStaff(actor) ? await openAddressReviews(actor, tx) : [],
+    addressReviews: isStaff(actor.role) ? await openAddressReviews(actor, tx) : [],
     offeredNotTaken: await offeredNotTaken(tx, now),
     overdueAcks: await overdueAcknowledgements(tx, now),
-    scheduledSends: isStaff(actor) ? scheduledSendsFrom(await queuedRows(tx, settings, now), now) : [],
+    scheduledSends: isStaff(actor.role) ? scheduledSendsFrom(await queuedRows(tx, settings, now), now) : [],
   };
 }
 
@@ -1009,7 +1009,7 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
   const holding: readonly string[] = HOLDING_STATUSES;
   // Every row, in sign-up order: a canceled row stays with how it ended; a later sign-up is its own row.
   // A deputy who manages the vendor is not staff: suspensions and departures read as plain cancellations.
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   const history = await signupHistory(tx, people.map(({ a }) => a), staff);
   const offerLines = await giveawayHistory(tx, people.map(({ a }) => a.id));
   // An offer still open once the detail started has ended: the deputy works it.
@@ -1068,10 +1068,10 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
     locked,
     latePay: locked && !!hold && row.job.startAt.getTime() - hold.placedAt.getTime() <= settings.lateVendorCancelHours * HOUR_MS,
     lateCanceled: people.filter((x) => x.a.status === "late_canceled").length,
-    billedInvoices: actor.role === "coordinator" || actor.role === "admin" ? await billedInvoicesOf(tx, jobId) : [],
-    backupTurns: actor.role === "coordinator" || actor.role === "admin" ? await backupTurnsOf(tx, jobId) : [],
+    billedInvoices: isStaff(actor.role) ? await billedInvoicesOf(tx, jobId) : [],
+    backupTurns: isStaff(actor.role) ? await backupTurnsOf(tx, jobId) : [],
     backupTurnMinutes: row.job.backupTurnMinutes,
-    authors: actor.role === "coordinator" || actor.role === "admin" ? await detailAuthors(tx, row.job) : null,
+    authors: isStaff(actor.role) ? await detailAuthors(tx, row.job) : null,
   };
 }
 
