@@ -111,6 +111,28 @@ backups hold the database with an empty files archive: protect the live bucket i
 or replication. With versioning on, a file deleted on Management, Files keeps its space as an older version until the
 bucket's lifecycle rule removes it, so add a rule that expires older versions after the time you want to keep them.
 
+**How S3 storage behaves in three edge cases.** These follow from how Signal 90 writes and removes objects. None
+loses a file that is still in use.
+
+- *Moving to a new bucket.* A deleted file's object is removed at once when it can be. Otherwise its removal stays
+  queued with the bucket it was saved in (`s3:<bucket>`) and is tried again every 15 minutes, then less often, up to
+  once a day, until it works. A removal queued before you copy the objects to a new bucket and change `S3_BUCKET` still names the
+  old bucket. It removes the object there, and the copy in the new bucket stays, unused, until you delete it by hand.
+  Before a move, check that nothing is queued:
+  `docker compose exec postgres psql -U extra_duty_owner -d extra_duty -c 'select target, count(*) from storage_removals group by target'`.
+- *Moving to another provider.* A queued removal sends the old bucket's name to the current `S3_ENDPOINT` with the
+  current access key; the old provider is not remembered. If the new provider has a bucket of that name the key can
+  reach, the removal goes there, which removes the copied object as intended. Otherwise the removal fails and is tried
+  again once a day, harmlessly, with a line in the worker log each time. To stop those tries once the old bucket is
+  gone, delete their rows:
+  `docker compose exec postgres psql -U extra_duty_owner -d extra_duty -c "delete from storage_removals where target = 's3:<old bucket>'"`.
+- *Very large uploads on a slow link.* An upload is written to the bucket while it holds its database transaction,
+  and the app's database connections end a transaction left idle for 2 minutes, so each upload must reach the
+  bucket within about 2 minutes (the 5-minute limit on the write itself is never reached). The largest file is
+  20 MB, so the link from this server to the bucket needs about 1.5 Mbit/s up for it. A slower link fails large
+  uploads with an error; the person can try again, and the unfinished object is removed by itself. The limits are
+  kept short on purpose: a longer one would let slow uploads hold database connections that other people need.
+
 **HTTPS or plain HTTP.** With `SITE_DOMAIN` set, Caddy gets a certificate for the domain and every plain-HTTP request,
 including one typed as the machine's IP address, is redirected to `https://` and the domain. Use this for every
 real install, with `BETTER_AUTH_URL` set to `https://` and the same domain: the app, not Caddy, tells browsers to use
@@ -418,6 +440,14 @@ The second `tar` line puts the live files back into the files folder with their 
 
 Then sign in and open a W-9 to confirm the files decrypt. If they do not, `app.env` does not hold the keys that were
 in use when the backup was made.
+
+**Files deleted after the backup was made.** The restored database still lists every file that existed that night,
+including files deleted since (on Management, Files, or the stored W-9 files deleted on the W-9s page). With local
+storage the files archive from the same backup brings them back. With S3 storage the backup holds no files, so the
+bucket keeps only what it has now: a file deleted since is listed but its object is gone, unless the bucket's
+versioning kept it. Opening one says the file is missing, and **Download all W-9s** leaves any such W-9 out and names
+it in `Missing W-9 files.txt` in the zip, so the stored W-9 files can still be deleted again. To bring the files
+back instead, restore the objects from the bucket's older versions before people use the site.
 
 ## 8. Rotating the W-9 encryption key
 
