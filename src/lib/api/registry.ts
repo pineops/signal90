@@ -693,7 +693,7 @@ export const routes = define({
   "POST /vendors": {
     tag: "Vendors",
     summary: "Add a vendor",
-    description: "`minimumBillableMinutes` is in minutes, 0 to 1440: shorter details for this vendor are billed at this length. Null or left out uses the agency minimum.",
+    description: "`minimumBillableMinutes` is in minutes, 0 to 1440: shorter details for this vendor are billed at this length. Null or left out uses the agency minimum. `invoiceSendSchedule`, `emailApprovedInvoices` and `requiresCurrentYearW9` are applied on create too: the schedule must be null or one of the listed values and the other two must be booleans, or the request is refused with 400.",
     body: vendorCreate,
     response: record("The vendor."),
     status: 201,
