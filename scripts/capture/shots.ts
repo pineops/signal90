@@ -47,6 +47,7 @@ const deputy = (chapter: string, step: number, sizes: Size[], go: Shot["go"], op
 const vendor = (chapter: string, step: number, sizes: Size[], go: Shot["go"], opts?: Opts) => add("vendor", "vendor", chapter, step, sizes, go, opts);
 const coord = (chapter: string, step: number, sizes: Size[], go: Shot["go"], opts?: Opts) => add("coordinator-admin", "coordinator", chapter, step, sizes, go, opts);
 const admin = (chapter: string, step: number, sizes: Size[], go: Shot["go"], opts?: Opts) => add("coordinator-admin", "admin", chapter, step, sizes, go, opts);
+const assistant = (chapter: string, step: number, sizes: Size[], go: Shot["go"], opts?: Opts) => add("coordinator-admin", "assistant_coordinator", chapter, step, sizes, go, opts);
 
 // Page helpers.
 const visit = (path: string) => async (page: Page) => {
@@ -753,5 +754,13 @@ admin("37-audit-log", 3, D, async (page) => {
   await page.goto("/admin/audit/verify");
   await main(page).getByLabel("Record ID").fill("AR-000001");
 });
+
+// Chapter 42 has no image references yet; these are taken in the next capture run.
+assistant("42-assistant-coordinators", 1, D, visit("/admin"), { stagingOnly: true });
+coord("42-assistant-coordinators", 2, D, async (page) => {
+  await page.goto("/admin/users");
+  await main(page).locator('a[href^="/admin/users/"]').first().click();
+  await main(page).getByRole("button", { name: "Edit account" }).click();
+}, { target: (page) => main(page).getByLabel("Role") });
 
 export const SHOTS: Shot[] = shots;
