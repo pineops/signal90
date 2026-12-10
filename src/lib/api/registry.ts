@@ -370,14 +370,14 @@ export const routes = define({
   "POST /invoices/{id}/resend": {
     tag: "Billing",
     summary: "Resend an invoice already sent",
-    description: "Coordinators and admins. Goes to the vendor's billing emails, plus `alsoTo` when given (not saved). A paid invoice resends its paid version. The revision and response times do not change.",
+    description: "Coordinators and admins. Goes to the vendor's billing emails, plus `alsoTo` when given (not saved). A paid invoice resends its paid version. The revision and response times do not change. Refused while outgoing email is paused; nothing is queued.",
     body: z.object({ alsoTo: z.string().optional() }).loose().optional(),
     response: z.object({ to: z.array(z.string()) }),
   },
   "POST /invoices/{id}/send": {
     tag: "Billing",
     summary: "Send an invoice approved without sending",
-    description: "Follows the normal send path: emailed now, or queued for the vendor's next batch.",
+    description: "Follows the normal send path: emailed now, or queued for the vendor's next batch. Refused while outgoing email is paused; nothing is marked sent.",
     response: record("The invoice."),
   },
   "POST /invoices/{id}/edit": {
