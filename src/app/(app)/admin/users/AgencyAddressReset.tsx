@@ -14,7 +14,9 @@ function rolesText(roles: AgencyAddressPreview["roles"]): string {
     roles.coordinator ? plural(roles.coordinator, "coordinator", "coordinators") : null,
     roles.admin ? plural(roles.admin, "admin", "admins") : null,
   ].filter((p): p is string => p !== null);
-  return `${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
+  if (parts.length === 1) return `${parts[0]}.`;
+  const head = parts.slice(0, -1).join(", ");
+  return `${head} and ${parts.at(-1)}.`;
 }
 
 /**

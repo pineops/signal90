@@ -175,6 +175,16 @@ async function requestContract(
 }
 
 /**
+ * The rate a request carries: null for the default. Refused, not dropped, while the agency sets the rate, so a form
+ * opened before the setting was turned off never loses the rate without a word.
+ */
+function requestRate(settings: AgencySettings, rate: Cents | null | undefined): Cents | null {
+  if (rate == null) return null;
+  if (!settings.vendorCanSetRate) throw new ValidationError("Your agency sets the hourly rate. Clear the Hourly rate and send the request again.");
+  return rate;
+}
+
+/**
  * A vendor (or a coordinator for it) asks for a detail. The jobs start `requested` and go to the
  * coordinators; refused inside the minimum notice, for unrequestable positions and while the vendor is on hold.
  */
@@ -183,8 +193,7 @@ export async function submitRequest(actor: Actor, tx: Tx, input: VendorRequestIn
   const vendorId = vendor.id;
 
   const settings = await getSettings(tx);
-  // Refused, not dropped: a form opened before the agency turned this off must not lose the rate without a word.
-  if (!settings.vendorCanSetRate && input.rateCents != null) throw new ValidationError("Your agency sets the hourly rate. Clear the Hourly rate and send the request again.");
+  const rateCents = requestRate(settings, input.rateCents);
   const dates = input.dates ? expandDates(input.dates, agencyDayKey(input.startAt)) : null;
   const starts = dates ? previewBulk(input, dates, input.overrides, settings).map((p) => p.startAt) : [input.startAt];
   // Coordinators submitting for a vendor are not held to the vendor notice.
@@ -211,7 +220,7 @@ export async function submitRequest(actor: Actor, tx: Tx, input: VendorRequestIn
     notes: input.notes ?? null,
     startAt: input.startAt,
     endAt: input.endAt,
-    rateCents: input.rateCents ?? null,
+    rateCents,
     positions,
     opsPlanRequired: false,
     opsPlanDueAt: null,
