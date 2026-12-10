@@ -194,7 +194,7 @@ async function namesById(tx: Tx, ids: string[]): Promise<Map<string, string>> {
 
 /** Plans that need a coordinator: overdue (no plan in, past due, detail not over) and versions waiting for review. */
 export async function opsPlanQueue(actor: Actor, tx: Tx, now: Date = new Date()): Promise<{ overdue: OpsRow[]; waiting: OpsRow[] }> {
-  assertCan(actor, "job.update");
+  assertCan(actor, "opsPlan.read");
   const settings = await getSettings(tx);
   const rows = await tx
     .select({ job: jobs, vendorName: vendors.name, plan: opsPlans })

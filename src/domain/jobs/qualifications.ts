@@ -99,7 +99,7 @@ export async function grantQualification(
   qualificationId: string,
   tag?: { bulkId?: string },
 ): Promise<UserQualification> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
   await assertCanTouchUser(actor, tx, userId);
   const qualification = await getQualification(tx, qualificationId);
   if (!qualification.active) throw new ValidationError("This qualification is turned off.");
@@ -128,7 +128,7 @@ export async function revokeQualification(
   qualificationId: string,
   tag?: { bulkId?: string },
 ): Promise<UserQualification> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
   await assertCanTouchUser(actor, tx, userId);
   const before = await activeGrant(tx, userId, qualificationId);
   if (!before) throw new NotFoundError("This person does not hold that qualification.");
@@ -156,7 +156,7 @@ export function listMyQualifications(actor: Actor, tx: Tx): Promise<UserQualific
 
 /** Coordinators and admins only. */
 export function listUserQualifications(actor: Actor, tx: Tx, userId: string): Promise<UserQualification[]> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
   return flagsFor(tx, userId);
 }
 
@@ -250,7 +250,7 @@ export async function requestQualification(
 }
 
 export function listPendingQualificationRequests(actor: Actor, tx: Tx): Promise<QualificationRequest[]> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
   return tx
     .select()
     .from(qualificationRequests)
@@ -277,7 +277,7 @@ export async function decideQualificationRequest(
   requestId: string,
   decision: { approve: boolean; reason?: string },
 ): Promise<QualificationRequest> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
   // Locked until commit: a second coordinator deciding the same request waits here, then sees it decided.
   const [before] = await tx.select().from(qualificationRequests).where(eq(qualificationRequests.id, requestId)).for("update");
   if (!before) throw new NotFoundError("Request not found.");

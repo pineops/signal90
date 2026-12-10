@@ -139,7 +139,7 @@ export type FlagRequestRow = { id: string; userId: string; userName: string; fla
 
 /** Every special flag with how many active people hold it, and the requests waiting for a decision. */
 export async function flagOverview(actor: Actor, tx: Tx): Promise<{ flags: FlagRow[]; requests: FlagRequestRow[] }> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
   const held = tx
     .select({ qualificationId: userQualifications.qualificationId, n: count().as("n") })
     .from(userQualifications)
@@ -178,7 +178,7 @@ export type FlagRecord = {
 };
 
 export async function flagRecord(actor: Actor, tx: Tx, id: string): Promise<FlagRecord> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
   const [flag] = await tx.select({ id: qualifications.id, name: qualifications.name, active: qualifications.active }).from(qualifications).where(eq(qualifications.id, id));
   if (!flag) throw new NotFoundError("Flag not found.");
   const holders = await tx

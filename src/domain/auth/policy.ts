@@ -1,7 +1,7 @@
 import type { Actor, Role } from "@/domain/actor";
 import { ForbiddenError } from "@/domain/errors";
 
-type Level = "personnel" | "coordinator" | "admin";
+type Level = "personnel" | "assistant" | "coordinator" | "admin";
 type Rule =
   | { min: Level }
   | { min: Level; ownerScoped: true }
@@ -13,94 +13,102 @@ type Rule =
  * 2026-11-27). Every caller passes the vendor of the detail, request, location or contact it acts on.
  */
 
-// Admin includes coordinator powers; coordinator includes personnel powers.
+// Admin includes coordinator powers; coordinator includes assistant coordinator powers; assistant coordinator
+// includes personnel powers.
 // Vendors hold no tier and act only through vendor-scoped rules.
 const RULES = {
   "job.read": { min: "personnel", vendorScoped: true },
-  "job.create": { min: "coordinator", managerScoped: true },
-  "job.update": { min: "coordinator", managerScoped: true },
+  "job.create": { min: "assistant", managerScoped: true },
+  "job.update": { min: "assistant", managerScoped: true },
   /** Add or remove a PDF for deputies on one detail, such as a security log form or a site map (owner decision 2026-12-06). */
-  "job.document": { min: "coordinator", vendorScoped: true, managerScoped: true },
-  "job.cancel": { min: "coordinator", managerScoped: true },
-  "job.reactivate": { min: "coordinator", managerScoped: true },
+  "job.document": { min: "assistant", vendorScoped: true, managerScoped: true },
+  "job.cancel": { min: "assistant", managerScoped: true },
+  "job.reactivate": { min: "assistant", managerScoped: true },
   /** Mark a detail Confidential or not (owner decision 2026-11-27): never a vendor manager. */
-  "job.confidential": { min: "coordinator" },
+  "job.confidential": { min: "assistant" },
   "job.signup": { min: "personnel" },
   "job.backup": { min: "personnel" },
   "job.watch": { min: "personnel" },
   "assignment.cancelOwn": { min: "personnel", ownerScoped: true },
-  "assignment.assign": { min: "coordinator", managerScoped: true },
-  "assignment.remove": { min: "coordinator", managerScoped: true },
-  "assignment.noShow": { min: "coordinator" },
-  "assignment.writeOff": { min: "coordinator" },
+  "assignment.assign": { min: "assistant", managerScoped: true },
+  "assignment.remove": { min: "assistant", managerScoped: true },
+  "assignment.noShow": { min: "assistant" },
+  "assignment.writeOff": { min: "assistant" },
   "invoice.billOwn": { min: "personnel", ownerScoped: true },
-  "invoice.review": { min: "coordinator" },
+  "invoice.review": { min: "assistant" },
   "invoice.markPaidOwn": { min: "personnel", ownerScoped: true },
   "invoice.vendorMarkPaid": { vendorOnly: true },
-  "invoice.close": { min: "coordinator" },
+  "invoice.close": { min: "assistant" },
   /** Print a quote for a detail before it happens: what each deputy's invoice would show (owner decision 2026-12-03). */
-  "invoice.quote": { min: "coordinator" },
-  "billing.overrideLock": { min: "coordinator" },
+  "invoice.quote": { min: "assistant" },
+  "billing.overrideLock": { min: "assistant" },
   "paymentIssue.report": { min: "personnel" },
-  "paymentIssue.manage": { min: "coordinator" },
+  "paymentIssue.manage": { min: "assistant" },
   "w9.read": { min: "personnel", ownerScoped: true },
   "w9.uploadOwn": { min: "personnel", ownerScoped: true },
   /** Staff upload a W-9 for a person, and approve or reject W-9s. */
-  "w9.uploadFor": { min: "coordinator" },
-  "w9.review": { min: "coordinator" },
+  "w9.uploadFor": { min: "assistant" },
+  "w9.review": { min: "assistant" },
   /** Approve or correct an address a deputy or vendor kept as entered (owner decision 2026-11-29). */
-  "address.review": { min: "coordinator" },
-  "user.manage": { min: "coordinator" },
-  "user.suspend": { min: "coordinator" },
+  "address.review": { min: "assistant" },
+  "user.manage": { min: "assistant" },
+  "user.suspend": { min: "assistant" },
   "rank.manage": { min: "coordinator" },
+  /** Add, rename and turn off special flags. */
   "qualification.manage": { min: "coordinator" },
+  /** Grant or revoke a person's flag, and decide flag requests. */
+  "qualification.grant": { min: "assistant" },
   /** Shift teams and times, and which one each deputy is on (owner decision 2026-12-02). */
   "shiftTeams.manage": { min: "coordinator" },
   /** Approve or deny a deputy's sign-up request (shift, rest or missing flag). */
-  "signupRequest.decide": { min: "coordinator" },
-  "shiftRequest.decide": { min: "coordinator" },
-  "hireDate.decide": { min: "coordinator" },
+  "signupRequest.decide": { min: "assistant" },
+  "shiftRequest.decide": { min: "assistant" },
+  "hireDate.decide": { min: "assistant" },
   "qualification.request": { min: "personnel" },
-  "vendor.manage": { min: "coordinator" },
-  "vendor.read": { min: "coordinator", vendorScoped: true, managerScoped: true },
-  "vendor.paymentHold": { min: "coordinator" },
-  "vendorLocation.manageOwn": { min: "coordinator", vendorScoped: true, managerScoped: true },
-  "vendorContact.manage": { min: "coordinator", vendorScoped: true, managerScoped: true },
-  "vendorRequest.submit": { min: "coordinator", vendorScoped: true },
-  "vendorRequest.decide": { min: "coordinator", managerScoped: true },
-  "vendorJob.view": { min: "coordinator", vendorScoped: true },
-  "vendorJob.edit": { min: "coordinator", vendorScoped: true },
-  "vendorJob.cancel": { min: "coordinator", vendorScoped: true },
-  "vendorRestriction.manage": { min: "coordinator" },
-  "lateCancel.waive": { min: "coordinator" },
+  "vendor.manage": { min: "assistant" },
+  "vendor.read": { min: "assistant", vendorScoped: true, managerScoped: true },
+  "vendor.paymentHold": { min: "assistant" },
+  "vendorLocation.manageOwn": { min: "assistant", vendorScoped: true, managerScoped: true },
+  "vendorContact.manage": { min: "assistant", vendorScoped: true, managerScoped: true },
+  "vendorRequest.submit": { min: "assistant", vendorScoped: true },
+  "vendorRequest.decide": { min: "assistant", managerScoped: true },
+  "vendorJob.view": { min: "assistant", vendorScoped: true },
+  "vendorJob.edit": { min: "assistant", vendorScoped: true },
+  "vendorJob.cancel": { min: "assistant", vendorScoped: true },
+  "vendorRestriction.manage": { min: "assistant" },
+  "lateCancel.waive": { min: "assistant" },
   "audit.read": { min: "coordinator" },
   "settings.read": { min: "coordinator" },
   "settings.update.rules": { min: "coordinator" },
+  /** Note presets: the ready-made notes staff pick from. */
+  "notePreset.manage": { min: "assistant" },
   "settings.update.system": { min: "admin" },
   /** The agency's Email and Push switches per notification type and recipient group. */
   "settings.notifications": { min: "coordinator" },
   "season.manage": { min: "coordinator" },
-  "report.run": { min: "coordinator" },
+  "report.run": { min: "assistant" },
   "earnings.read": { min: "personnel", ownerScoped: true },
   "planning.manageOwn": { min: "personnel", ownerScoped: true },
   "profile.updateOwn": { min: "personnel", ownerScoped: true },
   "message.send": { min: "personnel" },
   "message.sendAll": { min: "personnel" },
   /** Asking recipients to acknowledge a message, tracking it and reminding them (owner decision 2026-11-27). */
-  "message.requireAck": { min: "coordinator" },
+  "message.requireAck": { min: "assistant" },
   "opsPlan.submit": { min: "personnel" },
   /** Coordinators and admins upload, add as agreed and review any ops plan (owner decision 2026-12-02). */
   "opsPlan.manage": { min: "coordinator" },
+  /** The ops plans page: plans overdue or waiting for review, and the library. */
+  "opsPlan.read": { min: "assistant" },
   /** List stored files and delete those no longer needed (owner decision 2026-12-06). */
   "files.manage": { min: "coordinator" },
   "deputyNote.submit": { min: "personnel" },
-  "deputyNote.manage": { min: "coordinator" },
+  "deputyNote.manage": { min: "assistant" },
   "apiKey.manage": { min: "admin" },
   /** Addresses blocked after failed sign-ins: seeing them and lifting one early (owner decision 2026-12-04). */
   "ipBlock.manage": { min: "admin" },
   /** The data API and full export: every record, so admins (and admin-made API keys) only. */
   "data.readAll": { min: "admin" },
-  "training.switch": { min: "coordinator" },
+  "training.switch": { min: "assistant" },
   "training.reset": { min: "coordinator" },
   /** The outbox (training mode and staging) holds every unsent email, so staff only. */
   "training.outbox": { min: "coordinator" },
@@ -115,9 +123,8 @@ export const ACTIONS = Object.keys(RULES) as readonly Action[];
 
 export type PolicyContext = { ownerUserId?: string; vendorId?: string };
 
-// Task 2 sets the real rung for assistant_coordinator.
-const LEVEL: Record<Role, number> = { vendor: 0, personnel: 1, assistant_coordinator: 1, coordinator: 2, admin: 3 };
-const MIN: Record<Level, number> = { personnel: 1, coordinator: 2, admin: 3 };
+const LEVEL: Record<Role, number> = { vendor: 0, personnel: 1, assistant_coordinator: 2, coordinator: 3, admin: 4 };
+const MIN: Record<Level, number> = { personnel: 1, assistant: 2, coordinator: 3, admin: 4 };
 
 function vendorMatches(actor: Actor, ctx?: PolicyContext): boolean {
   return actor.vendorId !== null && ctx?.vendorId !== undefined && ctx.vendorId === actor.vendorId;
