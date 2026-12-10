@@ -7,11 +7,23 @@ import { plural } from "../../_personnel/format";
 import type { AgencyAddressPreview } from "@/domain/users/staff-access";
 import { agencyAddressPreviewAction, setAllToAgencyAddressAction } from "./user-actions";
 
+/** "5 deputies and 2 coordinators.": who the confirmed change covers, by role. */
+function rolesText(roles: AgencyAddressPreview["roles"]): string {
+  const parts = [
+    roles.personnel ? plural(roles.personnel, "deputy", "deputies") : null,
+    roles.coordinator ? plural(roles.coordinator, "coordinator", "coordinators") : null,
+    roles.admin ? plural(roles.admin, "admin", "admins") : null,
+  ].filter((p): p is string => p !== null);
+  return `${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
+}
+
 /**
- * "Set every deputy to the agency address" (owner decision 2026-12-07): usable any time, so an address set by hand
- * can be put back. The confirmation names how many addresses change. Not shown until the agency has an address.
+ * Sets deputies' and coordinators' mailing addresses to the agency's (owner decision 2026-12-07), and admins' too when
+ * an admin presses it (`admin`): usable any time, so an address set by hand can be put back. The confirmation counts
+ * the addresses that change by role. Not shown until the agency has an address.
  */
-export function AgencyAddressReset({ agencyAddress }: Readonly<{ agencyAddress: string }>) {
+export function AgencyAddressReset({ agencyAddress, admin }: Readonly<{ agencyAddress: string; admin: boolean }>) {
+  const label = admin ? "Set deputies, coordinators and admins to the agency address" : "Set deputies and coordinators to the agency address";
   // What the confirmation shows; the set is refused if the address or the accounts have changed since.
   const [target, setTarget] = useState<AgencyAddressPreview | null>(null);
   const count = target?.toChange ?? null;
@@ -37,7 +49,7 @@ export function AgencyAddressReset({ agencyAddress }: Readonly<{ agencyAddress: 
   if (target === null)
     return (
       <Button ref={trigger} variant="secondary" className="w-fit" busy={busy} onClick={() => run(agencyAddressPreviewAction, (r) => setTarget(JSON.parse(r.value ?? "null")), { refresh: false, quiet: true })}>
-        Set every deputy to the agency address
+        {label}
       </Button>
     );
   if (target.toChange === 0)
@@ -54,7 +66,9 @@ export function AgencyAddressReset({ agencyAddress }: Readonly<{ agencyAddress: 
       <p id="agency-address-title" className="m-0 font-semibold">
         Set {plural(target.toChange, "mailing address", "mailing addresses")} to the agency address?
       </p>
-      <p id="agency-address-detail" className="m-0 text-sm">Addresses set by hand are replaced. Each change is kept in the audit log.</p>
+      <p id="agency-address-detail" className="m-0 text-sm">
+        {rolesText(target.roles)} Addresses set by hand are replaced. {admin ? "" : "Admin accounts are not changed. "}Vendors and deactivated accounts are never changed. Each change is kept in the audit log.
+      </p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" busy={busy} ref={first} onClick={() => run(() => setAllToAgencyAddressAction(target.key), close)}>
           Set addresses

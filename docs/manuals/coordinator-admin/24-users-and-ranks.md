@@ -109,8 +109,8 @@ Every change is kept in the audit log. Supervisory and special roles are special
 Your agency can keep every mailing address at the agency's own address, set only by admins and coordinators:
 
 1. **Management**, **Agency profile**: turn off **Deputies can change their own mailing address**. Deputies then see their address on Profile but cannot change it. Admins and coordinators still change one person's address on their page under **Users**.
-2. **Management**, **Users**: choose **Set every deputy to the agency address**. The confirmation says how many addresses will change. Choose **Set addresses**.
-   - It covers every active account, suspended ones included, but not vendors or deactivated accounts. A coordinator's press leaves admin accounts alone.
+2. **Management**, **Users**: choose **Set deputies and coordinators to the agency address** (an admin sees **Set deputies, coordinators and admins to the agency address**). The confirmation says how many addresses will change and how many are deputies, coordinators and admins. Choose **Set addresses**.
+   - It covers every active deputy and coordinator account, suspended ones included, and admin accounts when an admin chooses it. A coordinator's press leaves admin accounts alone. Vendors and deactivated accounts are never changed.
    - Addresses set by hand are replaced. Use it again any time, for example after the agency's address changes or after someone's address was changed by hand.
    - Each change is kept in the audit log.
 

@@ -89,7 +89,7 @@ export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: stri
 }
 
 /**
- * The accounts "Set every deputy to the agency address" covers: every active staff account (suspended ones included),
+ * The accounts "Set deputies and coordinators to the agency address" covers: every active staff account (suspended ones included),
  * not vendors or deactivated accounts. Admin accounts only when an admin presses it. In id order; locked when about
  * to change them, not for the preview.
  */
@@ -110,18 +110,23 @@ async function agencyAddressToCopy(tx: Tx, lock = false): Promise<string> {
   return address;
 }
 
-/** What the confirmation showed: the address, how many accounts change, and `key`, naming exactly which ones. */
-export type AgencyAddressPreview = { address: string; toChange: number; key: string };
+/**
+ * What the confirmation showed: the address, how many accounts change, how many of them are deputies, coordinators
+ * and admins (`roles`), and `key`, naming exactly which ones.
+ */
+export type AgencyAddressPreview = { address: string; toChange: number; roles: { personnel: number; coordinator: number; admin: number }; key: string };
 
 /** The address and the accounts it goes to (in id order), as one value: a different account changing alters it. */
 const previewKey = (address: string, ids: string[]) => createHash("sha256").update(JSON.stringify([address, ids])).digest("hex");
 
-/** What "Set every deputy to the agency address" would do: the address, and how many accounts would change. */
+/** What "Set deputies and coordinators to the agency address" would do: the address, and which accounts would change. */
 export async function agencyAddressTargets(actor: Actor, tx: Tx): Promise<AgencyAddressPreview> {
   assertCan(actor, "user.manage");
   const address = await agencyAddressToCopy(tx);
-  const ids = (await agencyAddressAccounts(actor, tx, false)).filter((u) => u.mailingAddress !== address).map((u) => u.id);
-  return { address, toChange: ids.length, key: previewKey(address, ids) };
+  const changing = (await agencyAddressAccounts(actor, tx, false)).filter((u) => u.mailingAddress !== address);
+  const ids = changing.map((u) => u.id);
+  const count = (role: string) => changing.filter((u) => u.role === role).length;
+  return { address, toChange: ids.length, roles: { personnel: count("personnel"), coordinator: count("coordinator"), admin: count("admin") }, key: previewKey(address, ids) };
 }
 
 /**

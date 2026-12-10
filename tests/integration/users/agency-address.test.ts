@@ -56,6 +56,14 @@ describe("set every deputy to the agency address", () => {
     const other = await makeUser(get().db, "admin", "aa-admin4@example.test", { mailingAddress: "3 Admin Ct, Pine Harbor, FL 32401" });
     const coord = (await makeUser(get().db, "coordinator", "aa-coord@example.test")).actor;
     const deputy = await makeUser(get().db, "personnel", "aa-dep3@example.test", { mailingAddress: "8 Bay Rd, Pine Harbor, FL 32401" });
+    // The confirmation names who changes: coordinators are included, and admins only when an admin presses it.
+    const byAdmin = await get().db.transaction((tx) => agencyAddressTargets(admin, tx));
+    expect(byAdmin.roles.admin).toBeGreaterThan(0);
+    const byCoord = await get().db.transaction((tx) => agencyAddressTargets(coord, tx));
+    expect(byCoord.roles.coordinator).toBeGreaterThan(0);
+    expect(byCoord.roles.personnel).toBeGreaterThan(0);
+    expect(byCoord.roles.admin).toBe(0);
+    expect(byCoord.roles.personnel + byCoord.roles.coordinator).toBe(byCoord.toChange);
     await get().db.transaction(async (tx) => setAllToAgencyAddress(coord, tx, await agencyAddressTargets(coord, tx)));
     expect(await addressOf(other.row.id)).toBe("3 Admin Ct, Pine Harbor, FL 32401");
     expect(await addressOf(deputy.row.id)).toBe(AGENCY);

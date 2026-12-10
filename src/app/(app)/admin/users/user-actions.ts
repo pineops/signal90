@@ -65,7 +65,7 @@ export async function saveMailingAddressAction(userId: string, address: string):
   });
 }
 
-/** What "Set every deputy to the agency address" would do, as JSON in `value`: the address and how many change. */
+/** What "Set deputies and coordinators to the agency address" would do, as JSON in `value`: the address and who changes. */
 export async function agencyAddressPreviewAction(): Promise<ActionResult> {
   return act(async (actor, tx) => ({ ok: true, value: JSON.stringify(await agencyAddressTargets(actor, tx)) }));
 }
