@@ -35,7 +35,7 @@ describe("a vendor minimum applies only from now on", () => {
   });
 
   const minOf = async (id: string) => (await get().db.select({ m: jobs.minimumBillableMinutes }).from(jobs).where(eq(jobs.id, id)))[0].m;
-  const assign = async (job: { job: { id: string }; positionId: string }, status: "signed_up" | "billed" | "late_canceled") => {
+  const assign = async (job: { job: { id: string }; positionId: string }, status: "signed_up" | "billed" | "late_canceled" | "canceled") => {
     const p = await fx.person();
     const [a] = await get().db.insert(assignments).values({ jobId: job.job.id, jobPositionId: job.positionId, userId: p.userId, status }).returning();
     return a;
@@ -95,18 +95,23 @@ describe("a vendor minimum applies only from now on", () => {
     expect(await minOf(unbilled.job.id)).toBe(120);
   });
 
-  test("a canceled detail is left alone, even with a late cancellation still to bill", async () => {
+  test("a canceled detail keeps the minimum while a late cancellation is still to bill, and is left alone with nothing to bill", async () => {
     const { db } = get();
     await setMin(null);
-    const canceled = await fx.mkJob();
-    await assign(canceled, "signed_up");
-    await assign(canceled, "late_canceled");
-    await db.update(jobs).set({ state: "canceled", canceledAt: new Date() }).where(eq(jobs.id, canceled.job.id));
-    const before = (await keptRows()).length;
+    const cancel = (id: string) => db.update(jobs).set({ state: "canceled", canceledAt: new Date() }).where(eq(jobs.id, id));
+    const lateToBill = await fx.mkJob();
+    await assign(lateToBill, "late_canceled");
+    await cancel(lateToBill.job.id);
+    const nothingToBill = await fx.mkJob();
+    await assign(nothingToBill, "canceled");
+    await cancel(nothingToBill.job.id);
+    const seen = new Set((await keptRows()).map((r) => r.id));
     await setMin(240);
-    expect(await minOf(canceled.job.id)).toBeNull();
-    const latest = (await keptRows()).slice(before);
-    expect(latest.flatMap((r) => (r.after as { jobIds: string[] }).jobIds)).not.toContain(canceled.job.id);
+    expect(await minOf(lateToBill.job.id)).toBe(120);
+    expect(await minOf(nothingToBill.job.id)).toBeNull();
+    const ids = (await keptRows()).filter((r) => !seen.has(r.id)).flatMap((r) => (r.after as { jobIds: string[] }).jobIds);
+    expect(ids).toContain(lateToBill.job.id);
+    expect(ids).not.toContain(nothingToBill.job.id);
   });
 
   test("a billed detail on an open invoice keeps its minimum, and a paid one is left alone", async () => {

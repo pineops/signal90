@@ -168,7 +168,8 @@ const KEPT_MINIMUM_REASON = "The vendor's minimum billable time changed. Its ope
  * A vendor minimum applies only from now on (owner decision 2026-12-09). Before it changes, the minimum that applied
  * until now is written onto the vendor's open details that have no minimum of their own: not canceled or declined,
  * and with a sign-up or late cancellation still to bill, nothing billed, or an invoice not yet paid or closed (one
- * sent back or re-timed then keeps its minimum). One audit entry lists the details (`jobIds`).
+ * sent back or re-timed then keeps its minimum). A canceled detail keeps it only while a sign-up or late
+ * cancellation on it is still to bill. One audit entry lists the details (`jobIds`).
  */
 async function keepEarlierMinimum(actor: Actor, tx: Tx, before: Vendor): Promise<void> {
   const minimum = before.minimumBillableMinutes ?? (await getSettings(tx)).minimumBillableMinutes;
@@ -189,8 +190,13 @@ async function keepEarlierMinimum(actor: Actor, tx: Tx, before: Vendor): Promise
       and(
         eq(jobs.vendorId, before.id),
         isNull(jobs.minimumBillableMinutes),
-        notInArray(jobs.state, ["canceled", "declined"]),
-        or(exists(ofJob(["pending_short", "signed_up", "backup", "late_canceled"])), notExists(ofJob(["billed", "paid"])), exists(openInvoice)),
+        or(
+          and(
+            notInArray(jobs.state, ["canceled", "declined"]),
+            or(exists(ofJob(["pending_short", "signed_up", "backup", "late_canceled"])), notExists(ofJob(["billed", "paid"])), exists(openInvoice)),
+          ),
+          and(eq(jobs.state, "canceled"), exists(ofJob(["signed_up", "late_canceled"]))),
+        ),
       ),
     )
     .returning({ id: jobs.id });
