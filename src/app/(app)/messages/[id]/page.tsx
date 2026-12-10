@@ -16,6 +16,7 @@ import { personnelActor } from "../../_personnel/session";
 import { MessageTools } from "./MessageTools";
 import { AckPanel, RemindButton } from "./AckPanel";
 import { confidentialVisible } from "@/domain/jobs/confidential";
+import { isStaff } from "@/domain/auth/roles";
 
 
 /** "You sent this to 3 people" for the sender, "From Pat Lee" for everyone else. */
@@ -101,7 +102,7 @@ export default async function MessagePage({ params }: Readonly<Props>) {
       // A confidential detail is named only to people who may see it.
       const [job] = m.jobId ? await tx.select({ id: jobs.id, number: jobs.number, title: jobs.title }).from(jobs).where(and(eq(jobs.id, m.jobId), confidentialVisible(tx, actor))) : [];
       const ack = m.requiresAck ? await ackStatusFor(actor, tx, m.id) : null;
-      const staff = actor.role === "coordinator" || actor.role === "admin";
+      const staff = isStaff(actor.role);
       const tracking = m.requiresAck && staff ? await ackTracking(actor, tx, m.id) : null;
       return { m, sender: sender?.name ?? "Signal 90", job, ack, tracking };
     } catch (e) {

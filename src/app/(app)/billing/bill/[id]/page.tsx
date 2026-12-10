@@ -16,6 +16,7 @@ import { Icon } from "@/ui/icons";
 import { dateLabel, dayLabel, localInput, relativeDay, timeRange } from "../../../_personnel/format";
 import { personnelActor } from "../../../_personnel/session";
 import { BillForm } from "./BillForm";
+import { isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "Bill this detail" };
 
@@ -26,7 +27,7 @@ export default async function BillPage({ params }: Readonly<Props>) {
   const actor = await personnelActor();
   const { id } = await params;
   const now = new Date();
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   const data = await withTx(async (tx) => {
     let owner = actor.userId;
     let item = (await toBill(actor, tx, now)).find((b) => b.assignmentId === id);

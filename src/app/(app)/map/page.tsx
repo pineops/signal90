@@ -17,6 +17,7 @@ import { activeCount, filterParams, listDays, resolveFilters } from "../_shared/
 import { DetailsViews } from "../_shared/DetailsViews";
 import { FilterPanel } from "../_shared/FilterPanel";
 import { MapView, type MapJob } from "./MapView";
+import { isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "Map" };
 
@@ -26,7 +27,7 @@ const DAY_MS = 86_400_000;
 /** Details on a map, with the same filter panel and the same filters as the List and the Calendar. */
 export default async function MapPage({ searchParams }: Readonly<Props>) {
   const actor = await personnelActor();
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   const sp = await searchParams;
   const now = new Date();
   const prefs = await withTx((tx) => getFilterPrefs(actor, tx));

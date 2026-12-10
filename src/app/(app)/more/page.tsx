@@ -14,6 +14,7 @@ import { getSettings } from "@/domain/settings/settings";
 import { withTx } from "@/ui/shell/request";
 import { BackToLiveButton, TrainingSwitch } from "@/ui/shell/TrainingSwitch";
 import { backToLiveAction, switchToTrainingAction } from "@/ui/shell/training-actions";
+import { isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "More" };
 
@@ -47,7 +48,7 @@ export default async function MorePage() {
   const paused = shell.mode === "live" && (await withTx(getSettings)).email.paused;
   const nav = navFor(shell.actor.role, { outbox: (shell.mode === "training" || appEnvFromProcess() === "staging" || paused) && canOpenOutbox(shell.actor, shell.mode), manager: isVendorManager(shell.actor) });
   const training = shell.mode === "training";
-  const canTrain = (shell.userRole === "coordinator" || shell.userRole === "admin") && trainingConfigured();
+  const canTrain = isStaff(shell.userRole) && trainingConfigured();
   if (nav.more.length === 0 && !canTrain) redirect(nav.home);
   const items = nav.more;
   // A vendor manager's Manage tab is their only extra section.

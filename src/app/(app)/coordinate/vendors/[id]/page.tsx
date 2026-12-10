@@ -269,7 +269,7 @@ export default async function VendorPage({ params }: Readonly<Props>) {
                 ))}
               </ul>
             )}
-            <Restrict vendorId={v.id} people={data.people.filter((p) => p.role === "personnel")} />
+            <Restrict vendorId={v.id} people={data.people.filter((p) => p.role === "personnel" || p.role === "assistant_coordinator")} />
             <p className="m-0 text-xs text-muted">Coordinators only. The vendor and the deputy are not told the reason.</p>
           </Card>
           <Card>

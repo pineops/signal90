@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import type { Actor } from "@/domain/actor";
 import { isVendorManager } from "@/domain/auth/policy";
 import { loadShell } from "@/ui/shell/load-shell";
+import { isStaff } from "@/domain/auth/roles";
 
 /** A deputy who manages vendors (owner decision 2026-11-27). Anyone else goes to their own start page. */
 export async function vendorManagerActor(): Promise<Actor> {
@@ -16,6 +17,6 @@ export async function detailCreatorActor(): Promise<Actor> {
   const shell = await loadShell();
   if (!shell) redirect("/sign-in");
   const { actor } = shell;
-  if (actor.role !== "coordinator" && actor.role !== "admin" && !isVendorManager(actor)) redirect("/");
+  if (!isStaff(actor.role) && !isVendorManager(actor)) redirect("/");
   return actor;
 }

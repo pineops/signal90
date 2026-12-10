@@ -30,6 +30,7 @@ import { personnelActor } from "../_personnel/session";
 import { Section } from "../_personnel/TabLinks";
 import { firstTodoItems, todoCount, type TodoItem } from "../coordinate/_coordinator/todo";
 import { agencyTimeZone } from "@/domain/time/agency-time";
+import { isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -138,7 +139,7 @@ function ShiftBanner({ message }: Readonly<{ message: string | null }>) {
 export default async function HomePage() {
   const actor = await personnelActor();
   const shell = (await loadShell())!;
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   const now = new Date();
   const data = await withTx(async (tx) => {
     const todo = staff ? await coordinatorTodo(actor, tx, now) : null;

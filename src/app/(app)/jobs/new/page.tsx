@@ -10,6 +10,7 @@ import { detailCreatorActor } from "../../manage/session";
 import { reminderWire, type DetailWire } from "../../coordinate/_coordinator/detail-input";
 import { emptyDetail } from "../../coordinate/_coordinator/empty-detail";
 import { DetailForm } from "./DetailForm";
+import { isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "New detail" };
 
@@ -73,7 +74,7 @@ export default async function NewDetailPage({ searchParams }: Readonly<Props>) {
         Back to details
       </Link>
       <h1 className="m-0 text-2xl font-bold md:text-3xl">New detail</h1>
-      <DetailForm coordinator={actor.role === "coordinator" || actor.role === "admin"} options={options} initial={initial} today={agencyDayKey(new Date())} fromJobId={source?.id} fromTitle={source ? `#${source.number} ${source.title}` : undefined} />
+      <DetailForm coordinator={isStaff(actor.role)} options={options} initial={initial} today={agencyDayKey(new Date())} fromJobId={source?.id} fromTitle={source ? `#${source.number} ${source.title}` : undefined} />
     </div>
   );
 }

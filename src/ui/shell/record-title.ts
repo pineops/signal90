@@ -6,10 +6,10 @@ import { loadShell } from "./load-shell";
 import { withTx } from "./request";
 
 type Role = Actor["role"];
-const STAFF: Role[] = ["coordinator", "admin"];
+const STAFF: Role[] = ["assistant_coordinator", "coordinator", "admin"];
 /** Everyone but vendors, whose own pages are in the vendor portal. */
 export const PERSONNEL_PAGE: Role[] = ["personnel", ...STAFF];
-/** Coordinator and admin pages. */
+/** Assistant coordinator, coordinator and admin pages. */
 export const STAFF_PAGE = STAFF;
 
 /**

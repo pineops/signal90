@@ -36,6 +36,7 @@ import { showsUpdateBar, whatsNewSeen } from "@/domain/whats-new/seen";
 import { UpdateBar } from "@/ui/shell/UpdateBar";
 import { AgencyTimeZone } from "@/ui/shell/AgencyTimeZone";
 import { dismissUpdateAction } from "./help/whats-new/actions";
+import { isStaff } from "@/domain/auth/roles";
 
 /**
  * The signed-in shell: top nav from 768 px, a bottom tab bar below it, both
@@ -51,8 +52,8 @@ export default async function AppLayout({ children }: Readonly<{ children: React
   if (!shell) redirect("/sign-in");
   const { actor, profile, mode, practiceRole, userRole } = shell;
   const training = mode === "training";
-  // Coordinators and admins switch from the top bar while live; in training the banner takes them back.
-  const canSwitch = !training && (userRole === "coordinator" || userRole === "admin") && trainingConfigured();
+  // Staff switch from the top bar while live; in training the banner takes them back.
+  const canSwitch = !training && isStaff(userRole) && trainingConfigured();
   const jar = await cookies();
   const cookieTheme = parseTheme(jar.get(THEME_COOKIE)?.value);
   const layout = parseLayout(jar.get(LAYOUT_COOKIE)?.value);
@@ -60,7 +61,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
   const pushKey = !training && actor.role !== "vendor" ? (process.env.VAPID_PUBLIC_KEY ?? null) : null;
   // The page's script nonce (src/proxy.ts), for the one inline script.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   const { unreadAlerts, settings, logo, acks, pushEndpoints, seen } = await withTx(async (tx) => ({
     unreadAlerts: await unreadAlertCount(actor, tx),
     // Messages waiting for this person's acknowledgement: a thin bar on every page until each is acknowledged.

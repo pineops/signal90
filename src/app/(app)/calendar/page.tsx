@@ -22,6 +22,7 @@ import { DetailsViews } from "../_shared/DetailsViews";
 import { FilterPanel } from "../_shared/FilterPanel";
 import { SelectableDetails, type SelectableItem } from "../coordinate/_coordinator/SelectableDetails";
 import { CompactEntry, EntryRow, Legend, entryChips, entryHref, withPlace } from "./entries";
+import { isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "Calendar" };
 
@@ -255,7 +256,7 @@ function CountLine({ count, filters, truncated }: Readonly<{ count: number; filt
  */
 export default async function CalendarPage({ searchParams }: Readonly<Props>) {
   const actor = await personnelActor();
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   // A vendor manager gets Manage on their vendors' details (owner decision 2026-11-27); staff manage from the detail.
   const managed: ReadonlySet<string> = new Set(staff ? [] : (actor.managedVendorIds ?? []));
   const sp = await searchParams;
