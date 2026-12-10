@@ -36,11 +36,19 @@ function sourceFiles(dir: string): string[] {
 
 const files = sourceFiles(join(ROOT, "src")).map((p) => ({ path: relative(ROOT, p).split(sep).join("/"), text: readFileSync(p, "utf8") }));
 
-// A role compared with "admin" or "coordinator", the other one following within a short span.
-const COMPARE = /role\s*[!=]==\s*"(admin|coordinator)"/g;
+// A role-like identifier (role, actorRole, user.role) compared with "admin" or "coordinator", operands in either
+// order, the other value following within a short span. An array or Set literal holding exactly the pair counts too.
+const ID = String.raw`[\w.?]*[rR]ole`;
+const Q = String.raw`["'\x60]`;
+const COMPARE = new RegExp(String.raw`${ID}\s*[!=]==\s*${Q}(admin|coordinator)${Q}|${Q}(admin|coordinator)${Q}\s*[!=]==\s*${ID}\b`, "g");
 function hasPair(text: string): boolean {
-  const hits = [...text.matchAll(COMPARE)].map((m) => ({ at: m.index ?? 0, value: m[1] }));
-  return hits.some((a) => hits.some((b) => b.value !== a.value && Math.abs(b.at - a.at) < 160));
+  const hits = [...text.matchAll(COMPARE)].map((m) => ({ at: m.index ?? 0, value: m[1] ?? m[2] }));
+  if (hits.some((a) => hits.some((b) => b.value !== a.value && Math.abs(b.at - a.at) < 160))) return true;
+  // inArray lists are checked by the SQL list test.
+  return [...text.replace(/inArray\([^)]*\)/g, "").matchAll(/\[([^[\]]*)\]/g)].some((m) => {
+    const items = [...m[1].matchAll(/["'`]([^"'`]*)["'`]/g)].map((i) => i[1]).sort();
+    return items.join() === "admin,coordinator" && m[1].split(",").filter((x) => x.trim()).length === 2;
+  });
 }
 
 // inArray(<something>role, [ ... ]) lists.
@@ -59,4 +67,24 @@ describe("role checks", () => {
     const found = files.filter((f) => listsWithoutAssistant(f.text)).map((f) => f.path).sort();
     expect(found).toEqual([...ALLOWED_LISTS].sort());
   });
+});
+
+describe("scan cases", () => {
+  test.each([
+    'actor.role === "admin" || actor.role === "coordinator"',
+    'if (actorRole !== "coordinator" && actorRole !== "admin") x()',
+    '"coordinator" === role || "admin" === role',
+    "role === 'admin' || role === 'coordinator'",
+    '["coordinator", "admin"].includes(role)',
+    "new Set<Role>(['admin', 'coordinator'])",
+    "const ROLES = [`admin`, `coordinator`];",
+  ])("catches %s", (code) => expect(hasPair(code)).toBe(true));
+
+  test.each([
+    'role === "admin"',
+    'actor.role !== "admin"',
+    '["admin", "coordinator", "assistant_coordinator"].includes(role)',
+    'roles = ["personnel", "coordinator", "admin"]',
+    'role === "coordinator" || role === "personnel"',
+  ])("ignores %s", (code) => expect(hasPair(code)).toBe(false));
 });
