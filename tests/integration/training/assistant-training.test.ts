@@ -123,6 +123,14 @@ describe("training mode for assistant coordinators", () => {
     const [back] = await tdb.select().from(users).where(eq(users.email, PRACTICE_USER_EMAILS.assistant_coordinator));
     expect(back).toMatchObject({ name: "Jordan Practice", role: "assistant_coordinator", active: true });
     expect(back.rankId).not.toBeNull();
+    // Approved as the seed does it, so the account can sign up for details right away.
+    const [w9] = await tdb.select().from(w9s).where(eq(w9s.userId, back.id));
+    expect(w9).toMatchObject({ status: "approved", current: true });
+    expect(w9.signedOn).toMatch(/^\d{4}-01-/);
+    const [reviewer] = await tdb.select({ email: users.email }).from(users).where(eq(users.id, w9.reviewedBy!));
+    expect(reviewer.email).toBe(PRACTICE_USER_EMAILS.coordinator);
+    const [file] = await tdb.select({ ownerUserId: files.ownerUserId }).from(files).where(eq(files.id, w9.fileId!));
+    expect(file.ownerUserId).toBe(back.id);
     expect(await runInMode("training", () => ensurePracticeUsers(tdb))).toBe(0);
     expect(await others()).toBe(before);
   });

@@ -136,4 +136,17 @@ describe("buildDemoData", () => {
     expect(asst).toMatchObject({ name: "Jordan Practice", rank: "Deputy Sheriff" });
     expect(data.w9s.filter((w) => w.userId === asst.id && w.current).map((w) => [w.status, w.signedOn?.slice(0, 4)])).toEqual([["approved", String(agencyDateParts(now).year)]]);
   });
+
+  test.each(DATES.map((d) => [d.toISOString(), d] as const))("for %s the assistant practice account leaves who has a last-year W-9 as it was", (_label, today) => {
+    const data = buildDemoData(today);
+    const lastYear = String(agencyDateParts(today).year - 1);
+    const ids = new Set(data.w9s.filter((w) => w.signedOn?.startsWith(lastYear)).map((w) => w.userId));
+    // The set before the assistant practice account was added.
+    expect(data.users.filter((u) => ids.has(u.id)).map((u) => u.email).sort()).toEqual([
+      "avery.ashford@training.example",
+      "hayden.hartley@training.example",
+      "kendall.mercer@training.example",
+      "taylor.langley@training.example",
+    ]);
+  });
 });
