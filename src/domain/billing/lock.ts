@@ -250,6 +250,17 @@ export function reminderDue(lastSentAt: Date | null, frequency: keyof typeof REM
   return lastSentAt === null || agencyDayNumber(now) - agencyDayNumber(lastSentAt) >= REMINDER_DAYS[frequency];
 }
 
+const REASON_MAX = 500;
+
+/** The trimmed reason for a lift or its change. A crafted call with a value that is not text is refused plainly. */
+function overrideReason(userId: unknown, reason: unknown, missing: string): string {
+  if (typeof userId !== "string") throw new ValidationError("Choose a person.");
+  if (typeof reason !== "string" || !reason.trim()) throw new ValidationError(missing);
+  const trimmed = reason.trim();
+  if (trimmed.length > REASON_MAX) throw new ValidationError(`Keep the reason to ${REASON_MAX} characters.`);
+  return trimmed;
+}
+
 /** A coordinator or admin lifts the person's billing lock until `until`; the person is told. */
 export async function overrideBillingLock(
   actor: Actor,
@@ -259,8 +270,7 @@ export async function overrideBillingLock(
   now: Date = new Date(),
 ) {
   assertCan(actor, "billing.overrideLock");
-  const reason = input.reason?.trim();
-  if (!reason) throw new ValidationError("Give a reason for the override.");
+  const reason = overrideReason(userId, input.reason, "Give a reason for the override.");
   if (!(input.until instanceof Date) || Number.isNaN(input.until.getTime()) || input.until.getTime() <= now.getTime()) {
     throw new ValidationError("The override must end in the future.");
   }
@@ -313,18 +323,20 @@ export async function endBillingLockOverride(
   tx: Tx,
   userId: string,
   input: { reason: string; until: Date | null },
-  now: Date = new Date(),
+  clock: () => Date = () => new Date(),
 ) {
   assertCan(actor, "billing.overrideLock");
-  const reason = input.reason?.trim();
-  if (!reason) throw new ValidationError("Give a reason for the change.");
-  // Locked until commit: two changes at once run one after the other, and the second sees the first's ends.
-  const active = await tx
+  const reason = overrideReason(userId, input.reason, "Give a reason for the change.");
+  // Locked until commit: two changes at once run one after the other. The time is read again once the lock is held,
+  // so a change that waited sees the first one's ends as past and changes nothing twice.
+  const locked = await tx
     .select()
     .from(billingLockOverrides)
-    .where(and(eq(billingLockOverrides.userId, userId), gt(billingLockOverrides.until, now)))
+    .where(and(eq(billingLockOverrides.userId, userId), gt(billingLockOverrides.until, clock())))
     .orderBy(asc(billingLockOverrides.id))
     .for("update");
+  const now = clock();
+  const active = locked.filter((o) => o.until.getTime() > now.getTime());
   if (active.length === 0) throw new ValidationError("This person's lock is not lifted.");
   const currentEnd = Math.max(...active.map((o) => o.until.getTime()));
   const until = input.until ?? now;

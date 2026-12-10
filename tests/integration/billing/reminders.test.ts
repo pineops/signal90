@@ -5,6 +5,7 @@ import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { and, desc, eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { setupFixture, HOUR } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { assignments, auditLog, billingLockOverrides, invoices, jobs, notifications, paymentIssues, paymentMethods, users, vendorHolds, vendors } from "@/db/schema";
@@ -248,7 +249,7 @@ describe("billing lock, overrides and reminders", () => {
 
   describe("ending or shortening a lift", () => {
     const lift = (userId: string, reason: string, until: Date, at = AFTER) => tx((t) => overrideBillingLock(fx.coord, t, userId, { reason, until }, at));
-    const end = (actor: Actor, userId: string, input: { reason: string; until: Date | null }) => tx((t) => endBillingLockOverride(actor, t, userId, input, AFTER));
+    const end = (actor: Actor, userId: string, input: { reason: string; until: Date | null }) => tx((t) => endBillingLockOverride(actor, t, userId, input, () => AFTER));
     const changes = async (userId: string) => {
       const ids = (await get().db.select({ id: billingLockOverrides.id }).from(billingLockOverrides).where(eq(billingLockOverrides.userId, userId))).map((r) => r.id);
       const rows = await get().db.select().from(auditLog).where(eq(auditLog.entityType, "billing_lock_override"));
@@ -286,6 +287,46 @@ describe("billing lock, overrides and reminders", () => {
       expect((await lock(p.userId, new Date(AFTER.getTime() + DAY))).locked).toBe(false);
       expect((await lock(p.userId, new Date(AFTER.getTime() + 3 * DAY))).locked).toBe(true);
       expect((await changes(p.userId)).map((a) => ({ action: a.action, reason: a.reason }))).toEqual([{ action: "billing.lock_override_shorten", reason: "Two days is enough" }]);
+    });
+
+    test("a crafted call with a reason or person that is not text, or a reason over 500 characters, is refused plainly", async () => {
+      const p = await person();
+      const until = new Date(AFTER.getTime() + DAY);
+      const bad = [
+        { userId: p.userId, reason: 5 as unknown as string },
+        { userId: p.userId, reason: undefined as unknown as string },
+        { userId: 7 as unknown as string, reason: "fine" },
+        { userId: p.userId, reason: "x".repeat(501) },
+      ];
+      for (const b of bad) {
+        await expect(tx((t) => overrideBillingLock(fx.coord, t, b.userId, { reason: b.reason, until }, AFTER))).rejects.toBeInstanceOf(ValidationError);
+      }
+      await lift(p.userId, "x".repeat(500), new Date(AFTER.getTime() + 10 * DAY));
+      for (const b of bad) {
+        await expect(end(fx.coord, b.userId, { reason: b.reason, until: null })).rejects.toBeInstanceOf(ValidationError);
+      }
+      await end(fx.coord, p.userId, { reason: "y".repeat(500), until: null });
+    });
+
+    test("a second end now that waited on the first finds nothing lifted and writes no second audit", async () => {
+      const p = await person();
+      await put(p.userId);
+      await lift(p.userId, "long", new Date(AFTER.getTime() + 10 * DAY));
+      const { db } = get();
+      let second: Promise<unknown> | undefined;
+      // The waiting call read its clock first (AFTER); by the time it holds the lock the clock has moved on.
+      const late = [AFTER, new Date(AFTER.getTime() + 2 * 60_000)];
+      await db.transaction(async (t) => {
+        await endBillingLockOverride(fx.coord, t, p.userId, { reason: "First", until: null }, () => new Date(AFTER.getTime() + 60_000));
+        second = db.transaction((t2) => endBillingLockOverride(fx.coord, t2, p.userId, { reason: "Second", until: null }, () => late.shift() ?? AFTER));
+        await waitForLockWaits(db);
+      });
+      const err = await second!.then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect((err as Error | null)?.message).toBe("This person's lock is not lifted.");
+      expect((await changes(p.userId)).map((a) => a.reason)).toEqual(["First"]);
     });
 
     test("the lifted list shows each person with an unexpired lift, its latest end and newest reason", async () => {
