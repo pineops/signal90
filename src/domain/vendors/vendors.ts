@@ -120,9 +120,12 @@ export async function createVendor(actor: Actor, tx: Tx, input: VendorInput): Pr
   if (!name) throw new ValidationError("Vendor name is required.");
   await assertType(tx, input.typeId);
   await assertDefaultRateInRange(tx, cleanRate(input.defaultRateCents));
+  const options: Partial<typeof vendors.$inferInsert> = {};
+  setInvoiceOptions(options, input);
   const [row] = await tx
     .insert(vendors)
     .values({
+      ...options,
       name,
       typeId: input.typeId,
       contactName: cleanContactName(input.contactName),
