@@ -304,8 +304,8 @@ async function resolveDefaultPositionTypeId(tx: Tx): Promise<string | null> {
   return pt?.id ?? null;
 }
 
-async function current(tx: Tx, opts: { forSave?: boolean; share?: boolean } = {}): Promise<{ rowId: string | null; value: AgencySettings }> {
-  const row = await loadRow(tx, opts.forSave ? "update" : opts.share ? "share" : undefined);
+async function current(tx: Tx, opts: { lock?: "update" | "share" } = {}): Promise<{ rowId: string | null; value: AgencySettings }> {
+  const row = await loadRow(tx, opts.lock);
   const stored = isPlainObject(row?.value) ? row.value : {};
   const merged = deepMerge(settingsDefaults() as unknown as Record<string, unknown>, stored);
   // An install from before the ranges keeps its customized backup window and first-come cutoff.
@@ -337,7 +337,7 @@ export async function getSettings(tx: Tx): Promise<AgencySettings> {
  * replacing at the same moment. Take it before any other row lock, as saves do.
  */
 export async function getSettingsLocked(tx: Tx): Promise<AgencySettings> {
-  return (await current(tx, { forSave: true })).value;
+  return (await current(tx, { lock: "update" })).value;
 }
 
 /**
@@ -345,7 +345,7 @@ export async function getSettingsLocked(tx: Tx): Promise<AgencySettings> {
  * in progress is waited for and its value read; a save that starts later waits for this transaction to commit.
  */
 export async function getSettingsShared(tx: Tx): Promise<AgencySettings> {
-  return (await current(tx, { share: true })).value;
+  return (await current(tx, { lock: "share" })).value;
 }
 
 /** Secrets never reach the audit log; `prev` marks the ones this save changed, so the log still shows it. */
@@ -403,7 +403,7 @@ export async function setLogoBySystem(
   logo: { logoFileId: string; logoWidth: number; logoHeight: number; logoTransparent: boolean },
   action = "settings.logo_upgrade",
 ): Promise<void> {
-  const { rowId, value: before } = await current(tx, { forSave: true });
+  const { rowId, value: before } = await current(tx, { lock: "update" });
   const after = agencySettingsSchema.parse({ ...before, agency: { ...before.agency, ...logo } });
   let id = rowId;
   if (id) await tx.update(settings).set({ value: storedValue(after) }).where(eq(settings.id, id));
@@ -419,7 +419,7 @@ export async function setLogoBySystem(
 export async function saveNotificationChannels(actor: Actor, tx: Tx, patch: AgencyChannels, check?: (locked: AgencySettings) => void): Promise<AgencyChannels> {
   assertCan(actor, "settings.notifications");
   if (!isPlainObject(patch)) throw new ValidationError("Send the notification switches as an object.");
-  const { rowId, value: before } = await current(tx, { forSave: true });
+  const { rowId, value: before } = await current(tx, { lock: "update" });
   check?.(before);
   const merged = deepMerge(before.notificationChannels as Record<string, unknown>, patch as Record<string, unknown>);
   const parsed = agencySettingsSchema.safeParse({ ...before, notificationChannels: merged });
@@ -530,7 +530,7 @@ async function moveReleaseDates(actor: Actor, tx: Tx, before: AgencySettings, af
 export async function saveSettings(actor: Actor, tx: Tx, patch: SettingsPatch): Promise<{ settings: AgencySettings; releaseDatesMoved: number | null }> {
   assertSettingKeys(actor, patch);
 
-  const { rowId, value: before } = await current(tx, { forSave: true });
+  const { rowId, value: before } = await current(tx, { lock: "update" });
 
   const toMerge: Record<string, unknown> = { ...patch };
   if (patch.agency?.phone !== undefined) toMerge.agency = { ...patch.agency, phone: cleanChangedPhone(patch.agency.phone, before.agency.phone) ?? "" };

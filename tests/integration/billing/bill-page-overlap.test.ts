@@ -20,7 +20,7 @@ import { createMemorySender } from "@/lib/email/types";
  * database, so the test covers the page's query of the person's billed details as well as the form.
  */
 const session = vi.hoisted(() => ({ actor: null as unknown as Actor, run: null as unknown as (fn: (tx: Tx) => Promise<unknown>) => Promise<unknown> }));
-vi.mock("@/app/(app)/_personnel/session", () => ({ personnelActor: async () => session.actor }));
+vi.mock("@/app/(app)/_personnel/session", () => ({ personnelActor: () => Promise.resolve(session.actor) }));
 vi.mock("@/ui/shell/request", () => ({ withTx: (fn: (tx: Tx) => Promise<unknown>) => session.run(fn) }));
 vi.mock("@/app/(app)/_personnel/actions", () => ({ billAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), redirect: vi.fn() }));
