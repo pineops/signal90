@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Tx, TxRunner } from "@/db/client";
 import { auditLog, files, storageRemovals, users, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
@@ -36,8 +36,18 @@ function entryName(name: string, signedOn: string | null): string {
 /** The audit entry a finished Download all W-9s writes: the files it held and the ones missing from storage. */
 const DOWNLOADED = { action: "w9.files_downloaded", entityType: "w9_files", entityId: "stored" } as const;
 
+/**
+ * The audit entry a download that found none of the stored files in storage writes instead. It does not count as
+ * finished: every file missing at once points to wrong storage settings, not to files lost one by one.
+ */
+const FOUND_NONE = { action: "w9.files_download_found_none", entityType: "w9_files", entityId: "stored" } as const;
+
 /** The name of the zip's last entry, listing stored W-9 files whose object is missing from storage. */
 export const MISSING_ENTRY = "Missing W-9 files.txt";
+
+/** The first line of MISSING_ENTRY when no stored file was found at all. */
+export const NONE_FOUND_TEXT =
+  "None of the stored W-9 files were found in storage, so this download does not count and the stored files cannot be deleted yet. Check the storage settings (the S3 bucket and endpoint, or the files folder), then download again.";
 
 export type W9FilesZip = {
   /** The zip's entries, one stored W-9 file at a time, then the list of missing files when any are missing. */
@@ -85,13 +95,24 @@ export function w9FilesZip(actor: Actor, run: TxRunner, storage?: Storage): W9Fi
       // A delete that commits after that check removes the object too: missing then, the file is left out as well.
       // Missing while still marked stored, it is named in the list of missing files.
       // NOSONAR below: one file at a time, in order.
+      // Any other failure (storage refused, or a file the key in use cannot decrypt) stops the download, so the delete
+      // stays refused; the log names the W-9 for the administrator.
+      const unreadable = (e: unknown) => {
+        console.error(`Download all W-9s stopped: the file of W-9 ${r.w9Id} could not be read.`, e instanceof Error ? e.message : String(e));
+        return e;
+      };
       const stored = await store.get(r.storageKey).catch(async (e: unknown) => { // NOSONAR
-        if (!(e instanceof NotFoundError)) throw e;
+        if (!(e instanceof NotFoundError)) throw unreadable(e);
         if (!(await deleted(r.fileId))) missing.push({ fileId: r.fileId, name: base });
         return null;
       });
       if (!stored) continue;
-      const body = decryptFile(stored, key);
+      let body: Buffer;
+      try {
+        body = decryptFile(stored, key);
+      } catch (e) {
+        throw unreadable(e);
+      }
       // Case does not tell two files apart on every computer the zip is opened on.
       const seen = (used.get(base.toLowerCase()) ?? 0) + 1;
       used.set(base.toLowerCase(), seen);
@@ -102,16 +123,38 @@ export function w9FilesZip(actor: Actor, run: TxRunner, storage?: Storage): W9Fi
     }
     if (missing.length) {
       const lines = missing.map((m) => `${m.name}: the file is missing from storage, so it is not in this zip.`);
+      if (included.length === 0) lines.unshift(NONE_FOUND_TEXT, "");
       yield { name: MISSING_ENTRY, chunks: [`${lines.join("\r\n")}\r\n`] };
     }
   }
   return {
     entries: entries(),
+    // Every file missing and none held: recorded, but not as finished, so the delete stays refused.
     finished: () =>
       run((tx) =>
-        recordAudit(tx, { actor, ...DOWNLOADED, after: { count: included.length, fileIds: included, missing: missing.map((m) => m.fileId) } }),
+        recordAudit(tx, {
+          actor,
+          ...(included.length === 0 && missing.length > 0 ? FOUND_NONE : DOWNLOADED),
+          after: { count: included.length, fileIds: included, missing: missing.map((m) => m.fileId) },
+        }),
       ),
   };
+}
+
+/**
+ * How many stored files the newest Download all W-9s found missing, when it found none of them in storage (so it did
+ * not count); 0 when the newest download held files, or there was none.
+ */
+export async function lastDownloadFoundNone(tx: Tx): Promise<number> {
+  const [last] = await tx
+    .select({ action: auditLog.action, after: auditLog.after })
+    .from(auditLog)
+    .where(and(eq(auditLog.entityType, DOWNLOADED.entityType), eq(auditLog.entityId, DOWNLOADED.entityId), inArray(auditLog.action, [DOWNLOADED.action, FOUND_NONE.action])))
+    .orderBy(desc(auditLog.at), desc(auditLog.id))
+    .limit(1);
+  if (last?.action !== FOUND_NONE.action) return 0;
+  const missing = (last.after as { missing?: unknown } | null)?.missing;
+  return Array.isArray(missing) ? missing.length : 0;
 }
 
 /** Of these stored files, the ones no finished Download all W-9s held or named as missing. */

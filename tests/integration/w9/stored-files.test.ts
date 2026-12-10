@@ -1,5 +1,5 @@
 import { inflateRawSync } from "node:zlib";
-import { beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { bearer, call, sessionToken, useApiDb } from "../api/helpers";
 import { makeUser } from "../users/helpers";
@@ -14,7 +14,7 @@ import { removeStoredObjects } from "@/domain/files/removals";
 import { updateSettings } from "@/domain/settings/settings";
 import { readW9Lock } from "@/domain/w9/requests";
 import { recordW9Received } from "@/domain/w9/received";
-import { deleteStoredW9Files, storedW9Count, storedW9sNotDownloaded, w9FilesAwaitingRemoval, w9FilesZip, w9sBlockingDelete } from "@/domain/w9/stored-files";
+import { deleteStoredW9Files, lastDownloadFoundNone, NONE_FOUND_TEXT, storedW9Count, storedW9sNotDownloaded, w9FilesAwaitingRemoval, w9FilesZip, w9sBlockingDelete } from "@/domain/w9/stored-files";
 import { pendingW9Reviews, readW9, reviewW9, uploadW9For, W9FileDeletedError, w9ForViewer, type W9Row } from "@/domain/w9/w9";
 import { agencyDayKey } from "@/domain/time/agency-time";
 import { byText } from "@/lib/sort";
@@ -206,6 +206,36 @@ describe("stored W-9 files when kept outside", () => {
     await removeStoredObjects(done.removals, getStorage());
   });
 
+  test("a download that finds no stored file in storage does not count as finished, and says so plainly", async () => {
+    const a = await stored(await person("Avery First"), pdf("first"), "2026-01-10");
+    await stored(await person("Blair Second"), pdf("second"), "2026-01-11");
+    await mode("outside");
+    const before = (await finishedDownloads()).length;
+    // A wrong bucket or files folder: every object is "missing".
+    const empty = { ...getStorage(), get: () => Promise.reject(new NotFoundError("The file is missing from storage.")) };
+    const entries = await zip(coord, empty);
+    expect([...entries.keys()]).toEqual(["Missing W-9 files.txt"]);
+    const text = entries.get("Missing W-9 files.txt")!.toString("utf8");
+    expect(text).toContain(NONE_FOUND_TEXT);
+    expect(text).toContain("W-9 Avery First, signed 2026-01-10");
+    expect(await finishedDownloads()).toHaveLength(before);
+    expect(await run((tx) => storedW9sNotDownloaded(tx))).toBe(2);
+    expect(await run((tx) => lastDownloadFoundNone(tx))).toBe(2);
+    await expect(run((tx) => deleteStoredW9Files(coord, tx))).rejects.toThrow(new ValidationError(notDownloaded(2)));
+    const [entry] = await get().db.select().from(auditLog).where(eq(auditLog.action, "w9.files_download_found_none")).orderBy(desc(auditLog.at));
+    expect(entry.after).toMatchObject({ count: 0 });
+    const [shown] = await run((tx) => describeAudit(tx, [entry]));
+    expect(shown).toMatchObject({ label: "Download all W-9s found no stored file in storage", groupLabel: "W-9s" });
+
+    // Once the storage settings are right, a finished download clears the note and the delete goes ahead.
+    await zip(coord);
+    expect(await run((tx) => lastDownloadFoundNone(tx))).toBe(0);
+    const done = await run((tx) => deleteStoredW9Files(coord, tx));
+    expect(done.count).toBe(2);
+    expect(await reads(a.id)).toHaveLength(1);
+    await removeStoredObjects(done.removals, getStorage());
+  });
+
   test("the download holds no transaction while the reader takes each file", async () => {
     await stored(await person("Avery First"), pdf("first"), "2026-01-10");
     const blair = await stored(await person("Blair Second"), pdf("second"), "2026-01-11");
@@ -232,6 +262,20 @@ describe("stored W-9 files when kept outside", () => {
     expect(names).toHaveLength(2);
     // Each file read is still audited, before its bytes are handed on.
     expect(await reads(blair.id)).toHaveLength(1);
+  });
+
+  test("a file that cannot be read for another reason stops the download, and the log names its W-9", async () => {
+    const a = await stored(await person("Avery First"), pdf("first"), "2026-01-10");
+    await mode("outside");
+    const broken = { ...getStorage(), get: () => Promise.reject(new Error("Access denied")) };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(zip(coord, broken)).rejects.toThrow("Access denied");
+      expect(log).toHaveBeenCalledWith(`Download all W-9s stopped: the file of W-9 ${a.id} could not be read.`, "Access denied");
+    } finally {
+      log.mockRestore();
+    }
+    await expect(run((tx) => deleteStoredW9Files(coord, tx))).rejects.toThrow(new ValidationError(notDownloaded(1)));
   });
 
   test("a finished download is audited once, with the files it held; a download that stops part way is not", async () => {

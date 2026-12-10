@@ -26,6 +26,8 @@ type Props = Readonly<{
   notDownloaded: number;
   /** Deleted W-9 files whose stored object still waits to be removed. */
   awaitingRemoval: number;
+  /** When the newest download found none of the stored files in storage (it does not count): how many it missed. */
+  foundNone: number;
 }>;
 
 /**
@@ -34,15 +36,15 @@ type Props = Readonly<{
  * Delete button: focus moves into it, and back to the button on Cancel. Once deleted, the download and delete go with
  * the refresh and focus goes to the page's heading; a note stays while any deleted file waits to be removed.
  */
-export function StoredW9Files({ count, blocking, notDownloaded, awaitingRemoval }: Props) {
+export function StoredW9Files({ count, blocking, notDownloaded, awaitingRemoval, foundNone }: Props) {
   const [open, setOpen] = useState(false);
   const { run, busy } = useCoordAction();
   const { panelRef, triggerRef } = usePanelFocus<HTMLFormElement>(open);
   const files = plural(count, "W-9 file");
   const waiting = awaitingRemoval ? (
     <p className="m-0 max-w-[70ch] text-sm text-muted">
-      {plural(awaitingRemoval, "deleted W-9 file")} {isAre(awaitingRemoval)} still waiting to be removed from storage. Signal 90 tries again every 15 minutes. This note
-      goes once every one is removed.
+      {plural(awaitingRemoval, "deleted W-9 file")} {isAre(awaitingRemoval)} still waiting to be removed from storage. Signal 90 keeps trying, at least once a day. This
+      note goes once every one is removed.
     </p>
   ) : null;
   if (count === 0) return <Card>{waiting}</Card>;
@@ -53,6 +55,11 @@ export function StoredW9Files({ count, blocking, notDownloaded, awaitingRemoval 
           {files} from before W-9s were kept outside Signal 90 {isAre(count)} still stored. Download them all, then delete them. The W-9 records stay on file. Every
           file downloaded is kept in the audit log.
         </p>
+        {foundNone ? (
+          <p className="m-0 max-w-[70ch] text-sm font-semibold">
+            {`The last Download all W-9s found none of the ${plural(foundNone, "stored file")} in storage, so it does not count. Check the storage settings (the S3 bucket and endpoint, or the files folder) before you delete anything.`}
+          </p>
+        ) : null}
         {notDownloaded ? (
           <p className="m-0 max-w-[70ch] text-sm">
             {plural(notDownloaded, "stored file")} {isAre(notDownloaded)} not in a finished download yet. Download all W-9s and let the download finish before you delete.

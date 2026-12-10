@@ -130,11 +130,13 @@ W-9 files uploaded before the switch stay stored. When any are left, **Stored W-
 
 Deleting waits for a finished download. Until a download that reached the end of the zip holds every stored file, **Stored W-9 files** says how many are not in a finished download yet, and deleting is refused with "Download all W-9s first and let the download finish." A download that stopped part way does not count. Neither does one for a file stored after that download began, so download again. A finished download by any coordinator or admin counts.
 
-If a stored file is missing from the server's storage (for example after the database was restored from an older backup), the zip leaves it out and ends with **Missing W-9 files.txt**, which names each one. A file named there counts as downloaded, so deleting can go ahead.
+If a stored file is missing from the server's storage (for example after the database was restored from an older backup), the zip leaves it out and ends with **Missing W-9 files.txt**, which names each one. A file named there counts as downloaded, so deleting can go ahead. If none of the stored files is found, the storage settings are probably wrong (the S3 bucket or endpoint, or the files folder), so that download does not count: **Stored W-9 files** says "The last Download all W-9s found none of the stored files in storage, so it does not count." Ask your administrator to check the storage settings, then download again.
+
+If a download keeps stopping part way, a file could not be read for another reason. Deleting stays refused. Ask your administrator to check the web container's log and `FILE_MASTER_KEY` (self-hosting guide, section 8).
 
 Deleting is blocked while anyone's current W-9 upload is waiting for review, whether or not they are still active. Approve or reject each one first, so no pending W-9 loses its file before someone decides. **Stored W-9 files** lists them under **Waiting for review before the files can be deleted**, each with a **Review W-9** link to the person's account. An upload a newer one replaced does not block, and is deleted with the rest.
 
-Opening a W-9 whose file was deleted says "This W-9's file was deleted." Its record, status and signed date remain. The page says "Deleted 3 W-9 files." when done. A file that could not be removed from storage yet is tried again every 15 minutes. Until every one is removed, **Stored W-9 files** stays on the page and says how many deleted files are still waiting, even if the page was closed during the delete. When the section is gone, every file is removed.
+Opening a W-9 whose file was deleted says "This W-9's file was deleted." Its record, status and signed date remain. The page says "Deleted 3 W-9 files." when done. A file that could not be removed from storage yet is tried again: Signal 90 keeps trying, at least once a day. Until every one is removed, **Stored W-9 files** stays on the page and says how many deleted files are still waiting, even if the page was closed during the delete. When the section is gone, every file is removed.
 
 ### Switching back to Uploaded in Signal 90
 

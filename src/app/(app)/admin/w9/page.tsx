@@ -8,7 +8,7 @@ import { agencyDayKey } from "@/domain/time/agency-time";
 import { listW9Requests, w9RequestDetail } from "@/domain/w9/requests";
 import { dayText, pendingW9Reviews } from "@/domain/w9/w9";
 import { W9S_OFF, w9Mode } from "@/domain/w9/in-use";
-import { storedW9Count, storedW9sNotDownloaded, w9FilesAwaitingRemoval, w9sBlockingDelete } from "@/domain/w9/stored-files";
+import { lastDownloadFoundNone, storedW9Count, storedW9sNotDownloaded, w9FilesAwaitingRemoval, w9sBlockingDelete } from "@/domain/w9/stored-files";
 import { getSettings } from "@/domain/settings/settings";
 import { Card } from "@/ui/components/Card";
 import { Chip } from "@/ui/components/Chip";
@@ -68,6 +68,7 @@ export default async function W9Page({ searchParams }: Readonly<Props>) {
       blocking: mode === "outside" ? await w9sBlockingDelete(tx) : [],
       notDownloaded: mode === "outside" ? await storedW9sNotDownloaded(tx) : 0,
       awaitingRemoval: mode === "outside" ? await w9FilesAwaitingRemoval(tx) : 0,
+      foundNone: mode === "outside" ? await lastDownloadFoundNone(tx) : 0,
       requests,
       people,
       ranks: (await listRanks(tx)).filter((r) => r.active).map((r) => ({ id: r.id, name: r.name })),
@@ -118,7 +119,7 @@ export default async function W9Page({ searchParams }: Readonly<Props>) {
           while any deleted file still waits to be removed from storage. */}
       {outside && (data.stored > 0 || data.awaitingRemoval > 0) ? (
         <CountSection title="Stored W-9 files" count={data.stored}>
-          <StoredW9Files count={data.stored} blocking={data.blocking} notDownloaded={data.notDownloaded} awaitingRemoval={data.awaitingRemoval} />
+          <StoredW9Files count={data.stored} blocking={data.blocking} notDownloaded={data.notDownloaded} awaitingRemoval={data.awaitingRemoval} foundNone={data.foundNone} />
         </CountSection>
       ) : null}
 
