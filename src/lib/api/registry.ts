@@ -85,7 +85,7 @@ const bulkAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("flag_add"), qualificationId: text }),
   z.object({ kind: z.literal("flag_remove"), qualificationId: text }),
   z.object({ kind: z.literal("rank"), rankId: z.string().nullable(), reason: text }),
-  z.object({ kind: z.literal("role"), role: z.enum(["personnel", "coordinator", "admin"]), reason: text }),
+  z.object({ kind: z.literal("role"), role: z.enum(["personnel", "assistant_coordinator", "coordinator", "admin"]), reason: text }),
   z.object({ kind: z.literal("password_reset") }),
   z.object({ kind: z.literal("resend_invite") }),
   z.object({ kind: z.literal("shift"), shiftTeamId: z.string().nullable(), shiftTimeId: z.string().nullable() }),
@@ -557,15 +557,16 @@ export const routes = define({
     tag: "Users",
     summary: "Invite a user",
     description:
-      "Optional `shiftTeamId` and `shiftTimeId` put a staff member on an agency shift: give both or neither. Vendor accounts have no shift. `useAgencyAddress: true` copies the agency's address into a staff member's mailing address once; left out, the address starts blank.",
-    body: z.object({ email: text, name: text, phone: z.string().nullable().default(null), role: z.enum(["admin", "coordinator", "personnel", "vendor"]), rankId: z.string().nullable().default(null), badgeNumber: z.string().nullable().default(null), qualificationIds: ids.optional(), shiftTeamId: z.string().nullable().optional(), shiftTimeId: z.string().nullable().optional(), useAgencyAddress: z.boolean().optional() }),
+      "Optional `shiftTeamId` and `shiftTimeId` put a staff member on an agency shift: give both or neither. Vendor accounts have no shift. `useAgencyAddress: true` copies the agency's address into a staff member's mailing address once; left out, the address starts blank. `role` is `admin`, `coordinator`, `assistant_coordinator`, `personnel` or `vendor`. An assistant coordinator can create only deputy accounts (`personnel`); any other role is 403.",
+    body: z.object({ email: text, name: text, phone: z.string().nullable().default(null), role: z.enum(["admin", "coordinator", "assistant_coordinator", "personnel", "vendor"]), rankId: z.string().nullable().default(null), badgeNumber: z.string().nullable().default(null), qualificationIds: ids.optional(), shiftTeamId: z.string().nullable().optional(), shiftTimeId: z.string().nullable().optional(), useAgencyAddress: z.boolean().optional() }),
     response: record("The user."),
     status: 201,
   },
   "PATCH /users/{id}": {
     tag: "Users",
     summary: "Change a user",
-    body: z.object({ name: text, phone: z.string().nullable(), role: z.enum(["admin", "coordinator", "personnel", "vendor"]), rankId: z.string().nullable(), badgeNumber: z.string().nullable(), mailingAddress: z.string().nullable() }).partial(),
+    description: "An assistant coordinator can change only deputy and assistant coordinator accounts, and cannot change a role: otherwise 403.",
+    body: z.object({ name: text, phone: z.string().nullable(), role: z.enum(["admin", "coordinator", "assistant_coordinator", "personnel", "vendor"]), rankId: z.string().nullable(), badgeNumber: z.string().nullable(), mailingAddress: z.string().nullable() }).partial(),
     response: record("The user."),
   },
   "POST /users/bulk/preview": {
@@ -580,7 +581,7 @@ export const routes = define({
     tag: "Users",
     summary: "Change many users at once",
     description:
-      "Coordinators and admins, up to 500 people. Add or remove a special flag, change the rank or role (with a reason), send a password reset email or resend the invite. Each person changes in a transaction of their own; people the change does not apply to, or a rule blocks, are skipped with the reason. Every change is audited per person under one `bulkId`. Changing to or from admin is admins only; nobody changes their own role; the last admin stays.",
+      "Coordinators and admins, up to 500 people. Add or remove a special flag, change the rank or role (with a reason), send a password reset email or resend the invite. Each person changes in a transaction of their own; people the change does not apply to, or a rule blocks, are skipped with the reason. Every change is audited per person under one `bulkId`. Changing to or from admin is admins only; nobody changes their own role; the last admin stays. Assistant coordinators change only deputy and assistant coordinator accounts and no roles.",
     body: z.object({ ids, action: bulkAction }),
     response: anything("`bulkId`, the people `changed` and the people `skipped` with the reason."),
   },
