@@ -17,12 +17,12 @@ import { PageTitle } from "../../../_personnel/TabLinks";
 import { dateLabel, dateTime, dayLabel } from "../../../_personnel/format";
 import { ROLE_LABEL } from "../../_admin/labels";
 import { managementActor } from "../../_admin/session";
-import { AccessActions, EditAccount, EditHireDate, EditMailingAddress, GrantFlag, ManagedVendors, LiftSuspension, ReactivateForm, RevokeFlag, SuspendForm, WriteOffDetail } from "../UserActions";
+import { AccessActions, EditAccount, EditMailingAddress, GrantFlag, ManagedVendors, LiftSuspension, ReactivateForm, RevokeFlag, SuspendForm, WriteOffDetail } from "../UserActions";
 import { UNPAID_STATUS_LABEL } from "../departure-labels";
 import { ButtonLink } from "@/ui/components/Button";
 import { dollars } from "@/ui/components/PayLabel";
 import { CountSection, Row, Rows } from "../../../coordinate/_coordinator/ui";
-import { dayText, w9History } from "@/domain/w9/w9";
+import { w9History } from "@/domain/w9/w9";
 import { w9Mode } from "@/domain/w9/in-use";
 import { getSettings } from "@/domain/settings/settings";
 import { W9Card } from "../W9Card";
@@ -33,8 +33,9 @@ import { AddressChip } from "../status-chips";
 import { invoicePath, jobHref } from "@/domain/links";
 import { currentShiftText, listShiftSetup } from "@/domain/shifts/manage";
 import { ownOpenShiftRequest } from "@/domain/shifts/shift-requests";
-import { hireDateText, ownOpenHireDateRequest } from "@/domain/users/hire-date";
-import { ShiftPicker } from "../../shifts/ShiftPicker";
+import { ownOpenHireDateRequest } from "@/domain/users/hire-date";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
+import { HireDateCard, ShiftCard } from "./ShiftHireDateCards";
 
 
 /** "Deactivated on Nov 25, 2026 by Pat Lee: Moved away. Last day Nov 20, 2026." */
@@ -177,69 +178,6 @@ function AccountCard({ rec, ranks, canPickAdmin }: Readonly<{ rec: UserRec; rank
 }
 
 /** The person's special flags, with Revoke and Grant for those who may change them. */
-type ShiftSetup = {
-  teams: Array<{ id: string; name: string }>;
-  times: Array<{ id: string; name: string }>;
-  current: string;
-  /** The person's open shift request, answered on To-do. */
-  request: { teamName: string; timeLabel: string; wantedOn: string; note: string | null } | null;
-};
-
-/** "Requested: Bravo 6 PM to 6 AM, starting Jan 4, 2027. Note: ..." with a link to answer it on To-do. */
-function OpenShiftRequest({ request }: Readonly<{ request: ShiftSetup["request"] }>) {
-  if (!request) return null;
-  return (
-    <p className="m-0 text-sm">
-      Requested: {request.teamName} {request.timeLabel}, starting {dayText(request.wantedOn)}.{request.note ? ` Note: ${request.note}` : ""}{" "}
-      <Link href="/coordinate#shift-requests">Answer it on To-do</Link>
-    </p>
-  );
-}
-
-/** The agency shift the person is on (the sign-up checks use it), with Team and Shift time for those who may change it. */
-function ShiftCard({ rec, shift }: Readonly<{ rec: UserRec; shift: ShiftSetup }>) {
-  const u = rec.user;
-  const lists = shift.teams.length > 0 && shift.times.length > 0;
-  let change: React.ReactNode = null;
-  if (rec.canChange && u.active && lists) {
-    change = <ShiftPicker key={`${u.shiftTeamId}-${u.shiftTimeId}`} userId={u.id} teams={shift.teams} times={shift.times} teamId={u.shiftTeamId} timeId={u.shiftTimeId} />;
-  } else if (rec.canChange && u.active) {
-    change = (
-      <p className="m-0 text-sm text-muted">
-        Add teams and shift times in <Link href="/admin/shifts">Shift teams</Link> first.
-      </p>
-    );
-  }
-  return (
-    <Card id="shift" className="scroll-mt-24">
-      <CardTitle>Shift</CardTitle>
-      <p className="m-0">{shift.current === "No shift" ? "Not on a shift." : shift.current}</p>
-      <OpenShiftRequest request={shift.request} />
-      {change}
-    </Card>
-  );
-}
-
-/**
- * Date of hire and years of service (the earlier sign-up by years of service uses it). A deputy enters it once for
- * approval; afterward only coordinators and admins change it, here.
- */
-function HireDateCard({ rec, request, today, now }: Readonly<{ rec: UserRec; request: { hireDate: string } | null; today: string; now: Date }>) {
-  const u = rec.user;
-  return (
-    <Card id="hire-date" className="scroll-mt-24">
-      <CardTitle>Date of hire</CardTitle>
-      <p className="m-0">{u.hireDate ? hireDateText(u.hireDate, now) : "No date of hire set. Counts as 0 years of service."}</p>
-      {request ? (
-        <p className="m-0 text-sm">
-          Entered by them for approval: {dayText(request.hireDate)}. <Link href="/coordinate#hire-date-requests">Answer it on To-do</Link>
-        </p>
-      ) : null}
-      {rec.canChange ? <EditHireDate key={u.hireDate ?? ""} userId={u.id} hireDate={u.hireDate} today={today} /> : null}
-    </Card>
-  );
-}
-
 function FlagsCard({ rec, flags }: Readonly<{ rec: UserRec; flags: Array<{ id: string; name: string }> }>) {
   const u = rec.user;
   const held = new Set(rec.flags.map((f) => f.qualificationId));
@@ -346,6 +284,8 @@ export default async function UserPage({ params }: Readonly<Props>) {
   if (!data || data.rec.user.role === "vendor") notFound();
   const { rec, apiKeys, ranks, flags, w9, w9mode, vendorList, managed, shift, hireRequest } = data;
   const u = rec.user;
+  // An assistant coordinator's own shift and date of hire go through approval (owner decision 10).
+  const own = actsAsDeputyOnOwnRecord(actor.role) && u.id === actor.userId;
 
   return (
     <div className="flex flex-col gap-4.5">
@@ -360,8 +300,8 @@ export default async function UserPage({ params }: Readonly<Props>) {
         <div className="flex flex-col gap-4.5">
           <AccountCard rec={rec} ranks={ranks} canPickAdmin={actor.role === "admin"} />
           <FlagsCard rec={rec} flags={flags} />
-          <ShiftCard rec={rec} shift={shift} />
-          <HireDateCard rec={rec} request={hireRequest} today={agencyDayKey(now)} now={now} />
+          <ShiftCard rec={rec} shift={shift} own={own} />
+          <HireDateCard rec={rec} request={hireRequest} today={agencyDayKey(now)} now={now} own={own} />
           {u.role === "personnel" ? <ManagedVendorsCard rec={rec} vendors={vendorList} managed={managed} /> : null}
         </div>
         {rec.canChange && u.active && u.id !== actor.userId ? <ManageCards rec={rec} today={agencyDayKey(now)} apiKeys={apiKeys} /> : null}
