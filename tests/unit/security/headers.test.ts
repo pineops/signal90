@@ -37,11 +37,11 @@ describe("security headers", () => {
     expect(limit).toBeGreaterThanOrEqual(Math.max(MAX_FILE_BYTES, MAX_LOGO_BYTES) + UPLOAD_ENVELOPE);
   });
 
-  test("next.config sends no HSTS of its own: the app's comes from the proxy, for its public host only, with Caddy's value", async () => {
+  test("next.config sends no HSTS of its own: the app's comes from the proxy, for its public host only", async () => {
     const rules = await (await loadConfig()).headers!();
     // A rule keyed on X-Forwarded-Proto would pin any host that reaches the app over HTTPS, an alias included.
     expect(rules.filter((r) => r.headers.some((x) => x.key.toLowerCase() === "strict-transport-security"))).toEqual([]);
-    expect(await readFile("docker/caddy/Caddyfile.https", "utf8")).toContain(`Strict-Transport-Security "${HSTS}"`);
+    expect(HSTS).toBe("max-age=31536000; includeSubDomains");
   });
 
   test("a file opened from Management, Files keeps its own sandboxing policy, the same as the route's", async () => {
@@ -71,13 +71,13 @@ describe("security headers", () => {
     }
   });
 
-  test("Caddy sends HSTS on its HTTPS site only, never on the plain-LAN config or the HTTP redirect", async () => {
-    const https = await readFile("docker/caddy/Caddyfile.https", "utf8");
-    const lan = await readFile("docker/caddy/Caddyfile.lan", "utf8");
-    const site = https.slice(https.indexOf("{$SITE_DOMAIN} {"), https.indexOf("http:// {"));
-    expect(site).toMatch(/Strict-Transport-Security "max-age=\d+/);
-    expect(https.slice(https.indexOf("http:// {"))).not.toMatch(/Strict-Transport-Security/);
-    expect(lan).not.toMatch(/Strict-Transport-Security/);
+  test("Caddy sends no HSTS of its own, so a response carries the app's header once (src/proxy.ts)", async () => {
+    // Both sending it put two Strict-Transport-Security headers on every production response.
+    for (const file of ["docker/caddy/Caddyfile.https", "docker/caddy/Caddyfile.lan"]) {
+      expect(await readFile(file, "utf8"), file).not.toMatch(/Strict-Transport-Security/i);
+    }
+    // The shared Caddy example in the self-hosting guide copies Caddyfile.https, so it leaves the header out too.
+    expect(await readFile("docs/self-hosting.md", "utf8")).not.toMatch(/header Strict-Transport-Security/i);
   });
 
   test("Caddy answers anything but GET and HEAD on Next's static files with 405, before the app (ZAP 2026-12-01)", async () => {

@@ -113,10 +113,11 @@ bucket's lifecycle rule removes it, so add a rule that expires older versions af
 
 **HTTPS or plain HTTP.** With `SITE_DOMAIN` set, Caddy gets a certificate for the domain and every plain-HTTP request,
 including one typed as the machine's IP address, is redirected to `https://` and the domain. Use this for every
-real install. With `SITE_DOMAIN` empty, Caddy serves plain HTTP on port 80 and nothing else. That is only for a
-machine with no domain name at all, on a closed local network: over plain HTTP, passwords and the emailed sign-in
-codes cross the network unencrypted, and anyone on that network who can see the traffic can capture them and sign
-in as that person.
+real install, with `BETTER_AUTH_URL` set to `https://` and the same domain: the app, not Caddy, tells browsers to use
+HTTPS only for the name in `APP_URL`, else `BETTER_AUTH_URL` (`Strict-Transport-Security`). With `SITE_DOMAIN` empty,
+Caddy serves plain HTTP on port 80 and nothing else. That is only for a machine with no domain name at all, on a
+closed local network: over plain HTTP, passwords and the emailed sign-in codes cross the network unencrypted, and
+anyone on that network who can see the traffic can capture them and sign in as that person.
 
 **HTTPS provided by someone else** (a tunnel such as Cloudflare, or a cloud load balancer in front of Caddy's plain
 HTTP site). Set `APP_URL` to the `https://` address people use. The app then tells browsers to use HTTPS only for
@@ -841,15 +842,15 @@ volumes:
   caddy-config: {}
 ```
 
-Its `Caddyfile` keeps the rules from `docker/caddy/Caddyfile.https` for every site: the HTTPS-only header, the 405
-for writes to Next's static files, and the one client address passed to the app. Behind Cloudflare, also copy the
+Its `Caddyfile` keeps the rules from `docker/caddy/Caddyfile.https` for every site: the 405 for writes to Next's
+static files and the one client address passed to the app. It sends no `Strict-Transport-Security` header: each
+install's app sends its own for its public address, and a second copy from Caddy would be sent twice. Behind Cloudflare, also copy the
 global `servers` block from the top of `Caddyfile.https`, with the ranges written in (see "The visitor's address
 behind Cloudflare"):
 
 ```
 (signal90) {
 	encode zstd gzip
-	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	@staticWrite {
 		path /_next/static/*
 		not method GET HEAD
@@ -925,7 +926,8 @@ Run these checks once after the first start, before people use the site.
    /data/live` and the same for `worker`, and an invoice email with the W-9 attached is sent (the worker reads the
    same folder).
 7. With `SITE_DOMAIN` set, `curl -I http://<machine IP>/` answers 301 with `Location: https://<domain>/`, and
-   `curl -I https://<domain>/` carries `Strict-Transport-Security`. With it empty, the site answers on plain HTTP,
+   `curl -I https://<domain>/` carries `Strict-Transport-Security` once (the app sends it when `APP_URL`, else
+   `BETTER_AUTH_URL`, is `https://<domain>`; Caddy sends none). With it empty, the site answers on plain HTTP,
    and pages carry `Strict-Transport-Security` only when the app's public address (`APP_URL`, else
    `BETTER_AUTH_URL`) starts with `https://`, as it does behind a provider that serves HTTPS for you (a tunnel or a
    load balancer). Browsers ignore the header over plain HTTP, so a LAN-only install is not affected. Any method but

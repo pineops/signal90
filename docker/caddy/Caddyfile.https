@@ -14,8 +14,8 @@
 {$SITE_DOMAIN} {
 	encode zstd gzip
 
-	# HTTPS only: browsers then refuse plain HTTP for this domain for a year. Never in Caddyfile.lan.
-	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	# No HSTS header here: the app sends it for its public https address (src/proxy.ts), and a second copy from
+	# Caddy would put it on every response twice.
 
 	# Next's static files are read-only: anything but GET and HEAD is refused here, as Next itself answers it with a 500.
 	@staticWrite {
