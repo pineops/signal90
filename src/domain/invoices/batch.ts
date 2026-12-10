@@ -326,10 +326,11 @@ export async function dueInvoiceBatches(tx: Tx, s: AgencySettings, now: Date): P
  */
 export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, input: SendBatchInput, now: Date = new Date()): Promise<SendBatchResult> {
   assertCan(actor, "invoice.review");
+  // Nothing is marked sent while outgoing email is paused. Before the vendor lock: the settings row is locked first,
+  // as saves lock it.
+  await refuseSendWhilePaused(tx);
   const [vendor] = await tx.select().from(vendors).where(eq(vendors.id, vendorId)).for("update");
   if (!vendor) throw new NotFoundError("Vendor not found.");
-  // Nothing is marked sent while outgoing email is paused.
-  await refuseSendWhilePaused(tx);
   const s = await getSettings(tx);
   const [batch] = await loadBatches(tx, s, now, vendorId);
   if (!batch) throw new ValidationError(`There are no invoices ready to send to ${vendor.name}.`);

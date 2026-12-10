@@ -5,6 +5,7 @@ import { beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
+import { outcomeWhileLocked } from "../../setup/lock-wait";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { assignments, auditLog, invoiceEvents, invoices, users, vendors, vendorUsers } from "@/db/schema";
@@ -114,6 +115,13 @@ describe("resend an invoice", () => {
     await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: true } }));
     try {
       await expect(db.transaction((tx) => resendInvoice(fx.coord, tx, inv.id, {}, LATER))).rejects.toThrow(SEND_PAUSED_MESSAGE);
+      // Refused before the invoice row lock (settings first, as saves lock it): it never queues behind that lock.
+      const locked = await outcomeWhileLocked(
+        db,
+        (tx) => tx.select().from(invoices).where(eq(invoices.id, inv.id)).for("update"),
+        () => db.transaction((tx) => resendInvoice(fx.coord, tx, inv.id, {}, LATER)),
+      );
+      expect((locked as Error).message).toBe(SEND_PAUSED_MESSAGE);
     } finally {
       await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: false } }));
     }

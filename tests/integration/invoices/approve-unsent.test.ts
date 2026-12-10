@@ -3,7 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { PDFParse } from "pdf-parse";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
-import { waitForLockWaits } from "../../setup/lock-wait";
+import { outcomeWhileLocked, waitForLockWaits } from "../../setup/lock-wait";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { assignments, auditLog, invoiceEvents, invoices, paymentMethods, users, vendors, vendorUsers } from "@/db/schema";
@@ -154,6 +154,31 @@ describe("approve without sending", () => {
       await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: false } }));
     }
     expect((await db.transaction((tx) => sendApprovedInvoice(fx.coord, tx, invoice.id, LATER))).status).toBe("sent");
+  });
+
+  test("while email is paused, Send now and a batch send are refused before they lock the invoice or the vendor", async () => {
+    const { db } = get();
+    const { invoice } = await held();
+    await db.transaction((tx) => approveInvoice(fx.coord, tx, invoice.id, BILL, { send: false }));
+    const batch = { attachW9ForAll: false, missingW9: "send" as const, includeWaiting: true, reason: "Test" };
+    await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: true } }));
+    try {
+      // Settings first, as saves lock it: the refusal never queues behind a lock on the invoice or vendor row.
+      const sendNow = await outcomeWhileLocked(
+        db,
+        (tx) => tx.select().from(invoices).where(eq(invoices.id, invoice.id)).for("update"),
+        () => db.transaction((tx) => sendApprovedInvoice(fx.coord, tx, invoice.id, LATER)),
+      );
+      expect((sendNow as Error).message).toBe(SEND_PAUSED_MESSAGE);
+      const batchSend = await outcomeWhileLocked(
+        db,
+        (tx) => tx.select().from(vendors).where(eq(vendors.id, fx.otherVendorId)).for("update"),
+        () => db.transaction((tx) => sendInvoiceBatch(fx.coord, tx, fx.otherVendorId, batch, FRIDAY)),
+      );
+      expect((batchSend as Error).message).toBe(SEND_PAUSED_MESSAGE);
+    } finally {
+      await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: false } }));
+    }
   });
 
   test("Send now that starts while an admin is pausing email waits for the save and is refused", async () => {
