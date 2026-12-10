@@ -9,7 +9,7 @@ import "../bootstrap/clean-env";
 import { count, sql } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { createDb, runInMode, type DataMode, type Db } from "./client";
-import { seedDemo } from "./demo-seed";
+import { ensurePracticeUsers, seedDemo } from "./demo-seed";
 import { runMigrations } from "./migrate";
 import { vendors } from "./schema";
 import { seed } from "./seed";
@@ -49,6 +49,12 @@ async function prepare(mode: DataMode, url: string, opts: { adminEmail?: string;
     await seed(db, { adminEmail: opts.adminEmail });
     // The live settings set the agency time zone for the steps below, training's included (training runs in it too).
     if (mode === "live") await runInMode(mode, () => db.transaction((tx) => getSettings(tx)));
+    // Training demo data loaded by an earlier release gets any practice account added since. This runs after the
+    // migrations committed, so it may use a practice role a migration in this release added.
+    if (mode === "training" && (await db.select({ n: count() }).from(vendors))[0].n > 0) {
+      const added = await runInMode(mode, () => ensurePracticeUsers(db));
+      if (added) console.log(`release: ${added} practice accounts added (training)`);
+    }
     // Owner decision 2026-11-26: invoices the deputy confirmed under the old two-sided rule close as paid.
     const closed = await runInMode(mode, () => db.transaction((tx) => closeDeputyConfirmedInvoices(tx)));
     if (closed) console.log(`release: ${closed} deputy-confirmed invoices closed as paid (${mode})`);

@@ -8,13 +8,13 @@ import { navFor, type NavItem } from "@/ui/shell/nav";
 import { isVendorManager } from "@/domain/auth/policy";
 import { appEnvFromProcess } from "@/lib/env";
 import { trainingConfigured } from "@/db/client";
-import { PRACTICE_ROLE_LABELS } from "@/domain/training/mode";
+import { PRACTICE_ROLE_LABELS, practiceRolesFor } from "@/domain/training/mode";
 import { canOpenOutbox } from "@/domain/training/outbox";
 import { getSettings } from "@/domain/settings/settings";
 import { withTx } from "@/ui/shell/request";
 import { BackToLiveButton, TrainingSwitch } from "@/ui/shell/TrainingSwitch";
 import { backToLiveAction, switchToTrainingAction } from "@/ui/shell/training-actions";
-import { isStaff } from "@/domain/auth/roles";
+import { isAgencyStaff, isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "More" };
 
@@ -67,8 +67,8 @@ export default async function MorePage() {
               </>
             ) : (
               <>
-                <p className="m-0 text-sm text-muted">Practice on made-up data as a deputy, coordinator, admin or vendor. Nothing you do there is real.</p>
-                <TrainingSwitch switchMode={switchToTrainingAction} />
+                <p className="m-0 text-sm text-muted">Practice on made-up data as a {isAgencyStaff(shell.userRole) ? "deputy, assistant coordinator, coordinator, admin or vendor" : "deputy, assistant coordinator or vendor"}. Nothing you do there is real.</p>
+                <TrainingSwitch switchMode={switchToTrainingAction} roles={practiceRolesFor(shell.userRole)} />
               </>
             )}
           </Card>

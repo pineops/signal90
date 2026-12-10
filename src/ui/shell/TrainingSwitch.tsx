@@ -1,23 +1,27 @@
 "use client";
 
 import { useState } from "react";
+import type { PracticeRole } from "@/domain/training/mode";
 import { Button } from "../components/Button";
 import { usePanelFocus } from "../hooks/use-panel-focus";
 
-export type TrainingRole = "deputy" | "coordinator" | "admin" | "vendor";
 type Result = { ok: true } | { ok: false; error: string };
 
-const ROLES: Array<{ value: TrainingRole; label: string }> = [
+const ROLES: Array<{ value: PracticeRole; label: string }> = [
   { value: "deputy", label: "Deputy" },
+  { value: "assistant_coordinator", label: "Assistant coordinator" },
   { value: "coordinator", label: "Coordinator" },
   { value: "admin", label: "Admin" },
   { value: "vendor", label: "Vendor" },
 ];
 
-/** "Switch to training" in the coordinator menu: asks which role to practice as, then calls `switchMode`. */
-export function TrainingSwitch({ switchMode }: Readonly<{ switchMode: (role: TrainingRole) => Promise<Result> }>) {
+/**
+ * "Switch to training" in the coordinator menu: asks which of `roles` to practice as (in a fixed order), then calls
+ * `switchMode`.
+ */
+export function TrainingSwitch({ switchMode, roles }: Readonly<{ switchMode: (role: PracticeRole) => Promise<Result>; roles: readonly PracticeRole[] }>) {
   const [open, setOpen] = useState(false);
-  const [role, setRole] = useState<TrainingRole>("deputy");
+  const [role, setRole] = useState<PracticeRole>("deputy");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { panelRef, triggerRef } = usePanelFocus<HTMLFormElement>(open);
@@ -43,7 +47,7 @@ export function TrainingSwitch({ switchMode }: Readonly<{ switchMode: (role: Tra
     >
       <fieldset className="m-0 flex items-center gap-2 border-0 p-0">
         <legend className="sr-only">Practice as</legend>
-        {ROLES.map((r) => (
+        {ROLES.filter((r) => roles.includes(r.value)).map((r) => (
           <label key={r.value} className="flex min-h-9 items-center gap-1.5 text-sm pointer-coarse:min-h-11">
             <input type="radio" name="training-role" checked={role === r.value} onChange={() => setRole(r.value)} className="size-4 accent-accent" />
             {r.label}

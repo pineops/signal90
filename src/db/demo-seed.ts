@@ -9,7 +9,7 @@
  * buildDemoData is pure (rows with catalog names); loadDemoData writes them into a database that already has the
  * built-in seed (ranks, position and detail types, payment methods).
  */
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import type { Db, Tx } from "./client";
 import {
@@ -232,6 +232,7 @@ export function buildDemoData(today: Date): DemoData {
   const practiceDeputy = person("Riley Practice", PRACTICE_USER_EMAILS.deputy, "personnel", "Deputy Sheriff", 1, { qualifications: ["Incident Commander"] });
   const coordinator = person("Casey Practice", PRACTICE_USER_EMAILS.coordinator, "coordinator", null, 2);
   person("Alex Practice", PRACTICE_USER_EMAILS.admin, "admin", null, 3);
+  person("Jordan Practice", PRACTICE_USER_EMAILS.assistant_coordinator, "assistant_coordinator", "Deputy Sheriff", 6);
   const vendorUser = person("Vic Practice", PRACTICE_USER_EMAILS.vendor, "vendor", null, 4);
   const coordinator2 = person("Dana Holloway", "dana.holloway@training.example", "coordinator", null, 5);
 
@@ -751,6 +752,27 @@ export async function loadDemoData(tx: Tx, data: DemoData): Promise<void> {
   const [row] = await tx.select({ id: settingsTable.id }).from(settingsTable).limit(1);
   if (row) await tx.update(settingsTable).set({ value: data.settings }).where(eq(settingsTable.id, row.id));
   else await tx.insert(settingsTable).values({ value: data.settings });
+}
+
+/**
+ * Adds each practice account missing from a database that already has demo data (a practice role added in a later
+ * release), with the role, rank and name the demo seed gives it, and returns how many it added. Nothing else changes.
+ * Run it in the database's own mode.
+ */
+export async function ensurePracticeUsers(db: Db, today: Date = new Date()): Promise<number> {
+  const emails = Object.values(PRACTICE_USER_EMAILS);
+  return db.transaction(async (tx) => {
+    const have = new Set((await tx.select({ email: users.email }).from(users).where(inArray(users.email, emails))).map((u) => u.email));
+    const missing = buildDemoData(today).users.filter((u) => emails.includes(u.email) && !have.has(u.email));
+    if (!missing.length) return 0;
+    const rankId = new Map((await tx.select().from(ranks)).map((r) => [r.name, r.id]));
+    const qualId = new Map((await tx.select().from(qualifications)).map((q) => [q.name, q.id]));
+    // As in loadDemoData: only the users table's columns are written.
+    await tx.insert(users).values(missing.map((u) => ({ ...u, rankId: u.rank ? rankId.get(u.rank) : null })));
+    const quals = missing.flatMap((u) => u.qualifications.map((q) => ({ userId: u.id, qualificationId: qualId.get(q)! })));
+    if (quals.length) await tx.insert(userQualifications).values(quals);
+    return missing.length;
+  });
 }
 
 /** The built-in seed, then the demo data for `today`, on `db`. Run it in the mode whose storage should hold the files. */

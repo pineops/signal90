@@ -21,7 +21,7 @@ import { agencyLogoInfo } from "@/domain/settings/logo";
 import { THEME_COOKIE, ThemeSync, parseTheme } from "@/ui/theme";
 import { trainingConfigured } from "@/db/client";
 import { appEnvFromProcess } from "@/lib/env";
-import { PRACTICE_ROLE_LABELS } from "@/domain/training/mode";
+import { PRACTICE_ROLE_LABELS, practiceRolesFor } from "@/domain/training/mode";
 import { canOpenOutbox } from "@/domain/training/outbox";
 import { TrainingBanner } from "@/ui/shell/TrainingSwitch";
 import { AckBar } from "@/ui/shell/AckBar";
@@ -104,6 +104,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
               unreadAlerts={unreadAlerts}
               logo={logo}
               switchMode={canSwitch ? switchToTrainingAction : undefined}
+              trainingRoles={practiceRolesFor(userRole)}
               push={pushKey ? { key: pushKey, known: pushEndpoints } : null}
               pushActions={{ subscribe: subscribePushAction, unsubscribe: unsubscribePushAction }}
             />

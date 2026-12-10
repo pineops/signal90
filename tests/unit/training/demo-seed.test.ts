@@ -127,4 +127,13 @@ describe("buildDemoData", () => {
       expect(mine.length).toBeGreaterThan(0);
     },
   );
+
+  test("the demo data has the assistant practice account", () => {
+    const now = DATES[0];
+    expect(buildDemoData(now).users.find((u) => u.email === "assistant@training.example")?.role).toBe("assistant_coordinator");
+    const data = buildDemoData(now);
+    const asst = data.users.find((u) => u.email === PRACTICE_USER_EMAILS.assistant_coordinator)!;
+    expect(asst).toMatchObject({ name: "Jordan Practice", rank: "Deputy Sheriff" });
+    expect(data.w9s.filter((w) => w.userId === asst.id && w.current).map((w) => [w.status, w.signedOn?.slice(0, 4)])).toEqual([["approved", String(agencyDateParts(now).year)]]);
+  });
 });
