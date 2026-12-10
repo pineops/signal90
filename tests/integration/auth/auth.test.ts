@@ -1181,10 +1181,10 @@ describe("authentication", () => {
       );
       await expect(db.transaction((tx) => updateSettings(coordinator, tx, { security: { signInCodes: { personnel: false } } }))).rejects.toBeInstanceOf(ForbiddenError);
       const out = await db.transaction((tx) => updateSettings(admin, tx, { security: { signInCodes: { personnel: false } } }));
-      expect(out.security.signInCodes).toEqual({ admin: true, coordinator: true, personnel: false, vendor: true });
+      expect(out.security.signInCodes).toEqual({ admin: true, assistant_coordinator: true, coordinator: true, personnel: false, vendor: true });
       const [entry] = await db.select().from(auditLog).where(and(eq(auditLog.action, "settings.sign_in_codes"), eq(auditLog.actorUserId, a.id)));
-      expect(entry.before).toEqual({ signInCodes: { admin: true, coordinator: true, personnel: true, vendor: true } });
-      expect(entry.after).toEqual({ signInCodes: { admin: true, coordinator: true, personnel: false, vendor: true } });
+      expect(entry.before).toEqual({ signInCodes: { admin: true, assistant_coordinator: true, coordinator: true, personnel: true, vendor: true } });
+      expect(entry.after).toEqual({ signInCodes: { admin: true, assistant_coordinator: true, coordinator: true, personnel: false, vendor: true } });
       await db.transaction((tx) => updateSettings(admin, tx, { security: { signInCodes: { personnel: true } } }));
     });
   });
