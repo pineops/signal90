@@ -15,7 +15,7 @@ import { updateSettings, type SettingsPatch } from "@/domain/settings/settings";
 import { agencyInstant } from "@/domain/time/agency-time";
 import { createW9Request, readW9Lock, w9RequestDetail } from "@/domain/w9/requests";
 import { recordW9Received, recordW9sReceived, removeReceivedW9 } from "@/domain/w9/received";
-import { approvedW9, currentW9, pendingW9Reviews, readW9, reviewW9, uploadW9 } from "@/domain/w9/w9";
+import { approvedW9, currentW9, OWN_W9_REVIEW, pendingW9Reviews, readW9, reviewW9, uploadW9 } from "@/domain/w9/w9";
 import { createLocalStorage } from "@/lib/storage/local";
 import type { Storage } from "@/lib/storage";
 import { giveApprovedW9 } from "./helpers";
@@ -90,6 +90,17 @@ describe("W-9s recorded as received", () => {
     expect(await get().db.select().from(w9s).where(and(eq(w9s.userId, me.userId), eq(w9s.current, true)))).toHaveLength(1);
   });
 
+  test("an assistant coordinator recording a batch skips their own W-9 with the reason and records the rest", async () => {
+    const asst = (await makeUser(get().db, "assistant_coordinator", "w9-recv-asst@example.test", {}, { w9: false })).actor;
+    const deputy = await f.person("Deputy Sheriff", { w9: false });
+    await outside();
+    const req = await f.run((tx) => createW9Request(f.coord, tx, { audience: { kind: "users", userIds: [asst.userId, deputy.userId] }, dueOn: "2027-01-31" }, ASKED));
+    const r = await f.run((tx) => recordW9sReceived(asst, tx, req.id, [asst.userId, deputy.userId], "2027-02-01", NOW));
+    expect(r).toEqual({ recorded: 1, skipped: [{ userId: asst.userId, reason: OWN_W9_REVIEW }] });
+    expect(await get().db.select().from(w9s).where(eq(w9s.userId, asst.userId))).toHaveLength(0);
+    expect(await get().db.select().from(w9s).where(eq(w9s.userId, deputy.userId))).toHaveLength(1);
+  });
+
   test("a batch records each person on the request once, skipping people already on file since it", async () => {
     const a = await f.person("Deputy Sheriff", { w9: false });
     const b = await f.person("Deputy Sheriff", { w9: false });
@@ -99,7 +110,7 @@ describe("W-9s recorded as received", () => {
     const req = await f.run((tx) => createW9Request(f.coord, tx, { audience: { kind: "users", userIds: [a.userId, b.userId, c.userId] }, dueOn: "2027-01-31" }, ASKED));
     await f.run((tx) => recordW9Received(f.coord, tx, b.userId, "2027-01-20", agencyInstant(2027, 1, 20, 9, 0)));
     const r = await f.run((tx) => recordW9sReceived(f.coord, tx, req.id, [a.userId, b.userId, other.userId, a.userId], "2027-02-01", NOW));
-    expect(r).toEqual({ recorded: 1 });
+    expect(r).toEqual({ recorded: 1, skipped: [] });
     expect(await get().db.select().from(w9s).where(eq(w9s.userId, a.userId))).toHaveLength(1);
     expect(await get().db.select().from(w9s).where(eq(w9s.userId, b.userId))).toHaveLength(1);
     expect(await get().db.select().from(w9s).where(eq(w9s.userId, other.userId))).toHaveLength(0);
@@ -107,7 +118,7 @@ describe("W-9s recorded as received", () => {
     expect(people.find((p) => p.userId === c.userId)!.status).toBe("missing");
     const [row] = await get().db.select().from(w9s).where(eq(w9s.userId, a.userId));
     expect(await audits("w9.received", row.id)).toHaveLength(1);
-    await expect(f.run((tx) => recordW9sReceived(f.coord, tx, req.id, [a.userId], "2027-02-01", NOW))).resolves.toEqual({ recorded: 0 });
+    await expect(f.run((tx) => recordW9sReceived(f.coord, tx, req.id, [a.userId], "2027-02-01", NOW))).resolves.toEqual({ recorded: 0, skipped: [] });
   });
 
   test("removing a mistaken received record lets an older approved W-9 count again", async () => {
@@ -211,8 +222,8 @@ describe("W-9s recorded as received", () => {
     } finally {
       release();
     }
-    expect(await first).toEqual({ recorded: 1 });
-    expect(await second).toEqual({ recorded: 0 });
+    expect(await first).toEqual({ recorded: 1, skipped: [] });
+    expect(await second).toEqual({ recorded: 0, skipped: [] });
     expect(await get().db.select().from(w9s).where(eq(w9s.userId, me.userId))).toHaveLength(1);
   });
 

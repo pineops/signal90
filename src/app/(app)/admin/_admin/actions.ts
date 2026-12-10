@@ -404,9 +404,10 @@ export async function recordW9ReceivedAction(input: { userId: string; signedOn: 
 /** Records the W-9s of the people ticked on a request as received, all signed on one date. */
 export async function recordW9sReceivedAction(input: { requestId: string; userIds: string[]; signedOn: string }): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    const { recorded } = await recordW9sReceived(actor, tx, input?.requestId, input?.userIds, input?.signedOn);
-    if (recorded === 0) return { ok: true, message: "Nothing recorded: everyone ticked is already on file." };
-    return { ok: true, message: `${plural(recorded, "W-9", "W-9s")} recorded as received. They were told.` };
+    const { recorded, skipped } = await recordW9sReceived(actor, tx, input?.requestId, input?.userIds, input?.signedOn);
+    const own = skipped.length ? ` Yours was not recorded. ${skipped[0].reason}` : "";
+    if (recorded === 0) return { ok: true, message: skipped.length ? `Nothing recorded.${own}` : "Nothing recorded: everyone ticked is already on file." };
+    return { ok: true, message: `${plural(recorded, "W-9", "W-9s")} recorded as received. They were told.${own}` };
   });
 }
 

@@ -4,7 +4,7 @@ import { w9RequestPeople, w9Requests, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { ownRecord, recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
-import { assertNotOwnRecord } from "@/domain/auth/roles";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRecord } from "@/domain/auth/roles";
 import { NotFoundError, ValidationError } from "@/domain/errors";
 import { emit } from "@/domain/notifications/notify";
 import { getSettings, getSettingsLocked } from "@/domain/settings/settings";
@@ -61,7 +61,7 @@ export async function recordW9sReceived(
   userIds: string[],
   signedOn: string,
   now: Date = new Date(),
-): Promise<{ recorded: number }> {
+): Promise<{ recorded: number; skipped: Array<{ userId: string; reason: string }> }> {
   await assertOutside(actor, tx);
   const day = checkSignedOn(signedOn, now);
   const [request] = typeof requestId === "string" ? await tx.select().from(w9Requests).where(eq(w9Requests.id, requestId)) : [];
@@ -71,7 +71,13 @@ export async function recordW9sReceived(
   const asked = await tx.select({ userId: w9RequestPeople.userId }).from(w9RequestPeople).where(eq(w9RequestPeople.requestId, request.id)).orderBy(asc(w9RequestPeople.userId));
   const people = asked.map((p) => p.userId).filter((id) => wanted.has(id));
   let recorded = 0;
+  const skipped: Array<{ userId: string; reason: string }> = [];
   for (const userId of people) {
+    // An assistant coordinator's own W-9 is left for someone else to record (owner decision 10).
+    if (actsAsDeputyOnOwnRecord(actor.role) && userId === actor.userId) {
+      skipped.push({ userId, reason: OWN_W9_REVIEW });
+      continue;
+    }
     // Held before their status is read, so a save of the same person at the same moment is seen and not recorded twice.
     await w9Person(tx, userId, true); // NOSONAR: one transaction, so the batch is all or none
     const uploads = await tx.select({ status: w9s.status, uploadedAt: w9s.uploadedAt }).from(w9s).where(eq(w9s.userId, userId)); // NOSONAR: read under the person's lock, in the batch's transaction
@@ -79,7 +85,7 @@ export async function recordW9sReceived(
     await insertReceived(actor, tx, userId, day, now); // NOSONAR: one transaction, so the batch is all or none
     recorded++;
   }
-  return { recorded };
+  return { recorded, skipped };
 }
 
 /**
