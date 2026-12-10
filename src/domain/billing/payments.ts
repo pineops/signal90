@@ -3,6 +3,7 @@ import type { Tx } from "@/db/client";
 import { assignments, invoiceEvents, invoices, paymentIssues, paymentMethods } from "@/db/schema";
 import { emit } from "@/domain/notifications/notify";
 import type { Actor } from "@/domain/actor";
+import { isStaff } from "@/domain/auth/roles";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
@@ -331,7 +332,7 @@ export async function coordinatorCloseInvoice(actor: Actor, tx: Tx, invoiceId: s
 export async function invoiceTimeline(actor: Actor, tx: Tx, invoiceId: string): Promise<TimelineEvent[]> {
   const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
   if (!inv) throw new NotFoundError("Invoice not found.");
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   const isVendor = actor.role === "vendor" && actor.vendorId !== null && actor.vendorId === inv.vendorId;
   const isPayee = actor.role !== "vendor" && actor.userId === inv.payeeUserId;
   if (!staff && !isVendor && !isPayee) throw new ForbiddenError();

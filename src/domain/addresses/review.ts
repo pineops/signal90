@@ -5,6 +5,7 @@ import { addressReviews, users, vendorLocations, vendors } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { NotFoundError, ValidationError } from "../errors";
 import { vendorAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
@@ -17,8 +18,6 @@ import { emit } from "../notifications/notify";
 export type AddressTarget = { kind: "mailing"; userId: string } | { kind: "location"; locationId: string };
 
 type Review = typeof addressReviews.$inferSelect;
-
-const isStaff = (actor: Actor) => actor.role === "coordinator" || actor.role === "admin";
 
 async function openReview(tx: Tx, target: AddressTarget): Promise<Review | undefined> {
   const where =
@@ -37,7 +36,7 @@ async function openReview(tx: Tx, target: AddressTarget): Promise<Review | undef
 export async function afterAddressSave(actor: Actor, tx: Tx, target: AddressTarget, saved: { before: string | null; after: string | null; verified: boolean }, now: Date = new Date()): Promise<void> {
   if ((saved.before ?? "") === (saved.after ?? "")) return;
   const open = await openReview(tx, target);
-  if (isStaff(actor)) {
+  if (isStaff(actor.role)) {
     if (open) await decide(actor, tx, open, "corrected", saved.after, now);
     return;
   }

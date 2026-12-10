@@ -4,6 +4,7 @@ import { assignments, invoiceEvents, invoices, jobs, paymentIssueNotes, paymentI
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { isStaff } from "@/domain/auth/roles";
 import {
   applyResponsibility,
   coordinatorCloseInvoice,
@@ -67,7 +68,6 @@ function requireOpen(issue: PaymentIssue): void {
   if (issue.status !== "open") throw violation("closed", "This payment issue is already closed");
 }
 
-const isStaff = (a: Actor) => a.role === "coordinator" || a.role === "admin";
 
 /** A note appended to an alert body, or nothing when there is no note. */
 const noteSuffix = (text: string | null) => (text ? ` Note: ${text}` : "");
@@ -122,7 +122,7 @@ export async function addIssueNote(
   now: Date = new Date(),
 ): Promise<void> {
   const { issue, inv } = await lockIssue(tx, issueId);
-  if (isStaff(actor)) assertCan(actor, "paymentIssue.manage");
+  if (isStaff(actor.role)) assertCan(actor, "paymentIssue.manage");
   else {
     assertCan(actor, "paymentIssue.report");
     if (actor.userId !== inv.payeeUserId) throw new ForbiddenError();
@@ -137,7 +137,7 @@ export async function addIssueNote(
     invoiceId: inv.id,
     actorUserId: actor.userId,
     event: "issue_note",
-    party: isStaff(actor) ? "coordinator" : "deputy",
+    party: isStaff(actor.role) ? "coordinator" : "deputy",
     note: visibility === "internal" ? null : text,
     vendorVisible: false,
     at: now,
@@ -311,7 +311,7 @@ export async function getPaymentIssue(actor: Actor, tx: Tx, issueId: string): Pr
   const [issue] = await tx.select().from(paymentIssues).where(eq(paymentIssues.id, issueId));
   if (!issue) throw new NotFoundError("Payment issue not found.");
   const [inv] = await tx.select().from(invoices).where(eq(invoices.id, issue.invoiceId));
-  const staff = isStaff(actor);
+  const staff = isStaff(actor.role);
   if (!staff && !(actor.role !== "vendor" && actor.userId === inv.payeeUserId)) throw new ForbiddenError();
   const rows = await tx
     .select()

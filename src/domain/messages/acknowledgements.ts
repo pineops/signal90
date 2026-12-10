@@ -5,6 +5,7 @@ import { toCsv } from "@/lib/csv";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { emit } from "../notifications/notify";
 import { agencyFormatter, agencyDateOnly, agencyStamp } from "../time/agency-time";
@@ -32,7 +33,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function ackColumns(actor: Actor, ack: AckOptions | undefined | null, now: Date): AckColumns {
   if (ack === undefined || ack === null) return { requiresAck: false, ackDueAt: null, ackLocksSignups: false };
   if (typeof ack !== "object") throw new ValidationError("The acknowledgement choices are not valid.");
-  if (actor.role !== "coordinator" && actor.role !== "admin") throw new ForbiddenError("Only coordinators and admins can require acknowledgement.");
+  if (!isStaff(actor.role)) throw new ForbiddenError("Only coordinators, assistant coordinators and admins can require acknowledgement.");
   assertCan(actor, "message.requireAck");
   const dueOn = typeof ack.dueOn === "string" && ack.dueOn.trim() ? ack.dueOn.trim() : null;
   const dueAt = dueOn === null ? null : agencyDateOnly(dueOn, "end");
@@ -106,7 +107,7 @@ export type AckTracking = {
 };
 
 async function ackMessage(actor: Actor, tx: Tx, messageId: string) {
-  if (actor.role !== "coordinator" && actor.role !== "admin") throw new ForbiddenError("Only coordinators and admins can track acknowledgements.");
+  if (!isStaff(actor.role)) throw new ForbiddenError("Only coordinators, assistant coordinators and admins can track acknowledgements.");
   assertCan(actor, "message.requireAck");
   if (typeof messageId !== "string" || !UUID.test(messageId)) throw new NotFoundError("Message not found.");
   const [m] = await tx.select().from(messages).where(eq(messages.id, messageId));

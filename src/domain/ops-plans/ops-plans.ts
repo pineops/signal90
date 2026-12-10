@@ -16,6 +16,7 @@ import {
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan, can } from "@/domain/auth/policy";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
 import { putFile, readStoredFile, recordFile, type FileRow, type StoredObject } from "@/domain/files/files";
 import { coordinatorAudience } from "@/domain/notifications/audiences";
@@ -123,7 +124,7 @@ async function latestVersion(tx: Tx, planId: string): Promise<OpsPlanVersion | n
  */
 export function mayReview(actor: Actor, reviewerIds: readonly string[], submittedBy: string | null, icId: string | null): boolean {
   if (can(actor, "opsPlan.manage")) return true;
-  if (actor.role !== "personnel") return false;
+  if (!actsAsDeputyOnOwnRecord(actor.role)) return false;
   return reviewerIds.includes(actor.userId) && actor.userId !== submittedBy && actor.userId !== icId;
 }
 

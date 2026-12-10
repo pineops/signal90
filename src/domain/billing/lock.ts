@@ -219,7 +219,7 @@ async function activeOverrides(tx: Tx, ids: string[], now: Date): Promise<Map<st
 export async function lockedPeople(tx: Tx, now: Date): Promise<Array<LockStatus & { userId: string; name: string }>> {
   const s = await getSettings(tx);
   if (!s.billingLockEnabled && s.paymentAckLockMode === "off") return [];
-  const people = and(eq(users.active, true), inArray(users.role, ["personnel", "coordinator", "admin"]));
+  const people = and(eq(users.active, true), inArray(users.role, ["personnel", "assistant_coordinator", "coordinator", "admin"]));
   const unbilled = s.billingLockEnabled ? await unbilledByPerson(tx, people, now) : new Map<string, Array<{ endAt: Date }>>();
   const unack = s.paymentAckLockMode === "off" ? new Map<string, UnackInput[]>() : await unacknowledgedByPerson(tx, people);
   const ids = [...new Set([...unbilled.keys(), ...unack.keys()])];

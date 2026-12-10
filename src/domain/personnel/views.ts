@@ -723,7 +723,7 @@ export async function messageDirectory(actor: Actor, tx: Tx): Promise<Array<{ id
   const rows = await tx
     .select({ id: users.id, name: users.name, rankId: users.rankId })
     .from(users)
-    .where(and(eq(users.active, true), inArray(users.role, ["personnel", "coordinator", "admin"])))
+    .where(and(eq(users.active, true), inArray(users.role, ["personnel", "assistant_coordinator", "coordinator", "admin"])))
     .orderBy(asc(users.name));
   return rows;
 }
