@@ -7,6 +7,7 @@ import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture, HOUR } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { assignments, jobs, users, vendors } from "@/db/schema";
+import type { Tx } from "@/db/client";
 import type { Actor } from "@/domain/actor";
 import { billAssignment } from "@/domain/billing/bill";
 import { updateSettings } from "@/domain/settings/settings";
@@ -18,9 +19,9 @@ import { createMemorySender } from "@/lib/email/types";
  * review", not "Send invoice", because the server holds such a bill for review. The page is rendered against the
  * database, so the test covers the page's query of the person's billed details as well as the form.
  */
-const session = vi.hoisted(() => ({ actor: null as unknown as Actor, run: null as unknown as (fn: (tx: never) => Promise<unknown>) => Promise<unknown> }));
+const session = vi.hoisted(() => ({ actor: null as unknown as Actor, run: null as unknown as (fn: (tx: Tx) => Promise<unknown>) => Promise<unknown> }));
 vi.mock("@/app/(app)/_personnel/session", () => ({ personnelActor: async () => session.actor }));
-vi.mock("@/ui/shell/request", () => ({ withTx: (fn: (tx: never) => Promise<unknown>) => session.run(fn) }));
+vi.mock("@/ui/shell/request", () => ({ withTx: (fn: (tx: Tx) => Promise<unknown>) => session.run(fn) }));
 vi.mock("@/app/(app)/_personnel/actions", () => ({ billAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), redirect: vi.fn() }));
 
