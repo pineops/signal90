@@ -289,9 +289,9 @@ function storedValue(s: AgencySettings): Record<string, unknown> {
  * The settings row. A save locks it, so two saves at once run one after the other and the second merges onto what the
  * first saved, never onto a stale copy.
  */
-async function loadRow(tx: Tx, lock = false) {
+async function loadRow(tx: Tx, lock?: "update" | "share") {
   const q = tx.select().from(settings).limit(1);
-  const [row] = lock ? await q.for("update") : await q;
+  const [row] = lock ? await q.for(lock) : await q;
   return row;
 }
 
@@ -304,8 +304,8 @@ async function resolveDefaultPositionTypeId(tx: Tx): Promise<string | null> {
   return pt?.id ?? null;
 }
 
-async function current(tx: Tx, opts: { forSave?: boolean } = {}): Promise<{ rowId: string | null; value: AgencySettings }> {
-  const row = await loadRow(tx, opts.forSave);
+async function current(tx: Tx, opts: { forSave?: boolean; share?: boolean } = {}): Promise<{ rowId: string | null; value: AgencySettings }> {
+  const row = await loadRow(tx, opts.forSave ? "update" : opts.share ? "share" : undefined);
   const stored = isPlainObject(row?.value) ? row.value : {};
   const merged = deepMerge(settingsDefaults() as unknown as Record<string, unknown>, stored);
   // An install from before the ranges keeps its customized backup window and first-come cutoff.
@@ -338,6 +338,14 @@ export async function getSettings(tx: Tx): Promise<AgencySettings> {
  */
 export async function getSettingsLocked(tx: Tx): Promise<AgencySettings> {
   return (await current(tx, { forSave: true })).value;
+}
+
+/**
+ * The same, with a share lock: for a check whose action must not commit while a save changes that setting. A save
+ * in progress is waited for and its value read; a save that starts later waits for this transaction to commit.
+ */
+export async function getSettingsShared(tx: Tx): Promise<AgencySettings> {
+  return (await current(tx, { share: true })).value;
 }
 
 /** Secrets never reach the audit log; `prev` marks the ones this save changed, so the log still shows it. */
