@@ -266,14 +266,16 @@ export async function revokeResetTokens(tx: Db | Tx, userId: string): Promise<vo
 
 /**
  * Removes the account's reset links made before the one for `token`, so only the newest link works. Earlier ones
- * only: two requests at once never remove each other's link. Ids are time-ordered (uuidv7).
+ * only: two requests at once never remove each other's link. Ids are time-ordered (uuidv7). False when the link for
+ * `token` is already gone (a newer request removed it), so the caller sends no email with a dead link.
  */
-export async function revokeEarlierResetTokens(db: Db, userId: string, token: string): Promise<void> {
+export async function revokeEarlierResetTokens(db: Db, userId: string, token: string): Promise<boolean> {
   const [mine] = await db.select({ id: verifications.id }).from(verifications).where(eq(verifications.identifier, `${RESET_TOKEN_PREFIX}${token}`));
-  if (!mine) return;
+  if (!mine) return false;
   await db
     .delete(verifications)
     .where(and(eq(verifications.value, userId), like(verifications.identifier, `${RESET_TOKEN_PREFIX}%`), lt(verifications.id, mine.id)));
+  return true;
 }
 
 /** Whether an account may get or use a reset link: only one that is turned on. A locked account may (the reset unlocks it). */

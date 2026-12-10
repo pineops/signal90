@@ -12,7 +12,7 @@ import { acceptInvite, createInvite } from "@/domain/auth/invites";
 import { deactivateUser, reactivateUser } from "@/domain/users/users";
 import { getActor, requireActor } from "@/domain/auth/session";
 import { ForbiddenError, UnauthenticatedError, ValidationError } from "@/domain/errors";
-import { applySignInCodeRule, countPasswordFailure, MAX_EMAIL_LENGTH, pruneThrottle, THROTTLE_WINDOW_MS } from "@/domain/auth/sign-in-policy";
+import { applySignInCodeRule, countPasswordFailure, MAX_EMAIL_LENGTH, pruneThrottle, revokeEarlierResetTokens, THROTTLE_WINDOW_MS } from "@/domain/auth/sign-in-policy";
 import { DEFAULT_SETTINGS } from "@/domain/settings/defaults";
 import { updateSettings } from "@/domain/settings/settings";
 import { createAuth, getAuth, sendSignInCode, type Auth } from "@/lib/auth";
@@ -591,6 +591,17 @@ describe("authentication", () => {
       await auth.api.resetPassword({ body: { newPassword: "a brand new password", token: newer } });
       const jar = await fullSignIn(email, "a brand new password");
       expect(await getActor(jar.headers())).toMatchObject({ userId: id });
+    });
+
+    test("a reset link already removed by a newer request is reported gone, so its email is not sent", async () => {
+      const email = "reset-dead-link@example.test";
+      const id = await makeUser(email);
+      await resetRequest(email);
+      await resetRequest(email);
+      const [older, newer] = await resetLinks(email);
+      // The older request's send ran late: a newer request already removed its link.
+      expect(await revokeEarlierResetTokens(get().db, id, older)).toBe(false);
+      expect(await revokeEarlierResetTokens(get().db, id, newer)).toBe(true);
     });
 
     test("an invite never replaces the password of an account that already has one, and none can be sent", async () => {
