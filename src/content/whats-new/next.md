@@ -3,6 +3,7 @@
 - Sign-ups: a deputy whose invoice is sent back at the same moment they sign up is now held by the billing lock as they should be.
 - Forgot password: asking for a new reset link ends any earlier link that was not used.
 - To-do: a new Lifted sign-up locks list shows each lifted billing lock, and End or shorten ends a lift now or gives it an earlier end, with a reason kept in the audit log.
+- New details: choosing the vendor fills Notes for deputies with the vendor's notes, ready to edit. Notes you typed stay if you change the vendor.
 - Vendors: coordinators can set a vendor's minimum billable time on the vendor form, and the vendor's request form shows it; left blank, the agency minimum applies. A change applies from now on: the vendor's open details, billed ones not yet paid or closed included, keep the minimum they had.
 - Vendor requests: when vendors cannot set the rate, the request form says the agency sets the hourly rate, and a vendor's request that still carries a rate is refused with a plain message instead of losing the rate. A rate a coordinator enters on a vendor request is kept.
 - Vendor requests: a requested detail whose rate differs from the vendor's default shows that rate on its Vendor request card.

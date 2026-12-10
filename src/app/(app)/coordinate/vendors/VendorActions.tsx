@@ -46,7 +46,7 @@ function VendorFieldsForm({ value, onChange }: Readonly<{ value: VendorFields; o
       <FormField label="Minimum billable time (hours)" hint="Shorter details are billed at this length. Blank uses the agency minimum. A change applies from now on: open details, billed ones not yet paid or closed included, keep the minimum they had.">
         <Input inputMode="decimal" value={value.minimumHours} onChange={set("minimumHours")} maxLength={5} />
       </FormField>
-      <FormField label="Notes" hint="Coordinators only.">
+      <FormField label="Notes" hint="A new detail for this vendor starts its Notes for deputies with these, so deputies see them there. Vendor managers do not see them.">
         <TextArea value={value.notes} onChange={set("notes")} maxLength={4000} />
       </FormField>
     </div>
