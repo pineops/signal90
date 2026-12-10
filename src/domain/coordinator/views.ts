@@ -1175,7 +1175,8 @@ export async function staffDirectory(actor: Actor, tx: Tx): Promise<Array<{ id: 
 }
 
 export type DetailFormOptions = {
-  vendors: Array<{ id: string; name: string; defaultRateCents: Cents | null; minimumBillableMinutes: number | null; paymentHold: boolean }>;
+  /** `notes` starts Notes for deputies on a new detail; null for a vendor manager, who never sees vendor notes. */
+  vendors: Array<{ id: string; name: string; defaultRateCents: Cents | null; minimumBillableMinutes: number | null; paymentHold: boolean; notes: string | null }>;
   locations: Array<{ id: string; vendorId: string; name: string; address: string | null }>;
   /** Active site contacts of every active vendor, offered in the Site contact dropdown. */
   contacts: Array<{ id: string; vendorId: string; name: string; phone: string }>;
@@ -1226,7 +1227,7 @@ export async function detailFormOptions(actor: Actor, tx: Tx, now: Date = new Da
     releaseByMonth[`${y}-${String(m).padStart(2, "0")}`] = releaseAt(agencyInstant(y, m, 1, 12, 0), s).toISOString();
   }
   return {
-    vendors: vendorRows.map((v) => ({ id: v.id, name: v.name, defaultRateCents: v.defaultRateCents, minimumBillableMinutes: v.minimumBillableMinutes, paymentHold: v.paymentHold })),
+    vendors: vendorRows.map((v) => ({ id: v.id, name: v.name, defaultRateCents: v.defaultRateCents, minimumBillableMinutes: v.minimumBillableMinutes, paymentHold: v.paymentHold, notes: managed ? null : v.notes })),
     locations,
     contacts,
     types,

@@ -6,7 +6,7 @@ import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
 import { call, sessionToken, bearer } from "../api/helpers";
 import { makeUser } from "../users/helpers";
-import { assignments, auditLog, jobChangeRequests, jobPositions, jobs, jobTypes, notifications, vendorUsers } from "@/db/schema";
+import { assignments, auditLog, jobChangeRequests, jobPositions, jobs, jobTypes, notifications, vendors, vendorUsers } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { assignPerson, markNoShow, removePerson } from "@/domain/assignments/coordinator";
 import { loadActiveActor } from "@/domain/auth/sign-in-policy";
@@ -213,6 +213,14 @@ describe("a vendor manager's scope (owner decision 2026-11-27)", () => {
     expect(listed.map((v) => v.id)).toEqual([f.vendorId]);
     for (const key of ["notes", "paymentHoldReason", "minimumBillableMinutes"]) expect(listed[0]).not.toHaveProperty(key);
     await expect(f.run((tx) => detailFormOptions(deputy, tx, NOW))).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  test("the detail form gets each vendor's notes for coordinators, never for a vendor manager", async () => {
+    await get().db.update(vendors).set({ notes: "Wipe off the gate reflector." }).where(eq(vendors.id, f.vendorId));
+    const staff = await f.run((tx) => detailFormOptions(f.coord, tx, NOW));
+    expect(staff.vendors.find((v) => v.id === f.vendorId)?.notes).toBe("Wipe off the gate reflector.");
+    const managed = await f.run((tx) => detailFormOptions(sergeant, tx, NOW));
+    expect(managed.vendors[0].notes).toBeNull();
   });
 
   test("their open list includes their vendors' held details; nothing else changes", async () => {
