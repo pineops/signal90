@@ -28,6 +28,7 @@ import {
 import type { ActionResult } from "../_personnel/result";
 import { ActionStatus, uploadResult, useAction } from "../_personnel/use-action";
 import { byNumber } from "@/lib/sort";
+import { CATEGORIES } from "@/domain/notifications/catalog";
 
 /** A chip that holds a hidden native radio: the pointer and the focus ring work as on a button. */
 const radioChip = "relative cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus";
@@ -406,7 +407,8 @@ export function AlertPrefs({
   prefs,
   agencyOff = {},
 }: Readonly<{
-  types: Array<{ type: string; label: string }>;
+  /** Staff lists carry a category: the alerts are then grouped under it, in category order. */
+  types: Array<{ type: string; label: string; category?: string }>;
   prefs: Record<string, { email: boolean; push: boolean }>;
   /** Channels the agency turned off for everyone in the person's group: shown off and disabled, with a note. */
   agencyOff?: Partial<Record<string, { email: boolean; push: boolean }>>;
@@ -450,6 +452,9 @@ export function AlertPrefs({
       setSaving(null);
     }
   };
+  const groups: Array<{ name: string | null; rows: typeof types }> = types.some((t) => t.category)
+    ? CATEGORIES.map((name) => ({ name, rows: types.filter((t) => t.category === name) })).filter((g) => g.rows.length > 0)
+    : [{ name: null, rows: types }];
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
@@ -475,33 +480,42 @@ export function AlertPrefs({
             </th>
           </tr>
         </thead>
-        <tbody>
-          {types.map((t) => (
-            <tr key={t.type} className="border-t border-divider">
-              <th scope="row" className="py-1 pr-2 text-left font-normal">
-                {t.label}
-                {offText(agencyOff[t.type]) ? <span className="block text-xs text-muted">Turned off by your agency: {offText(agencyOff[t.type])}</span> : null}
-              </th>
-              {(["email", "push"] as const).map((k) => {
-                const off = agencyOff[t.type]?.[k] === true;
-                return (
-                  <td key={k} className="text-center">
-                    <label className={`inline-flex size-11 items-center justify-center${off ? " cursor-not-allowed" : ""}`}>
-                      <input
-                        type="checkbox"
-                        checked={off ? false : get(t.type)[k]}
-                        disabled={off || saving !== null}
-                        onChange={() => void toggle(t.type, k)}
-                        className="size-4.5 accent-accent"
-                        aria-label={`${k === "email" ? "Email" : "Push"}: ${t.label}${off ? ". Turned off by your agency" : ""}`}
-                      />
-                    </label>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
+        {groups.map((g) => (
+          <tbody key={g.name ?? ""}>
+            {g.name ? (
+              <tr className="border-t border-divider">
+                <th scope="rowgroup" colSpan={3} className="pt-3 pb-1 text-left text-sm font-semibold">
+                  {g.name}
+                </th>
+              </tr>
+            ) : null}
+            {g.rows.map((t) => (
+              <tr key={t.type} className="border-t border-divider">
+                <th scope="row" className="py-1 pr-2 text-left font-normal">
+                  {t.label}
+                  {offText(agencyOff[t.type]) ? <span className="block text-xs text-muted">Turned off by your agency: {offText(agencyOff[t.type])}</span> : null}
+                </th>
+                {(["email", "push"] as const).map((k) => {
+                  const off = agencyOff[t.type]?.[k] === true;
+                  return (
+                    <td key={k} className="text-center">
+                      <label className={`inline-flex size-11 items-center justify-center${off ? " cursor-not-allowed" : ""}`}>
+                        <input
+                          type="checkbox"
+                          checked={off ? false : get(t.type)[k]}
+                          disabled={off || saving !== null}
+                          onChange={() => void toggle(t.type, k)}
+                          className="size-4.5 accent-accent"
+                          aria-label={`${k === "email" ? "Email" : "Push"}: ${t.label}${off ? ". Turned off by your agency" : ""}`}
+                        />
+                      </label>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        ))}
       </table>
       <p className="m-0 text-xs text-muted">Every alert also goes to your in-app inbox. Coordinator messages always reach you.</p>
       <ActionStatus result={result} />

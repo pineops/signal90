@@ -4,9 +4,10 @@ import { notificationPrefs, notifications, pushSubscriptions, quietHours } from 
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { ValidationError } from "../errors";
+import { getSettings } from "../settings/settings";
 import { agencyDateParts, agencyInstant } from "../time/agency-time";
 import { personalAlertTypes } from "./personal";
-import { isNotificationType } from "./types";
+import { isNotificationType, type NotificationType } from "./types";
 import { pushEndpointAllowed } from "@/lib/push/endpoint";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -18,10 +19,17 @@ function toMinutes(hhmm: string): number {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
-/** Saves the actor's own email and push choice for one alert type. */
+/** The alert types on the actor's own Alerts list, with W-9 alerts only while the agency uses W-9s. */
+async function ownAlertTypes(actor: Actor, tx: Tx): Promise<NotificationType[]> {
+  const w9s = (await getSettings(tx)).w9Enabled;
+  return personalAlertTypes(actor, { w9s }).map((t) => t.type);
+}
+
+/** Saves the actor's own email and push choice for one alert type on their own Alerts list. */
 export async function setPreference(actor: Actor, tx: Tx, type: string, choice: { email: boolean; push: boolean }): Promise<void> {
   if (!isNotificationType(type)) throw new ValidationError("Unknown alert type.");
   if (typeof choice.email !== "boolean" || typeof choice.push !== "boolean") throw new ValidationError("Choose on or off for email and push.");
+  if (!(await ownAlertTypes(actor, tx)).includes(type)) throw new ValidationError("This alert is not on your list.");
   const [before] = await tx
     .select()
     .from(notificationPrefs)
@@ -40,7 +48,7 @@ export async function setPreference(actor: Actor, tx: Tx, type: string, choice: 
  */
 export async function setAllPreferences(actor: Actor, tx: Tx, on: boolean): Promise<void> {
   if (typeof on !== "boolean") throw new ValidationError("Choose on or off.");
-  const types = personalAlertTypes(actor).map((t) => t.type);
+  const types = await ownAlertTypes(actor, tx);
   const before = await tx
     .select({ type: notificationPrefs.type, email: notificationPrefs.email, push: notificationPrefs.push })
     .from(notificationPrefs)

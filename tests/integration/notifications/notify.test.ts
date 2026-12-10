@@ -314,15 +314,15 @@ describe("notification core", () => {
     const own = (userId: string) => db.select().from(notificationPrefs).where(eq(notificationPrefs.userId, userId));
     await db.transaction((tx) => setPreference(a.actor, tx, "job.changed", { email: true, push: false }));
     await db.transaction((tx) => setAllPreferences(a.actor, tx, false));
-    const listed = personalAlertTypes(a.actor).map((t) => t.type);
+    const listed = personalAlertTypes(a.actor, { w9s: true }).map((t) => t.type);
     expect(new Set((await own(a.row.id)).map((p) => p.type))).toEqual(new Set(listed));
     expect((await own(a.row.id)).every((p) => !p.email && !p.push)).toBe(true);
     await db.transaction((tx) => setAllPreferences(a.actor, tx, true));
     expect((await own(a.row.id)).every((p) => p.email && p.push)).toBe(true);
     expect(await own(b.row.id)).toHaveLength(0);
-    // A coordinator's list has the vendor request alerts too.
+    // A coordinator's list has every alert their group or the deputy group gets.
     await db.transaction((tx) => setAllPreferences(coord.actor, tx, false));
-    expect((await own(coord.row.id)).map((p) => p.type).sort(byText)).toEqual(personalAlertTypes(coord.actor).map((t) => t.type).sort(byText));
+    expect((await own(coord.row.id)).map((p) => p.type).sort(byText)).toEqual(personalAlertTypes(coord.actor, { w9s: true }).map((t) => t.type).sort(byText));
     // One audit entry per click, with the choice.
     const audit = await db.select().from(auditLog).where(and(eq(auditLog.action, "notification.setAllPreferences"), eq(auditLog.actorUserId, a.row.id)));
     expect(audit.map((r) => r.after)).toEqual([{ email: false, push: false }, { email: true, push: true }]);

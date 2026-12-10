@@ -742,8 +742,9 @@ export async function alertSettings(actor: Actor, tx: Tx): Promise<AlertSettings
   assertCan(actor, "profile.updateOwn", { ownerUserId: actor.userId });
   const rows = await tx.select().from(notificationPrefs).where(eq(notificationPrefs.userId, actor.userId));
   const [q] = await tx.select().from(quietHours).where(eq(quietHours.userId, actor.userId));
+  const w9s = (await getSettings(tx)).w9Enabled;
   return {
-    types: personalAlertTypes(actor),
+    types: personalAlertTypes(actor, { w9s }),
     prefs: Object.fromEntries(rows.map((r) => [r.type, { email: r.email, push: r.push }])),
     quietHours: { enabled: q?.enabled ?? false, start: q?.startTime ?? "22:00", end: q?.endTime ?? "07:00" },
     agencyOff: await agencyTurnedOff(tx, actor.role),

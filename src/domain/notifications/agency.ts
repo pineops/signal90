@@ -5,7 +5,7 @@ import { ValidationError } from "../errors";
 import { getSettings, saveNotificationChannels } from "../settings/settings";
 import { W9S_OFF } from "../w9/in-use";
 import { agencyChannelOn, CATALOG, channelsFor, expandLegacyStaff, groupFor, isW9Alert, STAFF_GROUPS, withoutW9Alerts, type AgencyChannels } from "./catalog";
-import { personalAlertTypes } from "./personal";
+import { OWN_WORK_TYPES } from "./personal";
 import { NOTIFICATION_TYPES, type NotificationType } from "./types";
 
 /**
@@ -41,14 +41,12 @@ export async function saveAgencyNotifications(actor: Actor, tx: Tx, sent: Agency
 export async function agencyTurnedOff(tx: Tx, role: Role): Promise<Partial<Record<NotificationType, { email: boolean; push: boolean }>>> {
   const stored = (await getSettings(tx)).notificationChannels as AgencyChannels;
   const out: Partial<Record<NotificationType, { email: boolean; push: boolean }>> = {};
-  // The alerts on a person's own Profile list are about their own work.
-  const ownWork = new Set<NotificationType>(personalAlertTypes({ userId: "", role, rankId: null, vendorId: null }).map((t) => t.type));
   for (const type of NOTIFICATION_TYPES) {
     const entry = CATALOG[type];
     const group = groupFor(role, entry);
     const has = channelsFor(entry, group);
     // A staff member's own-work alert also goes out under the deputy switch (owner decision 2026-12-02).
-    const alsoDeputy = (STAFF_GROUPS as readonly string[]).includes(group) && entry.groups.includes("personnel") && ownWork.has(type);
+    const alsoDeputy = (STAFF_GROUPS as readonly string[]).includes(group) && entry.groups.includes("personnel") && OWN_WORK_TYPES.has(type);
     const off = (channel: "email" | "push") => has.includes(channel) && !agencyChannelOn(stored, type, group, channel) && !(alsoDeputy && agencyChannelOn(stored, type, "personnel", channel));
     const email = off("email");
     const push = off("push");

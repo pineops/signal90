@@ -6,9 +6,7 @@ const ROOT = process.cwd();
 const SKIP = ["src/domain/auth/policy.ts", "src/domain/auth/roles.ts"];
 
 /** Hand-written coordinator and admin pairs that a later task owns. Each task deletes its entries. */
-const ALLOWED: string[] = [
-  "src/domain/notifications/personal.ts", // Task 18
-];
+const ALLOWED: string[] = [];
 
 /** SQL role lists that name coordinator without assistant_coordinator. */
 const ALLOWED_LISTS: string[] = [
