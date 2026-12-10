@@ -34,7 +34,7 @@ import { detailEvents, isPersonnelRemoval, signupHistory, type DetailEvent, type
 import { overdueAcknowledgements, type OverdueAck } from "../messages/acknowledgements";
 import { giveawayHistory, offeredNotTaken, openOffersOf, type GiveawayLine, type OfferedNotTaken } from "../assignments/giveaway";
 import { assertCan, isVendorManager } from "../auth/policy";
-import { isStaff } from "../auth/roles";
+import { isAgencyStaff, isStaff } from "../auth/roles";
 import { jobVendorId } from "../auth/scope";
 import { lockedPeople } from "../billing/lock";
 import { isOverdue, paidLabel, responsibleDueAt, type Party } from "../billing/payments";
@@ -264,7 +264,8 @@ export async function coordinatorTodo(actor: Actor, tx: Tx, now: Date = new Date
   assertCan(actor, "job.update");
   const settings = await getSettings(tx);
 
-  const review = isStaff(actor.role) ? await findOpenReview(tx) : null;
+  // The access review is agency-wide (owner decision 3): coordinators and admins only.
+  const review = isAgencyStaff(actor.role) ? await findOpenReview(tx) : null;
   let accessReview: CoordinatorTodo["accessReview"] = null;
   if (review) {
     const [c] = await tx

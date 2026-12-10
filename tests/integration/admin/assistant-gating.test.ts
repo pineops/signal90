@@ -8,6 +8,7 @@ import { accessReviewOverview } from "@/domain/admin/views";
 import { listAudit } from "@/domain/audit/audit";
 import { searchAudit } from "@/domain/audit/search";
 import { createSeason, seasonsForReports } from "@/domain/caps/seasons";
+import { coordinatorTodo } from "@/domain/coordinator/views";
 import { loadMessage, saveMessage } from "@/domain/email-messages/store";
 import { ForbiddenError } from "@/domain/errors";
 import { createJobType, createPositionType } from "@/domain/jobs/job-types";
@@ -108,4 +109,16 @@ describe("agency-wide services and an assistant coordinator", () => {
     const deputy = (await makeUser(get().db, "personnel", "gate-dep@example.test", {}, { w9: false })).actor;
     await expect(rolledBack((tx) => seasonsForReports(deputy, tx))).rejects.toThrow(ForbiddenError);
   });
+
+  test("To-do shows the open access review to coordinators and admins, not to an assistant", async () => {
+    const todo = (actor: Actor) =>
+      rolledBack(async (tx) => {
+        await startAccessReview(tx, new Date(), "system");
+        return (await coordinatorTodo(actor, tx)).accessReview;
+      });
+    await expect(todo(asst)).resolves.toBeNull();
+    await expect(todo(coord)).resolves.toMatchObject({ total: expect.any(Number) });
+    await expect(todo(admin)).resolves.toMatchObject({ total: expect.any(Number) });
+  });
+
 });
