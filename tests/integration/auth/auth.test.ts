@@ -10,6 +10,7 @@ import { accounts, auditLog, authThrottle, invites, ranks, sessions, trainingOut
 import type { Actor } from "@/domain/actor";
 import { acceptInvite, createInvite } from "@/domain/auth/invites";
 import { deactivateUser, reactivateUser } from "@/domain/users/users";
+import { sendStaffPasswordReset } from "@/domain/users/staff-access";
 import { getActor, requireActor } from "@/domain/auth/session";
 import { ForbiddenError, UnauthenticatedError, ValidationError } from "@/domain/errors";
 import { applySignInCodeRule, countPasswordFailure, MAX_EMAIL_LENGTH, pruneThrottle, revokeEarlierResetTokens, THROTTLE_WINDOW_MS } from "@/domain/auth/sign-in-policy";
@@ -602,6 +603,24 @@ describe("authentication", () => {
       // The older request's send ran late: a newer request already removed its link.
       expect(await revokeEarlierResetTokens(get().db, id, older)).toBe(false);
       expect(await revokeEarlierResetTokens(get().db, id, newer)).toBe(true);
+    });
+
+    test("a staff-sent reset ends an earlier Forgot password link: the old link fails, the staff link works", async () => {
+      const email = "reset-staff-after@example.test";
+      const id = await makeUser(email);
+      await resetRequest(email);
+      const [older] = await resetLinks(email);
+      expect(older).toBeTruthy();
+      await get().db.transaction((tx) => sendStaffPasswordReset(coordinator, tx, id));
+      await drain();
+      const [, staff] = await resetLinks(email);
+      expect(staff && staff !== older).toBe(true);
+      const rows = await get().db.select().from(verifications).where(and(eq(verifications.value, id), like(verifications.identifier, "reset-password:%")));
+      expect(rows.map((r) => r.identifier)).toEqual([`reset-password:${staff}`]);
+      expect((await authError(auth.api.resetPassword({ body: { newPassword: "someone else's password", token: older } }))).code).toBe("INVALID_TOKEN");
+      await auth.api.resetPassword({ body: { newPassword: "a brand new password", token: staff } });
+      const jar = await fullSignIn(email, "a brand new password");
+      expect(await getActor(jar.headers())).toMatchObject({ userId: id });
     });
 
     test("an invite never replaces the password of an account that already has one, and none can be sent", async () => {

@@ -8,7 +8,7 @@ import { recordAudit } from "../audit/audit";
 import { afterAddressSave } from "../addresses/review";
 import { appUrl } from "../auth/invites";
 import { assertCan } from "../auth/policy";
-import { RESET_REQUEST_LIMIT, RESET_TOKEN_PREFIX, RESET_TOKEN_SECONDS } from "../auth/sign-in-policy";
+import { RESET_REQUEST_LIMIT, RESET_TOKEN_PREFIX, RESET_TOKEN_SECONDS, revokeResetTokens } from "../auth/sign-in-policy";
 import { buildEmail } from "../email-messages/store";
 import { NotFoundError, ValidationError } from "../errors";
 import { getSettings, getSettingsLocked } from "../settings/settings";
@@ -54,7 +54,9 @@ export async function sendStaffPasswordReset(actor: Actor, tx: Tx, userId: strin
     .from(auditLog)
     .where(and(eq(auditLog.action, "user.password_reset_sent"), eq(auditLog.entityId, userId), gte(auditLog.at, since)));
   if (n >= RESET_REQUEST_LIMIT.max) throw new ValidationError(RESET_LIMIT_MESSAGE);
-  // The same link Forgot password sends: Better Auth checks the token and opens Set a new password.
+  // The same link Forgot password sends: Better Auth checks the token and opens Set a new password. Only the newest
+  // link works, so every earlier one ends here, in the same transaction as the new one.
+  await revokeResetTokens(tx, userId);
   const token = randomBytes(32).toString("base64url");
   await tx.insert(verifications).values({ identifier: `${RESET_TOKEN_PREFIX}${token}`, value: userId, expiresAt: new Date(now.getTime() + RESET_TOKEN_SECONDS * 1000) });
   const { agency } = await getSettings(tx);
