@@ -1,11 +1,15 @@
 import { beforeAll, describe, expect, test } from "vitest";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
-import { setupFixture } from "../assignments/helpers";
+import { HOUR, setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
-import { assignments, auditLog, jobs } from "@/db/schema";
+import { assignments, auditLog, invoices, jobs, users } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
+import { signUp } from "@/domain/assignments/signup";
+import { auditWhere } from "@/domain/audit/search";
+import { billAssignment } from "@/domain/billing/bill";
+import { sendBackInvoice } from "@/domain/invoices/review";
 import { updateSettings } from "@/domain/settings/settings";
 import { updateVendor } from "@/domain/vendors/vendors";
 import { setEmailSender } from "@/lib/email/sender";
@@ -13,7 +17,8 @@ import { createMemorySender } from "@/lib/email/types";
 
 /**
  * Owner decision 2026-12-09: a vendor minimum applies only from now on. Setting or changing it keeps the minimum that
- * applied before on that vendor's details not billed yet that have no minimum of their own.
+ * applied before on that vendor's open details that have no minimum of their own: not canceled, and not billed yet
+ * or billed on an invoice not yet paid or closed.
  */
 describe("a vendor minimum applies only from now on", () => {
   const get = useTestDb();
@@ -32,9 +37,11 @@ describe("a vendor minimum applies only from now on", () => {
   const minOf = async (id: string) => (await get().db.select({ m: jobs.minimumBillableMinutes }).from(jobs).where(eq(jobs.id, id)))[0].m;
   const assign = async (job: { job: { id: string }; positionId: string }, status: "signed_up" | "billed" | "late_canceled") => {
     const p = await fx.person();
-    await get().db.insert(assignments).values({ jobId: job.job.id, jobPositionId: job.positionId, userId: p.userId, status });
+    const [a] = await get().db.insert(assignments).values({ jobId: job.job.id, jobPositionId: job.positionId, userId: p.userId, status }).returning();
+    return a;
   };
   const setMin = (minimumBillableMinutes: number | null) => fx.run((t) => updateVendor(fx.coord, t, fx.vendorId, { minimumBillableMinutes }));
+  const keptRows = () => get().db.select().from(auditLog).where(and(eq(auditLog.action, "vendor.minimum_kept"), eq(auditLog.entityId, fx.vendorId)));
 
   test("details not billed yet keep the minimum that applied when the vendor minimum is set, changed or cleared", async () => {
     const { db } = get();
@@ -62,13 +69,18 @@ describe("a vendor minimum applies only from now on", () => {
     expect(await minOf(billed.job.id)).toBeNull();
     expect(await minOf(own.job.id)).toBe(60);
     expect(await minOf(otherVendor.job.id)).toBeNull();
-    const kept = await db
-      .select()
-      .from(auditLog)
-      .where(and(eq(auditLog.action, "job.minimum_kept"), inArray(auditLog.entityId, [unbilled.job.id, lateCancel.job.id, partly.job.id, nobodyYet.job.id, billed.job.id])));
-    expect(kept).toHaveLength(4);
-    expect(kept.every((a) => a.actorUserId === fx.coord.userId && (a.after as { minimumBillableMinutes: number }).minimumBillableMinutes === 120)).toBe(true);
-    expect(kept[0].reason).toBe("The vendor's minimum billable time changed. This detail keeps the minimum that applied before.");
+    // One audit entry for the change, naming every detail that kept the earlier minimum.
+    const kept = await keptRows();
+    expect(kept).toHaveLength(1);
+    expect(kept[0].actorUserId).toBe(fx.coord.userId);
+    expect(kept[0].entityType).toBe("vendor");
+    const after0 = kept[0].after as { minimumBillableMinutes: number; jobIds: string[] };
+    expect(after0.minimumBillableMinutes).toBe(120);
+    expect(new Set(after0.jobIds)).toEqual(new Set([unbilled.job.id, lateCancel.job.id, partly.job.id, nobodyYet.job.id]));
+    expect(kept[0].reason).toBe("The vendor's minimum billable time changed. Its open details keep the minimum that applied before.");
+    // The audit log's detail filter finds the entry under each detail it names.
+    const forDetail = await db.transaction(async (tx) => tx.select().from(auditLog).where(await auditWhere(tx, { detail: unbilled.job.number }, new Date())));
+    expect(forDetail.map((r) => r.id)).toContain(kept[0].id);
 
     // A detail made after the change copies the vendor minimum; a later change keeps 300 on it, not the new value.
     const after = await fx.mkJob();
@@ -81,5 +93,50 @@ describe("a vendor minimum applies only from now on", () => {
     expect(await minOf(fresh.job.id)).toBe(300);
     expect(await minOf(after.job.id)).toBe(300);
     expect(await minOf(unbilled.job.id)).toBe(120);
+  });
+
+  test("a canceled detail is left alone, even with a late cancellation still to bill", async () => {
+    const { db } = get();
+    await setMin(null);
+    const canceled = await fx.mkJob();
+    await assign(canceled, "signed_up");
+    await assign(canceled, "late_canceled");
+    await db.update(jobs).set({ state: "canceled", canceledAt: new Date() }).where(eq(jobs.id, canceled.job.id));
+    const before = (await keptRows()).length;
+    await setMin(240);
+    expect(await minOf(canceled.job.id)).toBeNull();
+    const latest = (await keptRows()).slice(before);
+    expect(latest.flatMap((r) => (r.after as { jobIds: string[] }).jobIds)).not.toContain(canceled.job.id);
+  });
+
+  test("a billed detail on an open invoice keeps its minimum, and a paid one is left alone", async () => {
+    const { db } = get();
+    await setMin(null);
+    await db.transaction((t) => updateSettings(admin, t, { invoiceReviewMode: "all" }));
+    /** A one-hour detail worked and billed by one person (the agency minimum, 120, applies). */
+    const billedDetail = async () => {
+      const { job, positionId } = await fx.mkJob({ hours: [17, 18] });
+      const p = await fx.person();
+      await db.update(users).set({ mailingAddress: "1 Main St, Town, TX 75001" }).where(eq(users.id, p.userId));
+      const a = await fx.run((tx) => signUp(p, tx, positionId, { warningVersion: 1, now: new Date(job.startAt.getTime() - 72 * HOUR) }));
+      const at = new Date(job.endAt.getTime() + HOUR);
+      const { invoice } = await db.transaction((tx) => billAssignment(p, tx, a.id, { startAt: job.startAt, endAt: job.endAt, attachW9: false }, at));
+      expect(invoice.minutes).toBe(120);
+      return { job, p, a, at, invoice };
+    };
+    const open = await billedDetail();
+    const paid = await billedDetail();
+    await db.update(invoices).set({ status: "paid" }).where(eq(invoices.id, paid.invoice.id));
+    await db.update(assignments).set({ status: "paid" }).where(eq(assignments.id, paid.a.id));
+
+    await setMin(240);
+    expect(await minOf(open.job.id)).toBe(120);
+    expect(await minOf(paid.job.id)).toBeNull();
+
+    // Sent back and billed again, it still bills at the minimum that applied when it was first billed.
+    await fx.run((tx) => sendBackInvoice(fx.coord, tx, open.invoice.id, "Check the times", open.at));
+    const { invoice } = await db.transaction((tx) => billAssignment(open.p, tx, open.a.id, { startAt: open.job.startAt, endAt: open.job.endAt, attachW9: false }, open.at));
+    expect(invoice.id).toBe(open.invoice.id);
+    expect(invoice.minutes).toBe(120);
   });
 });

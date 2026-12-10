@@ -153,6 +153,8 @@ async function aboutDetail(tx: Tx, number: number): Promise<SQL> {
     entity("assignment", onJob as unknown as SQL),
     entity("invoice", tx.select({ id: invoices.id }).from(invoices).where(inArray(invoices.assignmentId, onJob)) as unknown as SQL),
     named("jobId", job.id),
+    // One entry naming many details (a vendor minimum change keeping the earlier minimum on them).
+    sql`${auditLog.after} @> ${JSON.stringify({ jobIds: [job.id] })}::jsonb`,
   )!;
 }
 
