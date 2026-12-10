@@ -83,7 +83,7 @@ A coordinator's **Assign someone** always fills an empty spot; use **Assign a re
 
 Choose **Save vendor limits**.
 
-Turning off **Vendors can set the rate** does not change requests already sent: a rate a vendor gave stays on its request, and the request's **Vendor request** card shows it. From then on the request form tells vendors that the agency sets the hourly rate, and a request sent with a rate is refused with that message.
+Turning off **Vendors can set the rate** does not change requests already sent: a rate a vendor gave stays on its request, and the request's **Vendor request** card shows it. From then on the request form tells vendors that the agency sets the hourly rate, and a request a vendor sends with a rate is refused with that message. A rate a coordinator enters on a vendor request is kept.
 
 ## Map provider
 

@@ -725,7 +725,7 @@ export const routes = define({
   "POST /vendor-requests": {
     tag: "Vendors",
     summary: "A vendor requests a detail",
-    description: "A `rate` in the request is refused unless the agency lets vendors set the rate; leave it blank for the default.",
+    description: "From a vendor, a `rate` in the request is refused unless the agency lets vendors set the rate; leave it blank for the default. A coordinator's rate is kept.",
     form: {
       request: "The request as JSON.",
       contractFile: "An optional contract file up to 20 MB.",

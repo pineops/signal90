@@ -114,7 +114,7 @@ export type VendorRequestInput = {
   notes?: string | null;
   startAt: Date;
   endAt: Date;
-  /** Only while the `vendorCanSetRate` setting is on; a rate sent while it is off is refused. */
+  /** From a vendor, only while the `vendorCanSetRate` setting is on; a vendor's rate sent while it is off is refused. */
   rateCents?: Cents | null;
   /** Defaults to one position of the default position type. */
   positions?: PositionInput[];
@@ -175,12 +175,14 @@ async function requestContract(
 }
 
 /**
- * The rate a request carries: null for the default. Refused, not dropped, while the agency sets the rate, so a form
- * opened before the setting was turned off never loses the rate without a word.
+ * The rate a request carries: null for the default. A vendor's rate is refused, not dropped, while the agency sets the
+ * rate, so a form opened before the setting was turned off never loses the rate without a word. A coordinator (or
+ * anyone else who is not the vendor) entering the request sets rates anyway, so theirs is kept (owner decision
+ * 2026-12-09).
  */
-function requestRate(settings: AgencySettings, rate: Cents | null | undefined): Cents | null {
+function requestRate(actor: Actor, settings: AgencySettings, rate: Cents | null | undefined): Cents | null {
   if (rate == null) return null;
-  if (!settings.vendorCanSetRate) throw new ValidationError("Your agency sets the hourly rate. Clear the Hourly rate and send the request again.");
+  if (actor.role === "vendor" && !settings.vendorCanSetRate) throw new ValidationError("Your agency sets the hourly rate. Clear the Hourly rate and send the request again.");
   return rate;
 }
 
@@ -193,7 +195,7 @@ export async function submitRequest(actor: Actor, tx: Tx, input: VendorRequestIn
   const vendorId = vendor.id;
 
   const settings = await getSettings(tx);
-  const rateCents = requestRate(settings, input.rateCents);
+  const rateCents = requestRate(actor, settings, input.rateCents);
   const dates = input.dates ? expandDates(input.dates, agencyDayKey(input.startAt)) : null;
   const starts = dates ? previewBulk(input, dates, input.overrides, settings).map((p) => p.startAt) : [input.startAt];
   // Coordinators submitting for a vendor are not held to the vendor notice.
