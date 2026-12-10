@@ -7,6 +7,7 @@ import { assignments, invoiceBatches, invoiceEvents, invoices, jobs, users, vend
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { applyResponsibility, vendorEvent } from "@/domain/billing/payments";
 import { DomainError, NotFoundError, ValidationError } from "@/domain/errors";
 import { coordinatorAudience } from "@/domain/notifications/audiences";
@@ -101,7 +102,11 @@ export type SendBatchInput = {
   reason?: string;
 };
 
-export type SendBatchResult = { batchId: string; sent: number; held: number };
+/** An assistant coordinator never sends their own invoice (owner decision 10). */
+export const OWN_INVOICE_SEND = "A coordinator or another assistant coordinator sends your invoice.";
+
+/** `skipped`: invoices left queued for a reason the sender should read (an assistant coordinator's own). */
+export type SendBatchResult = { batchId: string; sent: number; held: number; skipped: Array<{ invoiceId: string; reason: string }> };
 
 /**
  * The batch day a queued invoice belongs to: the schedule's next send day on or after the day it was queued. The
@@ -335,7 +340,11 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
   const [batch] = await loadBatches(tx, s, now, vendorId);
   if (!batch) throw new ValidationError(`There are no invoices ready to send to ${vendor.name}.`);
 
-  const eligible = batch.invoices.filter((i) => input.includeWaiting || !i.waiting);
+  // An assistant coordinator's own invoice stays queued for someone else to send.
+  const own = (i: BatchInvoice) => actsAsDeputyOnOwnRecord(actor.role) && i.payeeUserId === actor.userId;
+  const skipped = batch.invoices.filter(own).map((i) => ({ invoiceId: i.id, reason: OWN_INVOICE_SEND }));
+  if (skipped.length === batch.invoices.length) throw new ValidationError(OWN_INVOICE_SEND);
+  const eligible = batch.invoices.filter((i) => !own(i) && (input.includeWaiting || !i.waiting));
   if (eligible.length === 0) throw new ValidationError("Every invoice in this batch is waiting on its detail. Send them early with a reason, or wait.");
   const early = !batch.due || eligible.some((i) => i.waiting);
   const reason = input.reason?.trim() || null;
@@ -411,7 +420,7 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
     reason: reason ?? undefined,
   });
   await queueInvoiceBatchJob(tx, row.id);
-  return { batchId: row.id, sent: included.length, held: held.length };
+  return { batchId: row.id, sent: included.length, held: held.length, skipped };
 }
 
 /** A detail's own wait-for-all-deputies choice; null goes back to the agency setting. Audited. */

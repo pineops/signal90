@@ -321,7 +321,8 @@ export async function getPaymentIssue(actor: Actor, tx: Tx, issueId: string): Pr
   const [issue] = await tx.select().from(paymentIssues).where(eq(paymentIssues.id, issueId));
   if (!issue) throw new NotFoundError("Payment issue not found.");
   const [inv] = await tx.select().from(invoices).where(eq(invoices.id, issue.invoiceId));
-  const staff = isStaff(actor.role);
+  // An assistant coordinator on their own invoice sees what the payee sees (owner decision 10).
+  const staff = actsAsStaffOn(actor, inv);
   if (!staff && !(actor.role !== "vendor" && actor.userId === inv.payeeUserId)) throw new ForbiddenError();
   const rows = await tx
     .select()

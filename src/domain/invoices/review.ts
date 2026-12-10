@@ -9,7 +9,7 @@ import { assertNotOwnRecord } from "@/domain/auth/roles";
 import { applyResponsibility, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } from "@/domain/billing/payments";
 import { billableMinutes, invoiceTotal, lateCancelMinutes, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
-import { isBatched, queueForBatch, queuePaidSend } from "@/domain/invoices/batch";
+import { isBatched, OWN_INVOICE_SEND, queueForBatch, queuePaidSend } from "@/domain/invoices/batch";
 import { queueInvoiceEmail, queueInvoiceResend, refuseSendWhilePaused } from "@/domain/invoices/email";
 import { normalizeEmail } from "@/domain/auth/sign-in-policy";
 import { formatInvoiceNumber, type Invoice } from "@/domain/invoices/invoices";
@@ -181,6 +181,7 @@ export async function sendApprovedInvoice(actor: Actor, tx: Tx, id: string, now:
   // invoice lock: the settings row is locked first, as saves lock it.
   await refuseSendWhilePaused(tx);
   const inv = await lockInvoice(tx, id);
+  assertNotOwnRecord(actor, inv.payeeUserId, OWN_INVOICE_SEND);
   if (!sendableLater(inv)) throw violation("not_unsent", "Only an invoice approved without sending, or a paid one never sent, can be sent this way.");
   const after = await release(actor, tx, id, inv.vendorId, now, confirm);
   await recordAudit(tx, { actor, action: "invoice.send", entityType: "invoice", entityId: id, before: snapshot(inv), after: snapshot(after) });
@@ -198,6 +199,7 @@ export async function resendInvoice(actor: Actor, tx: Tx, id: string, input: { a
   // the settings row is locked first, as saves lock it.
   await refuseSendWhilePaused(tx);
   const inv = await lockInvoice(tx, id);
+  assertNotOwnRecord(actor, inv.payeeUserId, OWN_INVOICE_SEND);
   if (!inv.sentAt || inv.status === "returned") throw violation("not_sent", "Only an invoice that has been sent can be resent.");
   const raw = typeof input.alsoTo === "string" ? input.alsoTo.trim() : "";
   const extra = raw ? normalizeEmail(raw) : null;
@@ -272,6 +274,7 @@ export async function editInvoice(actor: Actor, tx: Tx, id: string, input: EditI
   const reason = input.reason?.trim();
   if (!reason) throw new ValidationError("Give a reason for the change");
   const inv = await lockInvoice(tx, id);
+  assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator edits your invoice.");
   assertEditable(inv, input);
   const lateCancel = inv.kind === "late_cancel";
 
@@ -459,6 +462,7 @@ export async function sendBackInvoice(actor: Actor, tx: Tx, id: string, comment?
   const [owner] = await tx.select({ jobId: assignments.jobId }).from(invoices).innerJoin(assignments, eq(assignments.id, invoices.assignmentId)).where(eq(invoices.id, id));
   if (owner) await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, owner.jobId)).for("update");
   const inv = await lockInvoice(tx, id);
+  assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator sends back your invoice.");
   if (inv.status !== "pending_review" && inv.status !== "ready_to_send" && inv.status !== "approved_unsent" && inv.status !== "sent") {
     throw violation("not_returnable", "Only an invoice waiting for review, approved, ready to send or already sent can be sent back.");
   }

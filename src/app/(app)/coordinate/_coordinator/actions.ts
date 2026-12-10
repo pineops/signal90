@@ -555,7 +555,8 @@ export async function sendInvoiceBatchAction(input: { vendorId: string; attachW9
       reason: input.reason,
     });
     const held = r.held ? ` ${plural(r.held, "invoice stays", "invoices stay")} queued.` : "";
-    return { ok: true, message: `${plural(r.sent, "invoice")} sent in one email.${held}` };
+    const own = r.skipped.length ? ` ${r.skipped[0].reason}` : "";
+    return { ok: true, message: `${plural(r.sent, "invoice")} sent in one email.${held}${own}` };
   });
 }
 

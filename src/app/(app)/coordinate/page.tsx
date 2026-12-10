@@ -419,9 +419,13 @@ export default async function TodoPage() {
                 href={`/admin/users/${w.userId}#w9`}
                 meta={`Uploaded ${dateTime(w.uploadedAt)}${uploadedBy(w.uploadedByName)}. Approve it or say what to fix.`}
                 actions={
-                  <ButtonLink href={`/admin/users/${w.userId}#w9`} size="sm" variant="secondary" aria-label={`Review W-9, ${w.name}`}>
-                    Review
-                  </ButtonLink>
+                  w.userId === ownId ? (
+                    <OwnRequestNote text="Another coordinator or assistant coordinator reviews your W-9." />
+                  ) : (
+                    <ButtonLink href={`/admin/users/${w.userId}#w9`} size="sm" variant="secondary" aria-label={`Review W-9, ${w.name}`}>
+                      Review
+                    </ButtonLink>
+                  )
                 }
               />
             )}
@@ -452,14 +456,16 @@ export default async function TodoPage() {
                 href={invoicePath(i.formattedNumber)}
                 meta={`${i.formattedNumber}, ${i.jobTitle}. Worked ${hoursText(i.workedMinutes, true)}, scheduled ${hoursText(i.scheduledMinutes, true)}.`}
                 actions={
-                  <>
-                    {i.payeeUserId === ownId ? null : (
+                  i.payeeUserId === ownId ? (
+                    <OwnRequestNote text="Another coordinator or assistant coordinator reviews your invoice." />
+                  ) : (
+                    <>
                       <ApproveInvoiceButton invoiceId={i.id} batched={i.batched} sendByDefault={i.sendByDefault} w9Email={i.w9Emailed ? { payeeName: i.payeeName, vendorName: i.vendorName } : undefined} />
-                    )}
-                    <ButtonLink href={invoicePath(i.formattedNumber)} size="sm" variant="secondary" aria-label={`Edit or send back, ${i.formattedNumber}`}>
-                      Edit or send back
-                    </ButtonLink>
-                  </>
+                      <ButtonLink href={invoicePath(i.formattedNumber)} size="sm" variant="secondary" aria-label={`Edit or send back, ${i.formattedNumber}`}>
+                        Edit or send back
+                      </ButtonLink>
+                    </>
+                  )
                 }
               >
                 {i.changeReason ? <p className="m-0 text-sm">Reason given: &ldquo;{i.changeReason}&rdquo;</p> : null}

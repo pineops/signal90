@@ -17,10 +17,10 @@ import { flagOverview } from "@/domain/admin/views";
 import { coordinatorTodo } from "@/domain/coordinator/views";
 import { RuleViolation } from "@/domain/errors";
 import { createInvoice } from "@/domain/invoices/invoices";
-import { approveInvoice } from "@/domain/invoices/review";
+import { approveInvoice, editInvoice, resendInvoice, sendApprovedInvoice, sendBackInvoice } from "@/domain/invoices/review";
 import { decideQualificationRequest, requestQualification } from "@/domain/jobs/qualifications";
 import { getJob } from "@/domain/jobs/jobs";
-import { addIssueNote, closeIssue, reportNonPayment, setIssueWaitingOn } from "@/domain/payment-issues/issues";
+import { addIssueNote, closeIssue, getPaymentIssue, reportNonPayment, setIssueWaitingOn } from "@/domain/payment-issues/issues";
 import { getSettings, updateSettings } from "@/domain/settings/settings";
 import { setUserShift } from "@/domain/shifts/manage";
 import { approveSignupRequest, denySignupRequest, requestSignup } from "@/domain/shifts/requests";
@@ -229,6 +229,35 @@ describe("an assistant coordinator's own record", () => {
     await expect(f.run((tx) => coordinatorCloseInvoice(asst, tx, sent.id, { outcome: "paid", reason: "Paid at the office" }, AFTER))).rejects.toThrow(
       "A coordinator or another assistant coordinator closes your invoice.",
     );
+  });
+
+  test("cannot edit, send back, send or resend their own invoice", async () => {
+    const asst = await assistant();
+    const pending = await invoiceFor(asst, "pending_review");
+    await expect(f.run((tx) => editInvoice(asst, tx, pending.id, { rateCents: 9000, reason: "Raise" }))).rejects.toThrow(
+      "A coordinator or another assistant coordinator edits your invoice.",
+    );
+    await expect(f.run((tx) => sendBackInvoice(asst, tx, pending.id, "Fix the hours", AFTER))).rejects.toThrow(
+      "A coordinator or another assistant coordinator sends back your invoice.",
+    );
+    await f.run((tx) => approveInvoice(other, tx, pending.id, AFTER, { send: false }));
+    const SEND = "A coordinator or another assistant coordinator sends your invoice.";
+    await expect(f.run((tx) => sendApprovedInvoice(asst, tx, pending.id, AFTER))).rejects.toThrow(SEND);
+    const sent = await invoiceFor(asst, "sent");
+    await expect(f.run((tx) => resendInvoice(asst, tx, sent.id, {}, AFTER))).rejects.toThrow(SEND);
+  });
+
+  test("their own invoice's payment issue shows them what the payee sees, without internal notes", async () => {
+    const asst = await assistant();
+    const inv = await invoiceFor(asst, "sent");
+    const issue = await f.run((tx) => reportNonPayment(asst, tx, inv.id, "Never arrived", new Date("2036-08-01T15:00:00Z")));
+    await f.run((tx) => addIssueNote(other, tx, issue.id, "Staff only", "internal", new Date("2036-08-02T09:00:00Z")));
+    await f.run((tx) => addIssueNote(other, tx, issue.id, "Calling the vendor", "deputy", new Date("2036-08-02T10:00:00Z")));
+    const own = await f.run((tx) => getPaymentIssue(asst, tx, issue.id));
+    expect(own.notes.map((n) => n.note)).toEqual(["Calling the vendor"]);
+    expect(own.invoice).toBeUndefined();
+    expect(own.vendorContact).toBeUndefined();
+    expect((await f.run((tx) => getPaymentIssue(other, tx, issue.id))).notes.map((n) => n.note)).toEqual(["Staff only", "Calling the vendor"]);
   });
 
   test("cannot review or record their own W-9", async () => {
