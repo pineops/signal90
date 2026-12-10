@@ -193,3 +193,14 @@ describe("the Management session", () => {
     expect(fn).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("the Audit log report (owner decision 3)", () => {
+  test("only coordinators and admins may use the Audit log dataset, and the reports list filters by it", async () => {
+    const { mayUseDataset } = await import("@/domain/reports/datasets");
+    expect(mayUseDataset("assistant_coordinator", "audit")).toBe(false);
+    expect(mayUseDataset("coordinator", "audit")).toBe(true);
+    expect(mayUseDataset("admin", "audit")).toBe(true);
+    expect(mayUseDataset("assistant_coordinator", "invoices")).toBe(true);
+    expect(read("src/app/(app)/coordinate/reports/page.tsx")).toMatch(/mayUseDataset\(actor\.role/);
+  });
+});

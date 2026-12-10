@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { makeUser } from "../users/helpers";
-import { ranks, seasons } from "@/db/schema";
+import { ranks, savedReports, seasons } from "@/db/schema";
 import { seed } from "@/db/seed";
 import type { Tx } from "@/db/client";
 import type { Actor } from "@/domain/actor";
@@ -15,6 +15,8 @@ import { createJobType, createPositionType } from "@/domain/jobs/job-types";
 import { createQualification } from "@/domain/jobs/qualifications";
 import { saveAgencyNotifications } from "@/domain/notifications/agency";
 import { createRank } from "@/domain/ranks/ranks";
+import { exportReport, runReport, type ReportSpec } from "@/domain/reports/engine";
+import { exportSavedReport, listSavedReports, runSavedReport, saveReport } from "@/domain/reports/saved";
 import { updateSettings } from "@/domain/settings/settings";
 import { saveShiftTeam, shiftChoices } from "@/domain/shifts/manage";
 import { startAccessReview } from "@/domain/users/access-review";
@@ -121,4 +123,39 @@ describe("agency-wide services and an assistant coordinator", () => {
     await expect(todo(admin)).resolves.toMatchObject({ total: expect.any(Number) });
   });
 
+  describe("the Audit log report", () => {
+    const spec: ReportSpec = { dataset: "audit", from: new Date("2026-01-01T00:00:00Z"), to: new Date("2026-12-31T00:00:00Z"), groupBy: ["action"], measures: ["count"], filters: {} };
+    /** A saved Audit log report owned by `actor`, written directly (an assistant may have saved one as a coordinator). */
+    const savedAudit = async (actor: Actor, tx: Tx) => (await tx.insert(savedReports).values({ ownerUserId: actor.userId, name: "Audit by action", spec: { ...spec, from: undefined, to: undefined } }).returning())[0].id;
+
+    test("an assistant cannot run, export or save it", async () => {
+      await expect(rolledBack((tx) => runReport(asst, tx, spec))).rejects.toThrow(ForbiddenError);
+      await expect(rolledBack((tx) => exportReport(asst, tx, spec, "csv"))).rejects.toThrow(ForbiddenError);
+      await expect(rolledBack((tx) => saveReport(asst, tx, "Audit", spec))).rejects.toThrow(ForbiddenError);
+    });
+
+    test("an assistant does not see or run a saved Audit log report", async () => {
+      const period = { from: spec.from, to: spec.to };
+      await expect(
+        rolledBack(async (tx) => {
+          await savedAudit(asst, tx);
+          return (await listSavedReports(asst, tx)).filter((r) => r.name === "Audit by action").length;
+        }),
+      ).resolves.toBe(0);
+      await expect(rolledBack(async (tx) => runSavedReport(asst, tx, await savedAudit(asst, tx), period))).rejects.toThrow(ForbiddenError);
+      await expect(rolledBack(async (tx) => exportSavedReport(asst, tx, await savedAudit(asst, tx), period, "csv"))).rejects.toThrow();
+    });
+
+    test("a coordinator still runs, exports, saves and lists it", async () => {
+      await expect(rolledBack((tx) => runReport(coord, tx, spec))).resolves.toBeDefined();
+      await expect(rolledBack((tx) => exportReport(coord, tx, spec, "csv"))).resolves.toBeDefined();
+      await expect(rolledBack((tx) => saveReport(coord, tx, "Audit", spec))).resolves.toBeDefined();
+      await expect(
+        rolledBack(async (tx) => {
+          await savedAudit(coord, tx);
+          return (await listSavedReports(coord, tx)).filter((r) => r.name === "Audit by action").length;
+        }),
+      ).resolves.toBe(1);
+    });
+  });
 });

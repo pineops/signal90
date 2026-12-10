@@ -10,7 +10,7 @@ import { agencyDateOnly, agencyDateParts, agencyDayKey, agencyMonthKey, agencyWe
 import { centsText, toCsv } from "@/lib/csv";
 import { formatMoney } from "@/lib/pdf/invoice-pdf";
 import { renderReportPdf } from "@/lib/pdf/report-pdf";
-import { DATASETS, MAX_ROWS, ageBucket, type ActivityKind, type DatasetName, type Fact, type GroupBy, type Measure, type ReportSpec } from "./datasets";
+import { DATASETS, MAX_ROWS, ageBucket, assertMayUseDataset, type ActivityKind, type DatasetName, type Fact, type GroupBy, type Measure, type ReportSpec } from "./datasets";
 
 export type { DatasetName, GroupBy, Measure, ReportSpec } from "./datasets";
 
@@ -181,6 +181,7 @@ const PER_GROUP: ReadonlySet<Measure> = new Set(["cap_hours", "over_under_hours"
 export async function runReport(actor: Actor, tx: Tx, rawSpec: ReportSpec, now: Date = new Date()): Promise<ReportResult> {
   assertCan(actor, "report.run");
   const spec = validateReportSpec(rawSpec);
+  assertMayUseDataset(actor.role, spec.dataset);
   const facts = await DATASETS[spec.dataset].load(tx, spec, now);
   if (facts.length > MAX_ROWS) throw new ValidationError(`This report covers more than ${MAX_ROWS.toLocaleString("en-US")} records. Narrow the date range or add filters.`);
 
