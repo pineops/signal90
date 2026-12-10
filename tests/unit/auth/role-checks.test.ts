@@ -7,12 +7,8 @@ const SKIP = ["src/domain/auth/policy.ts", "src/domain/auth/roles.ts"];
 
 /** Hand-written coordinator and admin pairs that a later task owns. Each task deletes its entries. */
 const ALLOWED: string[] = [
-  "src/domain/audit/audit.ts", // Task 11 (isAgencyStaff)
-  "src/domain/audit/search.ts", // Task 11 (isAgencyStaff)
-  "src/domain/email-messages/store.ts", // Task 11 (isAgencyStaff)
   "src/domain/notifications/catalog.ts", // Task 15
   "src/domain/notifications/personal.ts", // Task 18
-  "src/domain/settings/settings.ts", // Task 11 (isAgencyStaff)
 ];
 
 /** SQL role lists that name coordinator without assistant_coordinator. */

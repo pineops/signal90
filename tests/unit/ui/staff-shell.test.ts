@@ -37,16 +37,20 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-test("managementActor refuses an assistant coordinator while coordinatorActor admits one", async () => {
+test("managementActor and coordinatorActor admit an assistant coordinator while agencySettingsActor refuses one", async () => {
   const { loadShell } = await import("@/ui/shell/load-shell");
   const { coordinatorActor } = await import("../../../src/app/(app)/coordinate/_coordinator/session");
-  const { managementActor } = await import("../../../src/app/(app)/admin/_admin/session");
+  const { agencySettingsActor, managementActor } = await import("../../../src/app/(app)/admin/_admin/session");
   const asRole = (role: string) => vi.mocked(loadShell).mockResolvedValue({ actor: { role } } as never);
   asRole("assistant_coordinator");
   await expect(coordinatorActor()).resolves.toMatchObject({ role: "assistant_coordinator" });
+  await expect(managementActor()).resolves.toMatchObject({ role: "assistant_coordinator" });
+  await expect(agencySettingsActor()).rejects.toThrow("forbidden");
+  asRole("personnel");
   await expect(managementActor()).rejects.toThrow("redirect:/");
   for (const r of ["coordinator", "admin"]) {
     asRole(r);
     await expect(managementActor()).resolves.toMatchObject({ role: r });
+    await expect(agencySettingsActor()).resolves.toMatchObject({ role: r });
   }
 });

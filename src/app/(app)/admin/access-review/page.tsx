@@ -13,7 +13,7 @@ import { CountSection, Row, Rows } from "../../coordinate/_coordinator/ui";
 import { saveSettingsAction } from "../_admin/actions";
 import { SettingsForm } from "../_admin/forms";
 import { ROLE_LABEL } from "../_admin/labels";
-import { managementActor } from "../_admin/session";
+import { agencySettingsActor } from "../_admin/session";
 import { GROUPS, groupValues } from "../_admin/settings-groups";
 import { StartReview } from "./ReviewActions";
 import { ReviewList, type ReviewRow } from "./ReviewList";
@@ -63,7 +63,7 @@ function Choice({ label, name, value, options }: Readonly<{ label: string; name:
 
 /** The yearly check that every account should still exist: decide each one, then keep the report. */
 export default async function AccessReviewPage({ searchParams }: Readonly<Props>) {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const sp = await searchParams;
   const f: ReviewFilters = { role: one(sp.role), rank: one(sp.rank), flag: one(sp.flag), signIn: one(sp.signIn) };
   const { review, settings, ranks, flags } = await withTx(async (tx) => ({

@@ -2,6 +2,7 @@ import { and, desc, eq, gte, lte, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { auditLog } from "@/db/schema";
 import type { Actor } from "../actor";
+import { isAgencyStaff } from "../auth/roles";
 import { ForbiddenError } from "../errors";
 
 export const AUDIT_PAGE_SIZE = 50;
@@ -43,7 +44,7 @@ export type AuditFilter = { entityType?: string; entityId?: string; from?: Date;
 
 /** Coordinators and admins only. Newest first, 50 rows per page (page is 1-based). */
 export async function listAudit(actor: Actor, tx: Tx, filter: AuditFilter, page: number): Promise<AuditRow[]> {
-  if (actor.role !== "admin" && actor.role !== "coordinator") {
+  if (!isAgencyStaff(actor.role)) {
     throw new ForbiddenError("Only coordinators and admins can read the audit log.");
   }
   const conds: SQL[] = [];

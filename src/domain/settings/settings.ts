@@ -8,6 +8,7 @@ import { maxMinutesEarly } from "../release/seniority";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { isAgencyStaff } from "../auth/roles";
 import { ForbiddenError, ValidationError } from "../errors";
 import { encryptSecret } from "@/lib/crypto/secrets";
 import { agencyChannelsProblem, type AgencyChannels } from "../notifications/catalog";
@@ -445,7 +446,7 @@ export async function updateSettings(actor: Actor, tx: Tx, patch: SettingsPatch)
 
 /** Refuses a patch with unknown settings, or admin-only settings from a coordinator. */
 function assertSettingKeys(actor: Actor, patch: SettingsPatch): void {
-  if (actor.role !== "admin" && actor.role !== "coordinator") {
+  if (!isAgencyStaff(actor.role)) {
     throw new ForbiddenError("Only coordinators and admins can change settings.");
   }
   const keys = Object.entries(patch as Record<string, unknown>)

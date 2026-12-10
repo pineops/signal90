@@ -5,14 +5,14 @@ import { getSettings } from "@/domain/settings/settings";
 import { Card } from "@/ui/components/Card";
 import { EmptyState } from "@/ui/components/EmptyState";
 import { PageTitle } from "../../_personnel/TabLinks";
-import { managementActor } from "../_admin/session";
+import { agencySettingsActor } from "../_admin/session";
 import { AddSeason, SeasonCard } from "./SeasonCard";
 
 export const metadata: Metadata = { title: "Seasons and caps" };
 
 /** Hour caps by season. Seasons may not overlap; dates no season covers have no caps. */
 export default async function SeasonsPage() {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const { seasons, settings } = await withTx(async (tx) => ({ seasons: await listSeasons(actor, tx), settings: await getSettings(tx) }));
   const rolling = settings.rollingCapWindowHours;
   return (

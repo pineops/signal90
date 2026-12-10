@@ -8,7 +8,7 @@ import { listShiftSetup } from "@/domain/shifts/manage";
 import { Card } from "@/ui/components/Card";
 import { PageTitle } from "../../_personnel/TabLinks";
 import { PATTERNS } from "../../profile/patterns";
-import { managementActor } from "../_admin/session";
+import { agencySettingsActor } from "../_admin/session";
 import { AddTeam, AddTime, TeamRowActions, TimeRowActions } from "./ShiftActions";
 
 export const metadata: Metadata = { title: "Shift teams" };
@@ -18,7 +18,7 @@ const people = (n: number) => (n === 1 ? "1 person" : `${n} people`);
 
 /** The agency's shift teams and shift times; a deputy is put on one of each from Users. */
 export default async function ShiftTeamsPage() {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const { teams, times, rest, onTeam, onTime } = await withTx(async (tx) => {
     const setup = await listShiftSetup(actor, tx);
     const byTeam = await tx.select({ id: users.shiftTeamId, n: count() }).from(users).groupBy(users.shiftTeamId);

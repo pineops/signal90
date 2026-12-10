@@ -26,6 +26,14 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export async function listShiftSetup(actor: Actor, tx: Tx): Promise<{ teams: ShiftTeam[]; times: ShiftTime[] }> {
   assertCan(actor, "shiftTeams.manage");
+  return shiftChoices(tx);
+}
+
+/**
+ * The teams and shift times to choose from, without the Shift teams rule: for pages that only pick one, such as an
+ * assistant coordinator inviting someone. Changing the lists stays with listShiftSetup and the save functions.
+ */
+export async function shiftChoices(tx: Tx): Promise<{ teams: ShiftTeam[]; times: ShiftTime[] }> {
   const teams = await tx.select().from(shiftTeams).orderBy(asc(shiftTeams.sortOrder), asc(shiftTeams.name));
   const times = await tx.select().from(shiftTimes).orderBy(asc(shiftTimes.sortOrder), asc(shiftTimes.startTime), asc(shiftTimes.endTime));
   return { teams, times };

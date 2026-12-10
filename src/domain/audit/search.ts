@@ -3,6 +3,7 @@ import type { Tx } from "@/db/client";
 import { assignments, auditLog, billingLockOverrides, invoices, jobs, paymentIssues, users, vendors, w9s } from "@/db/schema";
 import type { Actor } from "../actor";
 import { assertCan } from "../auth/policy";
+import { isAgencyStaff } from "../auth/roles";
 import { ForbiddenError } from "../errors";
 import { formatInvoiceNumber } from "../invoices/invoices";
 import { getSettings } from "../settings/settings";
@@ -123,7 +124,7 @@ export function auditRange(q: Pick<AuditQuery, "preset" | "from" | "to">, now: D
 }
 
 export function assertMayReadAudit(actor: Actor): void {
-  if (actor.role !== "admin" && actor.role !== "coordinator") throw new ForbiddenError("Only coordinators and admins can read the audit log.");
+  if (!isAgencyStaff(actor.role)) throw new ForbiddenError("Only coordinators and admins can read the audit log.");
   assertCan(actor, "audit.read");
 }
 

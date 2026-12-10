@@ -6,6 +6,7 @@ import { EmptyState } from "@/ui/components/EmptyState";
 import { PageTitle } from "../../_personnel/TabLinks";
 import { dateLabel, plural } from "../../_personnel/format";
 import { CountSection, OwnRequestNote, Row, Rows } from "../../coordinate/_coordinator/ui";
+import { isAgencyStaff } from "@/domain/auth/roles";
 import { managementActor } from "../_admin/session";
 import { AddFlag, FlagList, FlagRequestActions } from "../_admin/lists";
 
@@ -18,9 +19,13 @@ function flagActions(r: FlagRequestRow, viewerId: string) {
   return <span className="text-sm text-muted">An admin decides this one</span>;
 }
 
-/** Requests waiting for a decision first, then every flag with how many people hold it. */
+/**
+ * Requests waiting for a decision first, then every flag with how many people hold it. Adding, renaming and turning
+ * off a flag stay with coordinators and admins (owner decision 3).
+ */
 export default async function FlagsPage() {
   const actor = await managementActor();
+  const manage = isAgencyStaff(actor.role);
   const { flags, requests } = await withTx((tx) => flagOverview(actor, tx));
   return (
     <div className="flex flex-col gap-4.5">
@@ -47,11 +52,13 @@ export default async function FlagsPage() {
         )}
       </CountSection>
       <CountSection title="Flags" count={flags.filter((f) => f.active).length}>
-        <FlagList items={flags.map((f) => ({ id: f.id, name: f.name, active: f.active, href: `/admin/flags/${f.id}`, meta: plural(f.holders, "person", "people") }))} />
+        <FlagList manage={manage} items={flags.map((f) => ({ id: f.id, name: f.name, active: f.active, href: `/admin/flags/${f.id}`, meta: plural(f.holders, "person", "people") }))} />
       </CountSection>
-      <CountSection title="Add a flag">
-        <AddFlag />
-      </CountSection>
+      {manage ? (
+        <CountSection title="Add a flag">
+          <AddFlag />
+        </CountSection>
+      ) : null}
     </div>
   );
 }

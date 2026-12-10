@@ -6,6 +6,7 @@ import type { OutgoingEmail } from "@/lib/email/types";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { isAgencyStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { getSettings } from "../settings/settings";
 import { isMessageKey, MESSAGES, MESSAGE_GROUPS, type MessageDef, type MessageKey } from "./catalog";
@@ -45,7 +46,7 @@ export async function buildEmail(db: Reader, key: MessageKey, to: string | strin
 /** Whether the actor may change this message: coordinators and admins, admins only for the admin-only ones. */
 export function mayEdit(actor: Pick<Actor, "role">, def: MessageDef): boolean {
   if (def.adminOnly) return actor.role === "admin";
-  return actor.role === "admin" || actor.role === "coordinator";
+  return isAgencyStaff(actor.role);
 }
 
 function defOf(key: string): { key: MessageKey; def: MessageDef } {

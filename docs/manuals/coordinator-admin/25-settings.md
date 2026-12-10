@@ -10,6 +10,8 @@ The agency's rules are settings, so changing one needs no programmer. Every chan
    - **Agency**: **Agency profile**, **Notifications**, **Map**, **What's new** and **Audit log**.
    - **System** (admins only): **Email**, **Security**, **Blocked addresses**, **API access** and **Accessibility reports**. See [Accessibility reports](41-accessibility-reports.md).
 
+   Assistant coordinators do not see these settings pages. Their **Management** page has one section, **People and records**: **Users**, **Special flags**, **W-9s** (while the agency uses W-9s), **Note presets** and **Ops plans**. If they open a settings page from a link, it reads "Coordinators and admins only".
+
    ![Management](../images/coordinator-admin/25-settings-1-desktop.webp)
 
 2. Open a section, change the values and save. Each field says what it does.

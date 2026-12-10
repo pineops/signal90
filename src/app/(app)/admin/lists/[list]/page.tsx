@@ -6,7 +6,7 @@ import { listJobTypes, listPaymentMethods, listVendorTypes } from "@/domain/jobs
 import { PageTitle } from "../../../_personnel/TabLinks";
 import { CountSection } from "../../../coordinate/_coordinator/ui";
 import { AddNamed, NamedList } from "../../_admin/lists";
-import { managementActor } from "../../_admin/session";
+import { agencySettingsActor } from "../../_admin/session";
 
 const LISTS = {
   "job-types": { title: "Job types", noun: "job type", sub: "The kind of work a detail is, such as traffic or security.", load: listJobTypes },
@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /** A simple named list: add, rename, turn off and on. Nothing is deleted, because records use these names. */
 export default async function NamedListPage({ params }: Readonly<Props>) {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const l = listOf((await params).list);
   if (!l) notFound();
   const items = await withTx((tx) => l.load(actor, tx));

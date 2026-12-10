@@ -7,7 +7,7 @@ import { Card, CardTitle } from "@/ui/components/Card";
 import { PageTitle } from "../../_personnel/TabLinks";
 import { saveSettingsAction } from "../_admin/actions";
 import { SettingsForm } from "../_admin/forms";
-import { managementActor } from "../_admin/session";
+import { agencySettingsActor } from "../_admin/session";
 import { GROUPS, groupValues } from "../_admin/settings-groups";
 import { LogoUpload } from "./LogoUpload";
 import { saveTimeZoneAction } from "../system/_system/actions";
@@ -46,7 +46,7 @@ function TimeZoneCard({ settings, admin }: Readonly<{ settings: AgencySettings; 
 
 /** The agency's name, Sheriff, contact lines and logo, as invoices print them. */
 export default async function AgencyPage() {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const { settings, logo } = await withTx(async (tx) => ({ settings: await getSettings(tx), logo: await agencyLogoInfo(tx).catch(() => null) }));
   const group = GROUPS.agency;
   return (

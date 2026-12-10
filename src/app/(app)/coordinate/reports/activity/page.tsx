@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { withTx } from "@/ui/shell/request";
-import { listSeasons } from "@/domain/caps/seasons";
+import { seasonsForReports } from "@/domain/caps/seasons";
 import { listQualifications } from "@/domain/jobs/qualifications";
 import { listRanks } from "@/domain/ranks/ranks";
 import { labelFor } from "@/domain/reports/engine";
@@ -26,7 +26,7 @@ export default async function ActivityReportPage({ searchParams }: Readonly<Prop
   const data = await withTx(async (tx) => ({
     ranks: (await listRanks(tx)).filter((r) => r.active),
     flags: (await listQualifications(actor, tx)).filter((q) => q.active),
-    seasons: await listSeasons(actor, tx),
+    seasons: await seasonsForReports(actor, tx),
     saved: savedId ? (await listSavedReports(actor, tx)).find((r) => r.id === savedId && (r.spec as { dataset?: string }).dataset === "activity") : undefined,
   }));
   const periods = activityPeriods(now, data.seasons);

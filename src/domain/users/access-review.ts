@@ -5,6 +5,7 @@ import { accessReviewItems, accessReviews, qualifications, ranks, userQualificat
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { assertAgencyStaff } from "../auth/roles";
 import { NotFoundError, ValidationError } from "../errors";
 import { getSettings } from "../settings/settings";
 import { agencyDateParts } from "../time/agency-time";
@@ -87,7 +88,10 @@ export async function accessReviewTick(tx: Tx, now: Date): Promise<Review | null
  * The worker starts it as "system"; a coordinator or admin may start one early from Management.
  */
 export async function startAccessReview(tx: Tx, now: Date, actor: Actor | "system" = "system"): Promise<Review | null> {
-  if (actor !== "system") assertCan(actor, "user.manage");
+  if (actor !== "system") {
+    assertAgencyStaff(actor);
+    assertCan(actor, "user.manage");
+  }
   if (await findOpenReview(tx)) return null;
   const [review] = await tx
     .insert(accessReviews)
@@ -115,6 +119,7 @@ export async function decideAccessReviewItem(
   now: Date = new Date(),
   tag?: { bulkId?: string },
 ): Promise<Item> {
+  assertAgencyStaff(actor);
   assertCan(actor, "user.manage");
   if (!["keep", "change", "deactivate"].includes(input.decision)) throw new ValidationError("Decision is not valid.");
   const [before] = await tx.select().from(accessReviewItems).where(eq(accessReviewItems.id, itemId)).for("update");
@@ -207,6 +212,7 @@ async function openItems(tx: Tx, itemIds: unknown) {
 
 /** The Keep all (or Keep selected) confirm step: who is kept, and who is left out and why. No writes. */
 export async function planKeepItems(actor: Actor, tx: Tx, itemIds: unknown, now: Date = new Date()): Promise<KeepPlan> {
+  assertAgencyStaff(actor);
   assertCan(actor, "user.manage");
   const plan: KeepPlan = { keep: [], excluded: [] };
   for (const r of await openItems(tx, itemIds)) {
@@ -224,6 +230,7 @@ export async function planKeepItems(actor: Actor, tx: Tx, itemIds: unknown, now:
  * `include`, which the reviewer ticks on purpose. Items already decided are left alone.
  */
 export async function keepAccessReviewItems(actor: Actor, tx: Tx, itemIds: unknown, include: readonly string[] = [], now: Date = new Date()): Promise<{ bulkId: string; kept: number; excluded: number }> {
+  assertAgencyStaff(actor);
   const plan = await planKeepItems(actor, tx, itemIds, now);
   const chosen = [...plan.keep, ...plan.excluded.filter((e) => include.includes(e.itemId))];
   const bulkId = uuidv7();
@@ -264,6 +271,7 @@ export type ReviewChangeInput = { role?: StaffRole; rankId?: string | null; addF
  * no rank or flags. All in the caller's transaction, so a refused change leaves the item undecided.
  */
 export async function changeThroughReview(actor: Actor, tx: Tx, itemId: string, input: ReviewChangeInput, now: Date = new Date()): Promise<Item> {
+  assertAgencyStaff(actor);
   assertCan(actor, "user.manage");
   // The item, then the account: the order every review decision locks them in.
   const [item] = await tx.select().from(accessReviewItems).where(eq(accessReviewItems.id, itemId)).for("update");
@@ -321,6 +329,7 @@ export type AccessReviewReport = {
 };
 
 export async function accessReviewReport(actor: Actor, tx: Tx, reviewId: string): Promise<AccessReviewReport> {
+  assertAgencyStaff(actor);
   assertCan(actor, "user.manage");
   const [review] = await tx.select().from(accessReviews).where(eq(accessReviews.id, reviewId));
   if (!review) throw new NotFoundError("Access review not found.");

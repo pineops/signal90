@@ -19,7 +19,7 @@ const NOW = new Date("2035-01-02T15:00:00Z");
 test("on someone else's page staff get the shift picker and the date of hire editor, and answer requests on To-do", () => {
   const html = renderToStaticMarkup(
     <>
-      <ShiftCard rec={rec} shift={shift} own={false} />
+      <ShiftCard rec={rec} shift={shift} own={false} setsShifts />
       <HireDateCard rec={rec} request={{ hireDate: "2015-03-01" }} today="2035-01-02" now={NOW} own={false} />
     </>,
   );
@@ -31,7 +31,7 @@ test("on someone else's page staff get the shift picker and the date of hire edi
 test("an assistant coordinator on their own page gets no picker or editor and is sent to Profile", () => {
   const html = renderToStaticMarkup(
     <>
-      <ShiftCard rec={rec} shift={shift} own />
+      <ShiftCard rec={rec} shift={shift} own setsShifts={false} />
       <HireDateCard rec={rec} request={{ hireDate: "2015-03-01" }} today="2035-01-02" now={NOW} own />
     </>,
   );
@@ -42,4 +42,11 @@ test("an assistant coordinator on their own page gets no picker or editor and is
   expect(html).toContain("Your date of hire goes through approval. Send it on ");
   expect(html).toContain('href="/profile#shift"');
   expect(html).toContain('href="/profile#hire-date"');
+});
+
+test("an assistant coordinator on a deputy's page sees the shift and the request but no picker", () => {
+  const html = renderToStaticMarkup(<ShiftCard rec={rec} shift={{ ...shift, teams: [], times: [] }} own={false} setsShifts={false} />);
+  expect(html).not.toContain("shift-picker");
+  expect(html).not.toContain("/admin/shifts");
+  expect(html).toContain("Answer it on To-do");
 });

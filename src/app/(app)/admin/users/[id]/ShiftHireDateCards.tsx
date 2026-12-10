@@ -35,8 +35,10 @@ function OpenShiftRequest({ request, own }: Readonly<{ request: ShiftSetup["requ
 /**
  * The agency shift the person is on (the sign-up checks use it), with Team and Shift time for those who may change it.
  * `own`: an assistant coordinator on their own page, whose shift goes through approval (owner decision 10).
+ * `setsShifts`: the viewer may set a shift here (coordinators and admins); an assistant coordinator answers shift
+ * requests on To-do instead.
  */
-export function ShiftCard({ rec, shift, own }: Readonly<{ rec: Rec; shift: ShiftSetup; own: boolean }>) {
+export function ShiftCard({ rec, shift, own, setsShifts }: Readonly<{ rec: Rec; shift: ShiftSetup; own: boolean; setsShifts: boolean }>) {
   const u = rec.user;
   const lists = shift.teams.length > 0 && shift.times.length > 0;
   let change: React.ReactNode = null;
@@ -46,9 +48,9 @@ export function ShiftCard({ rec, shift, own }: Readonly<{ rec: Rec; shift: Shift
         Your shift goes through approval. Ask for it on <Link href="/profile#shift">Profile</Link>.
       </p>
     );
-  } else if (rec.canChange && u.active && lists) {
+  } else if (setsShifts && rec.canChange && u.active && lists) {
     change = <ShiftPicker key={`${u.shiftTeamId}-${u.shiftTimeId}`} userId={u.id} teams={shift.teams} times={shift.times} teamId={u.shiftTeamId} timeId={u.shiftTimeId} />;
-  } else if (rec.canChange && u.active) {
+  } else if (setsShifts && rec.canChange && u.active) {
     change = (
       <p className="m-0 text-sm text-muted">
         Add teams and shift times in <Link href="/admin/shifts">Shift teams</Link> first.

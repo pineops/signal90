@@ -3,7 +3,7 @@ import Link from "next/link";
 import { withTx } from "@/ui/shell/request";
 import { userDirectory } from "@/domain/admin/views";
 import { listQualifications } from "@/domain/jobs/qualifications";
-import { listShiftSetup } from "@/domain/shifts/manage";
+import { shiftChoices } from "@/domain/shifts/manage";
 import { listRanks } from "@/domain/ranks/ranks";
 import { ADDRESS_STATUS_LABEL, SIGN_IN_STATUS_LABEL, W9_STATUS_LABEL } from "@/domain/users/account-labels";
 import { NO_USER_FILTERS, activeUserFilters, applyUserFilters, parseUserFilters, savedUserFilters, userFilterParams, withoutW9, type UserListFilters, type UserSort } from "@/domain/users/directory-filters";
@@ -122,7 +122,7 @@ export default async function UsersPage({ searchParams }: Readonly<Props>) {
   const show: Show = sp.show === "suspended" || sp.show === "inactive" ? sp.show : "active";
   const { all, ranks, flags, shifts, remembered, settings } = await withTx(async (tx) => ({
     all: await userDirectory(actor, tx),
-    shifts: await listShiftSetup(actor, tx),
+    shifts: await shiftChoices(tx),
     ranks: (await listRanks(tx)).filter((r) => r.active),
     flags: (await listQualifications(actor, tx)).filter((f) => f.active),
     remembered: await savedUserFilters(actor, tx),

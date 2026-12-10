@@ -31,11 +31,11 @@ import { vendorDirectory } from "@/domain/coordinator/views";
 import { addressStatus } from "@/domain/users/account-status";
 import { AddressChip } from "../status-chips";
 import { invoicePath, jobHref } from "@/domain/links";
-import { currentShiftText, listShiftSetup } from "@/domain/shifts/manage";
+import { currentShiftText, shiftChoices } from "@/domain/shifts/manage";
 import { ownOpenShiftRequest } from "@/domain/shifts/shift-requests";
 import { ownOpenHireDateRequest } from "@/domain/users/hire-date";
 import type { Role } from "@/domain/actor";
-import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
+import { actsAsDeputyOnOwnRecord, isAgencyStaff } from "@/domain/auth/roles";
 import { ASSISTANT_ACCOUNTS } from "@/domain/users/users";
 import { HireDateCard, ShiftCard } from "./ShiftHireDateCards";
 
@@ -269,7 +269,7 @@ export default async function UserPage({ params }: Readonly<Props>) {
       const w9 = rec.user.role === "vendor" || w9mode === "off" ? [] : await w9History(actor, tx, id);
       const vendorList = rec.user.role === "personnel" ? await vendorDirectory(actor, tx, now) : [];
       const managed = rec.user.role === "personnel" ? await managedVendorIdsOf(tx, id) : [];
-      const setup = await listShiftSetup(actor, tx);
+      const setup = await shiftChoices(tx);
       const shift = {
         teams: setup.teams.map((t) => ({ id: t.id, name: t.name })),
         times: setup.times.map((t) => ({ id: t.id, name: t.label })),
@@ -302,7 +302,7 @@ export default async function UserPage({ params }: Readonly<Props>) {
         <div className="flex flex-col gap-4.5">
           <AccountCard rec={rec} ranks={ranks} roleChoices={roleChoices(actor.role)} />
           <FlagsCard rec={rec} flags={flags} />
-          <ShiftCard rec={rec} shift={shift} own={own} />
+          <ShiftCard rec={rec} shift={shift} own={own} setsShifts={isAgencyStaff(actor.role)} />
           <HireDateCard rec={rec} request={hireRequest} today={agencyDayKey(now)} now={now} own={own} />
           {u.role === "personnel" ? <ManagedVendorsCard rec={rec} vendors={vendorList} managed={managed} /> : null}
         </div>

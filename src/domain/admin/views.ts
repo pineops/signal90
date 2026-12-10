@@ -3,7 +3,7 @@ import type { Tx } from "@/db/client";
 import { accessReviewItems, accessReviews, invites, qualificationRequests, qualifications, ranks, userQualifications, users, w9RequestPeople, w9Requests, w9s } from "@/db/schema";
 import type { Actor, Role } from "../actor";
 import { assertCan } from "../auth/policy";
-import { actsAsDeputyOnOwnRecord } from "../auth/roles";
+import { actsAsDeputyOnOwnRecord, assertAgencyStaff } from "../auth/roles";
 import { NotFoundError } from "../errors";
 import { isSuspended } from "../users/suspension";
 import { addressStatus, signInStatus, w9Status, type AddressStatus, type SignInStatus, type W9Status } from "../users/account-status";
@@ -228,6 +228,7 @@ export type AccessReviewOverview = {
 
 /** The open review with the people still to decide, and every earlier review with its counts. */
 export async function accessReviewOverview(actor: Actor, tx: Tx): Promise<AccessReviewOverview> {
+  assertAgencyStaff(actor);
   assertCan(actor, "user.manage");
   const reviews = await tx
     .select({

@@ -3,14 +3,14 @@ import { withTx } from "@/ui/shell/request";
 import { ladderHighestFirst, listRanks, outsideLadder, rankUsage, type Rank } from "@/domain/ranks/ranks";
 import { Notice } from "@/ui/components/Notice";
 import { PageTitle } from "../../_personnel/TabLinks";
-import { managementActor } from "../_admin/session";
+import { agencySettingsActor } from "../_admin/session";
 import { RankManager, type RankRow } from "./RankManager";
 
 export const metadata: Metadata = { title: "Ranks" };
 
 /** The rank ladder, highest first, then the ranks outside it. "X and higher" on a position means this order. */
 export default async function RanksPage() {
-  await managementActor();
+  await agencySettingsActor();
   const rows = await withTx(async (tx) => {
     const all = await listRanks(tx);
     const row = async (r: Rank): Promise<RankRow> => {

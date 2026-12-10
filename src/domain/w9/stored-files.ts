@@ -4,6 +4,7 @@ import { auditLog, files, storageRemovals, users, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { assertAgencyStaff } from "@/domain/auth/roles";
 import { NotFoundError, ValidationError } from "@/domain/errors";
 import { recordRemovals, type StoredObjectRef } from "@/domain/files/removals";
 import { getSettingsLocked } from "@/domain/settings/settings";
@@ -68,6 +69,7 @@ export type W9FilesZip = {
  * can be deleted only once a finished download holds each of them (deleteStoredW9Files).
  */
 export function w9FilesZip(actor: Actor, run: TxRunner, storage?: Storage): W9FilesZip {
+  assertAgencyStaff(actor);
   assertCan(actor, "w9.review");
   const included: string[] = [];
   const missing: { fileId: string; name: string }[] = [];
@@ -223,6 +225,7 @@ export function w9sBlockingDelete(tx: Tx): Promise<BlockingW9[]> {
  * and any that fail are tried again by the sweep. The W-9 records are left as they are. Audited once, with the count.
  */
 export async function deleteStoredW9Files(actor: Actor, tx: Tx, now: Date = new Date()): Promise<{ count: number; removals: StoredObjectRef[] }> {
+  assertAgencyStaff(actor);
   assertCan(actor, "w9.review");
   // The settings row first, as saves take it: a switch back to uploading waits for this delete, or refuses it.
   if (w9Mode(await getSettingsLocked(tx)) !== "outside") throw new ValidationError("Stored W-9 files are deleted only when W-9s are kept outside Signal 90.");

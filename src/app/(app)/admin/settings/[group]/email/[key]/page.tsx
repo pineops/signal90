@@ -7,7 +7,7 @@ import { messageForEditor, previewValues } from "@/domain/email-messages/store";
 import { NotFoundError } from "@/domain/errors";
 import { PageTitle } from "../../../../../_personnel/TabLinks";
 import { MessageEditor } from "../../../../_admin/MessageEditor";
-import { managementActor } from "../../../../_admin/session";
+import { agencySettingsActor } from "../../../../_admin/session";
 import { agencyFormatter } from "@/domain/time/agency-time";
 
 type Props = { params: Promise<{ group: string; key: string }> };
@@ -27,7 +27,7 @@ const CHANGED = agencyFormatter({ dateStyle: "medium" });
 
 /** One email message's editor, under Management, Reminders and locks, Email messages. */
 export default async function EmailMessagePage({ params }: Readonly<Props>) {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const key = await keyOf(params);
   if (!key) notFound();
   const data = await withTx(async (tx) => {

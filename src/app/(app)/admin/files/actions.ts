@@ -3,7 +3,8 @@
 import { deleteStoredFiles } from "@/domain/files/cleanup";
 import { removeStoredObjects } from "@/domain/files/removals";
 import { withTx } from "@/ui/shell/request";
-import { actOutsideTx, type ActionResult } from "../../_personnel/result";
+import type { ActionResult } from "../../_personnel/result";
+import { agencyActOutsideTx } from "../_admin/session";
 import { deleteMessage } from "./message";
 
 /**
@@ -12,7 +13,7 @@ import { deleteMessage } from "./message";
  * until removed. Only space actually freed is reported.
  */
 export async function deleteFilesAction(ids: string[]): Promise<ActionResult> {
-  return actOutsideTx(async (actor) => {
+  return agencyActOutsideTx(async (actor) => {
     const done = await withTx((tx) => deleteStoredFiles(actor, tx, Array.isArray(ids) ? ids.map(String) : []));
     const { freed, pending } = await removeStoredObjects(done.removals);
     return { ok: true, message: deleteMessage(done.count, freed, pending, process.env.STORAGE_DRIVER) };
