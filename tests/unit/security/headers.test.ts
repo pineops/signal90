@@ -71,13 +71,20 @@ describe("security headers", () => {
     }
   });
 
-  test("Caddy sends no HSTS of its own, so a response carries the app's header once (src/proxy.ts)", async () => {
-    // Both sending it put two Strict-Transport-Security headers on every production response.
-    for (const file of ["docker/caddy/Caddyfile.https", "docker/caddy/Caddyfile.lan"]) {
-      expect(await readFile(file, "utf8"), file).not.toMatch(/Strict-Transport-Security/i);
-    }
-    // The shared Caddy example in the self-hosting guide copies Caddyfile.https, so it leaves the header out too.
-    expect(await readFile("docs/self-hosting.md", "utf8")).not.toMatch(/header Strict-Transport-Security/i);
+  test("Caddy's HTTPS site sends HSTS only when the app did not, so every response carries it exactly once", async () => {
+    // Both sending it put two Strict-Transport-Security headers on every production response. With "?" Caddy writes it
+    // only when the app's response has none, so an install whose app does not send it (APP_URL naming another host)
+    // keeps the header it had before 0.19.0.
+    const https = await readFile("docker/caddy/Caddyfile.https", "utf8");
+    const site = https.slice(https.indexOf("{$SITE_DOMAIN} {"), https.indexOf("http:// {"));
+    expect(site).toContain(`header ?Strict-Transport-Security "${HSTS}"`);
+    expect(https.match(/Strict-Transport-Security/g)).toHaveLength(1);
+    expect(https.slice(https.indexOf("http:// {"))).not.toMatch(/Strict-Transport-Security/i);
+    expect(await readFile("docker/caddy/Caddyfile.lan", "utf8")).not.toMatch(/Strict-Transport-Security/i);
+    // The shared Caddy example in the self-hosting guide copies Caddyfile.https, with the same "?" form.
+    const guide = await readFile("docs/self-hosting.md", "utf8");
+    expect(guide).toContain(`header ?Strict-Transport-Security "${HSTS}"`);
+    expect(guide).not.toMatch(/header Strict-Transport-Security/i);
   });
 
   test("Caddy answers anything but GET and HEAD on Next's static files with 405, before the app (ZAP 2026-12-01)", async () => {

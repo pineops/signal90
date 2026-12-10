@@ -14,3 +14,4 @@
 - Management, W-9s: a stored W-9 file missing from storage is named in a list inside the zip instead of stopping the download.
 - Management, W-9s: after a delete, the page says how many deleted W-9 files are still waiting to be removed from storage.
 - Help: a new deputy chapter, Add Signal 90 to your phone, shows how to add it to the home screen and turn on push alerts.
+- Self-hosting: Caddy now sends the HTTPS-only header (Strict-Transport-Security) only when the app has not, so it is sent once. With one shared Caddy for several installs, put a ? before Strict-Transport-Security in its header line, as the self-hosting guide shows. The Caddy that comes with Signal 90 needs nothing.
