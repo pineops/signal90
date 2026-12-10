@@ -10,6 +10,7 @@ import {
   approveInvoiceAction,
   approveShiftRequestAction,
   approveSignupRequestAction,
+  changeLiftAction,
   sendApprovedInvoiceAction,
   cancelDetailAction,
   decideFlagAction,
@@ -315,6 +316,53 @@ export function LiftLock({ userId, name }: Readonly<{ userId: string; name: stri
       <div className="flex gap-2">
         <Button type="submit" size="sm" busy={busy}>
           Lift lock
+        </Button>
+        <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(false)}>
+          Back
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Ends a lifted sign-up lock now or gives it an earlier end, with a reason. `choices` are the ends offered (0 is now). */
+export function ChangeLift({ userId, name, choices }: Readonly<{ userId: string; name: string; choices: Array<{ days: number; label: string }> }>) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [days, setDays] = useState("0");
+  const { run, busy } = useCoordAction();
+  const { panelRef, triggerRef } = usePanelFocus<HTMLFormElement>(open);
+  if (!open)
+    return (
+      <Button ref={triggerRef} size="sm" variant="secondary" onClick={() => setOpen(true)} aria-label={`End or shorten lift, ${name}`}>
+        End or shorten
+      </Button>
+    );
+  return (
+    <form
+      ref={panelRef}
+      tabIndex={-1}
+      className="flex w-full flex-col gap-2.5 md:w-80"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => changeLiftAction({ userId, days: Number(days), reason }));
+      }}
+    >
+      <FormField label="Reason">
+        <Input value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
+      </FormField>
+      <FormField label="Ends">
+        <Select value={days} onChange={(e) => setDays(e.target.value)}>
+          {choices.map((c) => (
+            <option key={c.days} value={c.days}>
+              {c.label}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" busy={busy}>
+          {days === "0" ? "End lift" : "Save end"}
         </Button>
         <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(false)}>
           Back

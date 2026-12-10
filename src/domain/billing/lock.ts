@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, billingLockOverrides, invoices, jobs, paymentIssues, users } from "@/db/schema";
 import type { BillingLockReader } from "@/domain/assignments/signup";
@@ -279,4 +279,66 @@ export async function overrideBillingLock(
     link: "/",
   }, now);
   return row;
+}
+
+export type LiftedLock = { userId: string; name: string; until: Date; reason: string };
+
+/**
+ * Everyone whose billing lock is lifted now: the latest end among their unexpired lifts (the lock stays lifted until
+ * then) and the newest lift's reason. For the To-do page, where a lift is ended or shortened.
+ */
+export async function liftedLocks(actor: Actor, tx: Tx, now: Date = new Date()): Promise<LiftedLock[]> {
+  assertCan(actor, "billing.overrideLock");
+  const rows = await tx
+    .select({ userId: billingLockOverrides.userId, name: users.name, until: billingLockOverrides.until, reason: billingLockOverrides.reason })
+    .from(billingLockOverrides)
+    .innerJoin(users, eq(users.id, billingLockOverrides.userId))
+    .where(gt(billingLockOverrides.until, now))
+    .orderBy(desc(billingLockOverrides.createdAt), desc(billingLockOverrides.id));
+  const byPerson = new Map<string, LiftedLock>();
+  for (const r of rows) {
+    const seen = byPerson.get(r.userId);
+    if (!seen) byPerson.set(r.userId, { ...r });
+    else if (r.until.getTime() > seen.until.getTime()) seen.until = r.until;
+  }
+  return [...byPerson.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Ends a person's lifted billing lock now (`until` null), or gives it an earlier end. Every unexpired lift for the
+ * person ends by then, so no older lift keeps the lock lifted. Each changed lift is audited with the reason.
+ */
+export async function endBillingLockOverride(
+  actor: Actor,
+  tx: Tx,
+  userId: string,
+  input: { reason: string; until: Date | null },
+  now: Date = new Date(),
+) {
+  assertCan(actor, "billing.overrideLock");
+  const reason = input.reason?.trim();
+  if (!reason) throw new ValidationError("Give a reason for the change.");
+  // Locked until commit: two changes at once run one after the other, and the second sees the first's ends.
+  const active = await tx
+    .select()
+    .from(billingLockOverrides)
+    .where(and(eq(billingLockOverrides.userId, userId), gt(billingLockOverrides.until, now)))
+    .orderBy(asc(billingLockOverrides.id))
+    .for("update");
+  if (active.length === 0) throw new ValidationError("This person's lock is not lifted.");
+  const currentEnd = Math.max(...active.map((o) => o.until.getTime()));
+  const until = input.until ?? now;
+  if (input.until !== null) {
+    if (!(input.until instanceof Date) || Number.isNaN(input.until.getTime()) || input.until.getTime() <= now.getTime()) {
+      throw new ValidationError("The new end must be in the future. To end it now, choose Now.");
+    }
+    if (input.until.getTime() >= currentEnd) throw new ValidationError("The new end must be earlier than the current end.");
+  }
+  const action = input.until === null ? "billing.lock_override_end" : "billing.lock_override_shorten";
+  // Sequential: writes in this transaction.
+  for (const before of active) {
+    if (before.until.getTime() <= until.getTime()) continue;
+    const [after] = await tx.update(billingLockOverrides).set({ until }).where(eq(billingLockOverrides.id, before.id)).returning();
+    await recordAudit(tx, { actor, action, entityType: "billing_lock_override", entityId: before.id, before, after: { ...after, ...ownRecord(actor, userId) }, reason });
+  }
 }

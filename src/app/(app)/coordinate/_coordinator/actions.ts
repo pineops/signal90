@@ -4,7 +4,7 @@ import { assignPerson, liftVendorRestriction, markNoShow, removePerson, restrict
 import { approveAddressReview } from "@/domain/addresses/review";
 import { assignReplacement, cancelOffer } from "@/domain/assignments/giveaway";
 import { changeTurnDeadline, setDetailTurnLength } from "@/domain/assignments/backup-turn-change";
-import { overrideBillingLock } from "@/domain/billing/lock";
+import { endBillingLockOverride, overrideBillingLock } from "@/domain/billing/lock";
 import { coordinatorCloseInvoice } from "@/domain/billing/payments";
 import { editDeputyNote, retireDeputyNote, reviewDeputyNote } from "@/domain/deputy-notes/deputy-notes";
 import { ValidationError } from "@/domain/errors";
@@ -653,6 +653,20 @@ export async function liftLockAction(input: { userId: string; days: number; reas
     const until = agencyDateOnly(addDays(agencyDayKey(new Date()), input.days), "start")!;
     await overrideBillingLock(actor, tx, input.userId, { reason: input.reason, until });
     return { ok: true, message: `Lock lifted until midnight at the end of ${keyDay(addDays(agencyDayKey(new Date()), input.days - 1))}. The person was told.` };
+  });
+}
+
+/** Ends a lifted lock now (`days` 0), or moves its end earlier to midnight after the chosen number of days. */
+export async function changeLiftAction(input: { userId: string; days: number; reason: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    if (!Number.isInteger(input.days) || input.days < 0 || input.days > 30) throw new ValidationError("Choose when the lift ends.");
+    const today = agencyDayKey(new Date());
+    const until = input.days === 0 ? null : agencyDateOnly(addDays(today, input.days), "start")!;
+    await endBillingLockOverride(actor, tx, input.userId, { reason: input.reason, until });
+    return {
+      ok: true,
+      message: input.days === 0 ? "Lift ended. The lock applies again now." : `Lift now ends at midnight at the end of ${keyDay(addDays(today, input.days - 1))}.`,
+    };
   });
 }
 

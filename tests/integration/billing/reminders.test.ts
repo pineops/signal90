@@ -11,7 +11,7 @@ import { assignments, auditLog, billingLockOverrides, invoices, jobs, notificati
 import type { Actor } from "@/domain/actor";
 import { eligibilityFor } from "@/domain/assignments/signup";
 import { billAssignment } from "@/domain/billing/bill";
-import { loadUnbilled, lockedPeople, overrideBillingLock, realBillingLockReader } from "@/domain/billing/lock";
+import { endBillingLockOverride, liftedLocks, loadUnbilled, lockedPeople, overrideBillingLock, realBillingLockReader } from "@/domain/billing/lock";
 import { applyResponsibility, markPaid } from "@/domain/billing/payments";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { createInvoice } from "@/domain/invoices/invoices";
@@ -243,6 +243,61 @@ describe("billing lock, overrides and reminders", () => {
       // the short one has expired but the long one is still the newest unexpired
       expect((await lock(p.userId, new Date(AFTER.getTime() + 2 * HOUR))).locked).toBe(false);
       expect((await lock(p.userId, new Date(AFTER.getTime() + 11 * DAY))).locked).toBe(true);
+    });
+  });
+
+  describe("ending or shortening a lift", () => {
+    const lift = (userId: string, reason: string, until: Date, at = AFTER) => tx((t) => overrideBillingLock(fx.coord, t, userId, { reason, until }, at));
+    const end = (actor: Actor, userId: string, input: { reason: string; until: Date | null }) => tx((t) => endBillingLockOverride(actor, t, userId, input, AFTER));
+    const changes = async (userId: string) => {
+      const ids = (await get().db.select({ id: billingLockOverrides.id }).from(billingLockOverrides).where(eq(billingLockOverrides.userId, userId))).map((r) => r.id);
+      const rows = await get().db.select().from(auditLog).where(eq(auditLog.entityType, "billing_lock_override"));
+      return rows.filter((r) => ids.includes(r.entityId!) && r.action !== "billing.lock_override");
+    };
+
+    test("ending now ends every unexpired lift for the person, audited with the reason; personnel cannot", async () => {
+      const p = await person();
+      await put(p.userId);
+      await lift(p.userId, "long", new Date(AFTER.getTime() + 10 * DAY), new Date(AFTER.getTime() - 2 * HOUR));
+      await lift(p.userId, "short", new Date(AFTER.getTime() + DAY), new Date(AFTER.getTime() - HOUR));
+      expect((await lock(p.userId)).locked).toBe(false);
+
+      await expect(end(p, p.userId, { reason: "mine", until: null })).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(end(fx.coord, p.userId, { reason: " ", until: null })).rejects.toThrow("Give a reason for the change.");
+      await end(fx.coord, p.userId, { reason: "Paperwork arrived", until: null });
+      expect((await lock(p.userId)).locked).toBe(true);
+      expect((await lock(p.userId, new Date(AFTER.getTime() + 5 * DAY))).locked).toBe(true);
+      const rows = await get().db.select().from(billingLockOverrides).where(eq(billingLockOverrides.userId, p.userId));
+      expect(rows.every((r) => r.until.getTime() === AFTER.getTime())).toBe(true);
+      const audits = await changes(p.userId);
+      expect(audits.map((a) => a.action)).toEqual(["billing.lock_override_end", "billing.lock_override_end"]);
+      expect(audits.every((a) => a.reason === "Paperwork arrived" && a.actorUserId === fx.coord.userId)).toBe(true);
+      // Nothing is lifted any more, so there is nothing to end.
+      await expect(end(fx.coord, p.userId, { reason: "again", until: null })).rejects.toThrow("This person's lock is not lifted.");
+    });
+
+    test("a lift can be given an earlier end, never a later one or one already past", async () => {
+      const p = await person();
+      await put(p.userId);
+      await lift(p.userId, "Vendor paperwork", new Date(AFTER.getTime() + 10 * DAY));
+      await expect(end(fx.coord, p.userId, { reason: "Longer", until: new Date(AFTER.getTime() + 20 * DAY) })).rejects.toThrow("The new end must be earlier than the current end.");
+      await expect(end(fx.coord, p.userId, { reason: "Past", until: new Date(AFTER.getTime() - HOUR) })).rejects.toThrow("The new end must be in the future. To end it now, choose Now.");
+      await end(fx.coord, p.userId, { reason: "Two days is enough", until: new Date(AFTER.getTime() + 2 * DAY) });
+      expect((await lock(p.userId, new Date(AFTER.getTime() + DAY))).locked).toBe(false);
+      expect((await lock(p.userId, new Date(AFTER.getTime() + 3 * DAY))).locked).toBe(true);
+      expect((await changes(p.userId)).map((a) => ({ action: a.action, reason: a.reason }))).toEqual([{ action: "billing.lock_override_shorten", reason: "Two days is enough" }]);
+    });
+
+    test("the lifted list shows each person with an unexpired lift, its latest end and newest reason", async () => {
+      const p = await person();
+      const q = await person();
+      await lift(p.userId, "first", new Date(AFTER.getTime() + 10 * DAY), new Date(AFTER.getTime() - 2 * HOUR));
+      await lift(p.userId, "second", new Date(AFTER.getTime() + DAY), new Date(AFTER.getTime() - HOUR));
+      await lift(q.userId, "expired", new Date(AFTER.getTime() - HOUR), new Date(AFTER.getTime() - 2 * DAY));
+      const list = await tx((t) => liftedLocks(fx.coord, t, AFTER));
+      expect(list.find((l) => l.userId === p.userId)).toMatchObject({ until: new Date(AFTER.getTime() + 10 * DAY), reason: "second" });
+      expect(list.some((l) => l.userId === q.userId)).toBe(false);
+      await expect(tx((t) => liftedLocks(p, t, AFTER))).rejects.toBeInstanceOf(ForbiddenError);
     });
   });
 
