@@ -314,7 +314,7 @@ export async function mayGetSignInCode(db: Db, userId: string): Promise<boolean>
 
 /** Whether this role must enter an emailed code at sign-in (Security settings). Admins always must. */
 export function signInCodeRequired(role: string, codes: AgencySettings["security"]["signInCodes"]): boolean {
-  if (role === "coordinator" || role === "personnel" || role === "vendor") return codes[role];
+  if (role === "coordinator" || role === "assistant_coordinator" || role === "personnel" || role === "vendor") return codes[role];
   return true;
 }
 

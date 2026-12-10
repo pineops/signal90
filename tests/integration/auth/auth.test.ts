@@ -1077,7 +1077,7 @@ describe("authentication", () => {
   describe("sign-in codes per role", () => {
     const codes = (o: Partial<Record<"coordinator" | "personnel" | "vendor", boolean>>) => ({
       ...DEFAULT_SETTINGS.security,
-      signInCodes: { admin: true as const, coordinator: true, personnel: true, vendor: true, ...o },
+      signInCodes: { admin: true as const, coordinator: true, assistant_coordinator: true, personnel: true, vendor: true, ...o },
     });
     const authWith = (security: ReturnType<typeof codes>) => createAuth({ db: get().db, emailSender: { send: (m) => getEmailSender().send(m) }, security });
     let vendorId: string;
@@ -1094,7 +1094,7 @@ describe("authentication", () => {
     }
 
     test("every role needs a code by default, admins included", () => {
-      expect(DEFAULT_SETTINGS.security.signInCodes).toEqual({ admin: true, coordinator: true, personnel: true, vendor: true });
+      expect(DEFAULT_SETTINGS.security.signInCodes).toEqual({ admin: true, coordinator: true, assistant_coordinator: true, personnel: true, vendor: true });
     });
 
     for (const role of ["coordinator", "personnel", "vendor"] as const) {

@@ -26,7 +26,7 @@ export default async function SecurityPage() {
       <Card className="max-w-240">
         <CardTitle>Require emailed sign-in codes</CardTitle>
         <p className="m-0 text-muted">After the password, each person enters a 6-digit code sent to their email. On for every role unless you turn it off here.</p>
-        <SignInCodesForm initial={{ coordinator: s.security.signInCodes.coordinator, personnel: s.security.signInCodes.personnel, vendor: s.security.signInCodes.vendor }} adminReason={ADMIN_CODES_REASON} />
+        <SignInCodesForm initial={{ coordinator: s.security.signInCodes.coordinator, assistant_coordinator: s.security.signInCodes.assistant_coordinator, personnel: s.security.signInCodes.personnel, vendor: s.security.signInCodes.vendor }} adminReason={ADMIN_CODES_REASON} />
       </Card>
       <Card className="max-w-240">
         <CardTitle>Codes, devices and passwords</CardTitle>

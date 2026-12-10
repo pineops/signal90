@@ -106,7 +106,7 @@ export const DEFAULT_SETTINGS: AgencySettings = {
     emailCodeAttempts: 5,
     trustedDeviceDays: 30,
     passwordMinLength: 12,
-    signInCodes: { admin: true, coordinator: true, personnel: true, vendor: true },
+    signInCodes: { admin: true, coordinator: true, assistant_coordinator: true, personnel: true, vendor: true },
   },
 };
 

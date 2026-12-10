@@ -207,6 +207,7 @@ export const agencySettingsSchema = z.object({
     signInCodes: z.object({
       admin: z.literal(true, { error: ADMIN_CODES_MESSAGE }),
       coordinator: z.boolean(),
+      assistant_coordinator: z.boolean(),
       personnel: z.boolean(),
       vendor: z.boolean(),
     }),
