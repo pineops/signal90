@@ -4,7 +4,7 @@ import { assertCan } from "../auth/policy";
 import { ValidationError } from "../errors";
 import { getSettings, saveNotificationChannels } from "../settings/settings";
 import { W9S_OFF } from "../w9/in-use";
-import { agencyChannelOn, CATALOG, channelsFor, groupFor, isW9Alert, withoutW9Alerts, type AgencyChannels } from "./catalog";
+import { agencyChannelOn, CATALOG, channelsFor, expandLegacyStaff, groupFor, isW9Alert, STAFF_GROUPS, withoutW9Alerts, type AgencyChannels } from "./catalog";
 import { personalAlertTypes } from "./personal";
 import { NOTIFICATION_TYPES, type NotificationType } from "./types";
 
@@ -21,11 +21,13 @@ export async function agencyNotificationSettings(actor: Actor, tx: Tx): Promise<
 
 /**
  * Changes the switches in `patch` (type, then group, then channel) and returns them as listed. Switches not sent,
- * hidden W-9 ones included, stay as stored. While the agency does not use W-9s, a patch that sets a W-9 switch is
- * refused and nothing is saved. Coordinators and admins; audited.
+ * hidden W-9 ones included, stay as stored. The old single staff group, from a page or script older than the split,
+ * is still accepted and sets each staff group the type lists. While the agency does not use W-9s, a patch that sets
+ * a W-9 switch is refused and nothing is saved. Coordinators and admins; audited.
  */
-export async function saveAgencyNotifications(actor: Actor, tx: Tx, patch: AgencyChannels): Promise<AgencyChannels> {
+export async function saveAgencyNotifications(actor: Actor, tx: Tx, sent: AgencyChannels): Promise<AgencyChannels> {
   assertCan(actor, "settings.notifications");
+  const patch = expandLegacyStaff(sent);
   // Settled on the locked settings row, so a save turning W-9s off that commits first governs this one.
   let w9Enabled = true;
   const saved = await saveNotificationChannels(actor, tx, patch, (locked) => {
@@ -46,7 +48,7 @@ export async function agencyTurnedOff(tx: Tx, role: Role): Promise<Partial<Recor
     const group = groupFor(role, entry);
     const has = channelsFor(entry, group);
     // A staff member's own-work alert also goes out under the deputy switch (owner decision 2026-12-02).
-    const alsoDeputy = group === "staff" && entry.groups.includes("personnel") && ownWork.has(type);
+    const alsoDeputy = (STAFF_GROUPS as readonly string[]).includes(group) && entry.groups.includes("personnel") && ownWork.has(type);
     const off = (channel: "email" | "push") => has.includes(channel) && !agencyChannelOn(stored, type, group, channel) && !(alsoDeputy && agencyChannelOn(stored, type, "personnel", channel));
     const email = off("email");
     const push = off("push");

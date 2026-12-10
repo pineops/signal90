@@ -217,13 +217,15 @@ export const routes = define({
   "GET /agency/notifications": {
     tag: "Agency",
     summary: "The agency's notification switches",
-    description: "Coordinators and admins. `channels` maps a notification type to a recipient group (vendor, personnel, staff) to `{ email, push }`; anything missing is on.",
+    description:
+      "Coordinators and admins. `channels` maps a notification type to a recipient group (vendor, personnel, assistant, coordinator, admin) to `{ email, push }`; anything missing is on. Kept for older callers: a read-only `staff` value per type, listed where a staff group has a stored switch, is on only when every staff group that gets the type has it on.",
     response: z.object({ channels: anything("Type, then group, then channel.") }),
   },
   "PATCH /agency/notifications": {
     tag: "Agency",
     summary: "Turn notification switches on or off",
-    description: "Coordinators and admins. Only the switches sent change. Locked types (sign-in codes, invitations, password reset, the invoice to the vendor, the test email) cannot be turned off. While the agency does not use W-9s, a request that sets a W-9 switch is refused and nothing changes.",
+    description:
+      "Coordinators and admins. Groups: vendor, personnel, assistant, coordinator, admin. Only the switches sent change. Kept for older callers: `staff` is still accepted and sets every staff group (assistant, coordinator, admin) the type has; sent with a staff group named for the same type it is ignored, so a read sent back changes nothing. The reply has the same read-only `staff` value as a read. Locked types (sign-in codes, invitations, password reset, the invoice to the vendor, the test email) cannot be turned off. While the agency does not use W-9s, a request that sets a W-9 switch is refused and nothing changes.",
     body: z.object({ channels: z.record(z.string(), z.record(z.string(), z.object({ email: z.boolean().optional(), push: z.boolean().optional() }))) }),
     response: z.object({ channels: anything("Type, then group, then channel.") }),
   },

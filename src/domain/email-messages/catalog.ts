@@ -109,7 +109,7 @@ const SPECIAL = {
   "settings.email_replaced": {
     group: "Sign-in and account",
     label: "Email server replaced",
-    who: GROUP_LABEL.staff,
+    who: GROUP_LABEL.admin,
     when: CATALOG["settings.email_replaced"].description,
     subject: "{{alert.title}}",
     body: ALERT_BODY,

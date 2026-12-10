@@ -66,9 +66,9 @@ function TypeText({ entry }: Readonly<{ entry: CatalogEntry }>) {
 }
 
 /**
- * Management > Notifications: Email and Push per notification type and recipient group. A table on desktop (type
- * rows, group columns); one card per type on a phone. Each switch saves on its own and goes back if the save fails.
- * W-9 alerts are left out while the agency does not use W-9s (`w9s` false).
+ * Management > Notifications: Email and Push per notification type and recipient group. A table on a wide screen
+ * (type rows, group columns); one block per type on a phone or tablet. Each switch saves on its own and goes back if
+ * the save fails. W-9 alerts are left out while the agency does not use W-9s (`w9s` false).
  */
 export function NotificationMatrix({ initial, w9s }: Readonly<{ initial: AgencyChannels; w9s: boolean }>) {
   const shown = listedTypes(w9s);
@@ -130,8 +130,8 @@ export function NotificationMatrix({ initial, w9s }: Readonly<{ initial: AgencyC
               </h2>
             </div>
 
-            {/* Desktop: type rows, group columns. */}
-            <table className="hidden w-full table-fixed border-collapse text-body md:table">
+            {/* Wide screens: type rows, group columns. Nine switch columns need a large screen to stay 44 px wide. */}
+            <table className="hidden w-full table-fixed border-collapse text-body lg:table">
               <colgroup>
                 <col className="w-[40%]" />
                 {COLUMNS.flatMap((c) => c.channels.map((ch) => <col key={`${c.group}-${ch}`} />))}
@@ -175,8 +175,8 @@ export function NotificationMatrix({ initial, w9s }: Readonly<{ initial: AgencyC
               </tbody>
             </table>
 
-            {/* Phone: one block per type, a line per group that gets it. */}
-            <ul className="m-0 flex list-none flex-col p-0 md:hidden">
+            {/* Phones and tablets: one block per type, a line per group that gets it. */}
+            <ul className="m-0 flex list-none flex-col p-0 lg:hidden">
               {rows.map(([key, entry]) => (
                 <li key={key} className="flex flex-col gap-2 border-t border-divider px-4 py-3 first:mt-3">
                   <TypeText entry={entry} />

@@ -11,7 +11,7 @@ import { assertCan } from "../auth/policy";
 import { isAgencyStaff } from "../auth/roles";
 import { ForbiddenError, ValidationError } from "../errors";
 import { encryptSecret } from "@/lib/crypto/secrets";
-import { agencyChannelsProblem, type AgencyChannels } from "../notifications/catalog";
+import { agencyChannelsProblem, expandLegacyStaff, type AgencyChannels } from "../notifications/catalog";
 import { cleanChangedPhone } from "../phone";
 import { detailReminderHoursSchema } from "../jobs/reminder-choices";
 import { backupTurnProblems, legacyTurnKeys, sortTurns, turnOrderProblems, turnsFromLegacy } from "./backup-turns";
@@ -22,11 +22,15 @@ import { currentMode } from "@/db/client";
 
 const int = z.number().int();
 
-/** Agency Email and Push switches per notification type and recipient group; anything missing is on. */
+/**
+ * Agency Email and Push switches per notification type and recipient group; anything missing is on. Switches stored
+ * under the old single staff group (0.18.0, until migration 0069 moves them) read as the staff groups the type lists.
+ */
 const notificationChannelsSchema = z
   .record(z.string(), z.record(z.string(), z.object({ email: z.boolean().optional(), push: z.boolean().optional() }).strict()))
+  .transform((v) => expandLegacyStaff(v as AgencyChannels))
   .superRefine((v, ctx) => {
-    const problem = agencyChannelsProblem(v as AgencyChannels);
+    const problem = agencyChannelsProblem(v);
     if (problem) ctx.addIssue({ code: "custom", message: problem });
   });
 const hours = int.min(0).max(24 * 365);

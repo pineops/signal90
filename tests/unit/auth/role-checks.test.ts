@@ -7,7 +7,6 @@ const SKIP = ["src/domain/auth/policy.ts", "src/domain/auth/roles.ts"];
 
 /** Hand-written coordinator and admin pairs that a later task owns. Each task deletes its entries. */
 const ALLOWED: string[] = [
-  "src/domain/notifications/catalog.ts", // Task 15
   "src/domain/notifications/personal.ts", // Task 18
 ];
 

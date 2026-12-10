@@ -33,6 +33,31 @@ describe("/api/v1/agency/notifications", () => {
     expect((await read.json()).data.channels).toEqual({ "job.reactivated": { vendor: { email: false } } });
   });
 
+  // Controller ruling 3: older callers still send and read the staff group.
+  test("the old staff group is still accepted on PATCH for every staff group, and read back as a read-only value", async () => {
+    const res = await patch(coord, { channels: { "access_review.reminder": { staff: { email: false } }, "invoice.review_waiting": { staff: { push: false } } } });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await channels()).toMatchObject({
+      "access_review.reminder": { coordinator: { email: false }, admin: { email: false } },
+      "invoice.review_waiting": { assistant: { push: false }, coordinator: { push: false }, admin: { push: false } },
+    });
+    expect((await channels())["access_review.reminder"]).not.toHaveProperty("staff");
+    expect((await res.json()).data.channels["invoice.review_waiting"]).toEqual({ assistant: { push: false }, coordinator: { push: false }, admin: { push: false }, staff: { push: false } });
+
+    // On only when every staff group that has the type is on.
+    expect((await patch(coord, { channels: { "invoice.review_waiting": { assistant: { push: true }, coordinator: { push: true } } } })).status).toBe(200);
+    const read = async () => (await (await call(GET, "/api/v1/agency/notifications", { headers: bearer(coord) })).json()).data.channels;
+    expect((await read())["invoice.review_waiting"]).toEqual({ assistant: { push: true }, coordinator: { push: true }, admin: { push: false }, staff: { push: false } });
+    expect((await patch(coord, { channels: { "invoice.review_waiting": { admin: { push: true } } } })).status).toBe(200);
+    expect((await read())["invoice.review_waiting"]).toEqual({ assistant: { push: true }, coordinator: { push: true }, admin: { push: true }, staff: { push: true } });
+
+    // Sending a read back unchanged changes nothing.
+    expect((await patch(coord, { channels: { "invoice.review_waiting": { admin: { push: false } } } })).status).toBe(200);
+    const before = await channels();
+    expect((await patch(coord, { channels: await read() })).status).toBe(200);
+    expect(await channels()).toEqual(before);
+  });
+
   test("a locked type cannot be turned off: 400 and nothing changes", async () => {
     const before = await channels();
     const res = await patch(coord, { channels: { "auth.sign_in_code": { personnel: { email: false } } } });
