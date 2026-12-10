@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { rateDollars } from "@/domain/jobs/rate";
 import Link from "next/link";
 import { withTx } from "@/ui/shell/request";
+import { can } from "@/domain/auth/policy";
 import { liftedLocks, type LiftedLock } from "@/domain/billing/lock";
 import { coordinatorTodo, type CoordinatorTodo } from "@/domain/coordinator/views";
 import { waitingText } from "@/domain/invoices/batch";
@@ -332,7 +333,10 @@ export default async function TodoPage() {
   const actor = await coordinatorActor();
   const shell = await loadShell();
   const now = new Date();
-  const [t, lifted] = await withTx(async (tx) => [await coordinatorTodo(actor, tx, now), await liftedLocks(actor, tx, now)] as const);
+  // Only someone who may change lifts sees them; anyone else who opens To-do gets the page without the list.
+  const [t, lifted] = await withTx(
+    async (tx) => [await coordinatorTodo(actor, tx, now), can(actor, "billing.overrideLock") ? await liftedLocks(actor, tx, now) : []] as const,
+  );
   const first = shell?.profile.name.split(" ")[0] ?? "";
   const total = todoCount(t);
 
