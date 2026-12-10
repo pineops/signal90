@@ -43,7 +43,7 @@ export function settingsAlertFor(problem: SettingsProblem, role: string): { body
 }
 
 /**
- * Tells coordinators and admins what to set, once per person until they read it. It commits in its own
+ * Tells the staff what to set (or whom to ask), once per person until they read it. It commits in its own
  * transaction: the caller's transaction rolls back with the error that follows, and the alert must outlive it.
  */
 async function alertSettingsIncomplete(problem: SettingsProblem): Promise<void> {

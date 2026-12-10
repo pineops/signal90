@@ -15,7 +15,7 @@ import {
 } from "@/domain/billing/payments";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
 import { formatInvoiceNumber, type Invoice } from "@/domain/invoices/invoices";
-import { audienceExceptOwner, audienceFor } from "@/domain/notifications/audiences";
+import { audienceExceptOwner } from "@/domain/notifications/audiences";
 import { agencyAllows, emit } from "@/domain/notifications/notify";
 import { getSettings } from "@/domain/settings/settings";
 import { queueEmail } from "@/jobs/boss";
@@ -105,7 +105,7 @@ export async function reportNonPayment(actor: Actor, tx: Tx, invoiceId: string, 
   await emit(
     tx,
     {
-      recipients: (await audienceFor(tx, "payment_issue.opened")).filter((id) => id !== actor.userId),
+      recipients: await audienceExceptOwner(tx, "payment_issue.opened", inv.payeeUserId),
       type: "payment_issue.opened",
       title: "Non-payment reported",
       body: `${payee?.name ?? "A deputy"} reports not being paid on invoice ${formatInvoiceNumber(s.invoiceNumberPrefix, inv.number)}.${noteSuffix(text)}`,

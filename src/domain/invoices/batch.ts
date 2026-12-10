@@ -736,7 +736,7 @@ async function alertBatchNotMarked(batchId: string): Promise<void> {
 }
 
 /**
- * Daily tick. On a vendor's send day, when its batch is due, coordinators get one "Send invoices" alert listing
+ * Daily tick. On a vendor's send day, when its batch is due, the staff get one "Send invoices" alert listing
  * the vendors. Returns the number of vendor batches in the alert.
  */
 export async function invoiceBatchesDueTick(now: Date): Promise<number> {

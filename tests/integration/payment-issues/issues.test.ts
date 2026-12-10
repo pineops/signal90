@@ -69,9 +69,9 @@ describe("payment issues", () => {
     );
   });
 
-  async function mk(o: { since?: Date; vendorPaid?: boolean } = {}) {
+  async function mk(o: { since?: Date; vendorPaid?: boolean; payee?: Actor } = {}) {
     const { db } = get();
-    const person = await fx.person();
+    const person = o.payee ?? (await fx.person());
     const { job, positionId } = await fx.mkJob();
     const [a] = await db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: person.userId, status: "billed" }).returning();
     const created = await tx((t) => createInvoice(t, { assignmentId: a.id, minutes: 360, rateCents: 7000, status: "sent" }));
@@ -94,6 +94,21 @@ describe("payment issues", () => {
     const issue = await tx((t) => reportNonPayment(m.person, t, m.inv.id, "Never arrived", o.since ?? SINCE));
     return { ...m, issue };
   };
+
+  test("a coordinator who reports non-payment on their own invoice still gets the alert; an assistant does not", async () => {
+    const { db } = get();
+    const own = (await makeUser(db, "coordinator", "iss-own-coord@example.test")).actor;
+    const asst = (await makeUser(db, "assistant_coordinator", "iss-own-asst@example.test")).actor;
+    const byCoord = await mk({ vendorPaid: true, payee: own });
+    await tx((t) => reportNonPayment(own, t, byCoord.inv.id, undefined, SINCE));
+    expect(await inbox(own.userId, "payment_issue.opened")).toHaveLength(1);
+    // The assistant is staff, so the coordinator's report reached them; their own report does not.
+    expect(await inbox(asst.userId, "payment_issue.opened")).toHaveLength(1);
+    const byAsst = await mk({ vendorPaid: true, payee: asst });
+    await tx((t) => reportNonPayment(asst, t, byAsst.inv.id, undefined, SINCE));
+    expect(await inbox(asst.userId, "payment_issue.opened")).toHaveLength(1);
+    expect(await inbox(own.userId, "payment_issue.opened")).toHaveLength(2);
+  });
 
   test("reporting is refused inside the vendor's response time and allowed on day 30", async () => {
     const { inv, person } = await mk();

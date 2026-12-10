@@ -38,7 +38,7 @@ describe("staff audiences follow the catalog groups", () => {
     expect(new Set(await run((tx) => audienceFor(tx, "invoice.review_waiting")))).toEqual(new Set([asst.userId, asst2.userId, coord.userId, admin.userId]));
   });
 
-  test("the access review reminder never creates an assistant's inbox row", async () => {
+  test("the catalog audience for the access review reminder leaves out assistants", async () => {
     const ids = await run((tx) => audienceFor(tx, "access_review.reminder"));
     expect(ids).not.toContain(asst.userId);
     expect(new Set(ids)).toEqual(new Set([coord.userId, admin.userId]));
