@@ -278,10 +278,12 @@ export async function decideQualificationRequest(
   decision: { approve: boolean; reason?: string },
 ): Promise<QualificationRequest> {
   assertCan(actor, "qualification.manage");
-  const [before] = await tx.select().from(qualificationRequests).where(eq(qualificationRequests.id, requestId));
+  // Locked until commit: a second coordinator deciding the same request waits here, then sees it decided.
+  const [before] = await tx.select().from(qualificationRequests).where(eq(qualificationRequests.id, requestId)).for("update");
   if (!before) throw new NotFoundError("Request not found.");
   if (before.status !== "pending") {
-    throw new RuleViolation([{ check: "qualification_request.pending", ok: false, message: "This request was already decided." }]);
+    const message = "This request was already decided.";
+    throw new RuleViolation([{ check: "qualification_request.pending", ok: false, message }], message);
   }
   await assertCanTouchUser(actor, tx, before.userId);
   const reason = decision.reason?.trim() || null;
