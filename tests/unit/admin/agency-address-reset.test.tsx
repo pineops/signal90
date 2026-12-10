@@ -31,4 +31,12 @@ describe("Set mailing addresses to the agency address", () => {
     expect(s.text()).toContain("1 deputy, 1 coordinator and 1 admin.");
     expect(s.text()).not.toContain("Admin accounts are not changed.");
   });
+
+  test("when no counted role changes, the confirmation gives the total instead of an empty list", () => {
+    preview = { address: "1 Agency Way", toChange: 1, key: "k", roles: { personnel: 0, coordinator: 0, admin: 0 } };
+    const s = mount(AgencyAddressReset, { agencyAddress: "1 Agency Way", admin: false }, []);
+    s.click("Set deputies and coordinators to the agency address");
+    expect(s.text()).toContain("1 account. Addresses set by hand are replaced.");
+    expect(s.text()).not.toContain("undefined");
+  });
 });

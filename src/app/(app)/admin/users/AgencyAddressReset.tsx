@@ -7,13 +7,14 @@ import { plural } from "../../_personnel/format";
 import type { AgencyAddressPreview } from "@/domain/users/staff-access";
 import { agencyAddressPreviewAction, setAllToAgencyAddressAction } from "./user-actions";
 
-/** "5 deputies and 2 coordinators.": who the confirmed change covers, by role. */
-function rolesText(roles: AgencyAddressPreview["roles"]): string {
+/** "5 deputies and 2 coordinators.": who the confirmed change covers, by role; "1 account." when no role counted changes. */
+function rolesText(roles: AgencyAddressPreview["roles"], total: number): string {
   const parts = [
     roles.personnel ? plural(roles.personnel, "deputy", "deputies") : null,
     roles.coordinator ? plural(roles.coordinator, "coordinator", "coordinators") : null,
     roles.admin ? plural(roles.admin, "admin", "admins") : null,
   ].filter((p): p is string => p !== null);
+  if (parts.length === 0) return `${plural(total, "account", "accounts")}.`;
   if (parts.length === 1) return `${parts[0]}.`;
   const head = parts.slice(0, -1).join(", ");
   return `${head} and ${parts.at(-1)}.`;
@@ -69,7 +70,7 @@ export function AgencyAddressReset({ agencyAddress, admin }: Readonly<{ agencyAd
         Set {plural(target.toChange, "mailing address", "mailing addresses")} to the agency address?
       </p>
       <p id="agency-address-detail" className="m-0 text-sm">
-        {rolesText(target.roles)} Addresses set by hand are replaced. {admin ? "" : "Admin accounts are not changed. "}Vendors and deactivated accounts are never changed. Each change is kept in the audit log.
+        {rolesText(target.roles, target.toChange)} Addresses set by hand are replaced. {admin ? "" : "Admin accounts are not changed. "}Vendors and deactivated accounts are never changed. Each change is kept in the audit log.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" busy={busy} ref={first} onClick={() => run(() => setAllToAgencyAddressAction(target.key), close)}>
