@@ -27,3 +27,26 @@ test("no page or shell file compares a role with coordinator or admin by hand", 
   const offenders = [...files("src/app"), ...files("src/ui")].filter((f) => PAIR.test(readFileSync(f, "utf8")));
   expect(offenders).toEqual([]);
 });
+
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`redirect:${to}`);
+  },
+  forbidden: () => {
+    throw new Error("forbidden");
+  },
+}));
+
+test("managementActor refuses an assistant coordinator while coordinatorActor admits one", async () => {
+  const { loadShell } = await import("@/ui/shell/load-shell");
+  const { coordinatorActor } = await import("../../../src/app/(app)/coordinate/_coordinator/session");
+  const { managementActor } = await import("../../../src/app/(app)/admin/_admin/session");
+  const asRole = (role: string) => vi.mocked(loadShell).mockResolvedValue({ actor: { role } } as never);
+  asRole("assistant_coordinator");
+  await expect(coordinatorActor()).resolves.toMatchObject({ role: "assistant_coordinator" });
+  await expect(managementActor()).rejects.toThrow("redirect:/");
+  for (const r of ["coordinator", "admin"]) {
+    asRole(r);
+    await expect(managementActor()).resolves.toMatchObject({ role: r });
+  }
+});
