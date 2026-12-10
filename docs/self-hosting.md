@@ -406,6 +406,12 @@ update, use `scripts/revert.sh` instead (section 6, "Undoing an update").
        rm -rf "$restore"
        sudo shred -u /root/extra-duty-backup.key
 
+Over an existing database, `pg_restore --clean` prints 3 errors like `cannot drop inherited constraint "..." of
+relation "job_common"` (or of a `queue_stats_<date>` table) and ends with `errors ignored on restore: 3`. They are
+harmless. Those tables belong to the background job queue (pg-boss) and are partitioned, so their constraints cannot
+be dropped one by one; the tables themselves are still dropped and rebuilt from the backup. A restore onto a fresh
+database does not print them.
+
 The second `tar` line puts the live files back into the files folder with their names and owner (the app's user,
 1000). With `FILES_PATH` you can unpack into that folder directly instead
 (`tar -xzf "$restore/files.tar.gz" -C <FILES_PATH>`, then `chown -R 1000:1000 <FILES_PATH>`).
