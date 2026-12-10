@@ -304,7 +304,9 @@ export function RequestForm({
             <FormField label="Hourly rate" hint="Optional. Dollars an hour; the coordinator sets it when blank.">
               <Input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} data-numeric />
             </FormField>
-          ) : null}
+          ) : (
+            <p className="m-0 text-sm text-muted">Your agency sets the hourly rate.</p>
+          )}
         </Card>
 
         <Card>

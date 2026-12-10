@@ -114,7 +114,7 @@ export type VendorRequestInput = {
   notes?: string | null;
   startAt: Date;
   endAt: Date;
-  /** Honored only when the `vendorCanSetRate` setting is on. */
+  /** Only while the `vendorCanSetRate` setting is on; a rate sent while it is off is refused. */
   rateCents?: Cents | null;
   /** Defaults to one position of the default position type. */
   positions?: PositionInput[];
@@ -183,6 +183,8 @@ export async function submitRequest(actor: Actor, tx: Tx, input: VendorRequestIn
   const vendorId = vendor.id;
 
   const settings = await getSettings(tx);
+  // Refused, not dropped: a form opened before the agency turned this off must not lose the rate without a word.
+  if (!settings.vendorCanSetRate && input.rateCents != null) throw new ValidationError("Your agency sets the hourly rate. Clear the Hourly rate and send the request again.");
   const dates = input.dates ? expandDates(input.dates, agencyDayKey(input.startAt)) : null;
   const starts = dates ? previewBulk(input, dates, input.overrides, settings).map((p) => p.startAt) : [input.startAt];
   // Coordinators submitting for a vendor are not held to the vendor notice.
@@ -209,7 +211,7 @@ export async function submitRequest(actor: Actor, tx: Tx, input: VendorRequestIn
     notes: input.notes ?? null,
     startAt: input.startAt,
     endAt: input.endAt,
-    rateCents: settings.vendorCanSetRate ? (input.rateCents ?? null) : null,
+    rateCents: input.rateCents ?? null,
     positions,
     opsPlanRequired: false,
     opsPlanDueAt: null,

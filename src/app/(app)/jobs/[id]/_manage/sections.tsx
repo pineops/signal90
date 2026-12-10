@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { DetailEvent } from "@/domain/assignments/history";
 import type { JobDisplayStatus } from "@/domain/jobs/status";
 import { cancelRequestReason } from "@/domain/vendor-portal/rules";
+import { requestRateNote } from "@/domain/jobs/rate";
 import { MAX_FILE_BYTES } from "@/domain/files/files";
 import { jobHref } from "@/domain/links";
 import { agencyDateParts, agencyDayKey } from "@/domain/time/agency-time";
@@ -230,13 +231,16 @@ function RequestDates({ c }: Readonly<{ c: DetailContext }>) {
 
 /** A vendor's request to approve or decline, and the changes a vendor asked for. */
 export function VendorAsks({ c }: Readonly<{ c: DetailContext }>) {
-  const { job, admin } = c.d;
+  const { job, admin, options } = c.d;
+  const vendor = options.vendors.find((v) => v.id === job.vendorId);
+  const rateNote = vendor ? requestRateNote(job.rateCents, vendor.defaultRateCents ?? options.agencyDefaultRateCents) : null;
   return (
     <>
       {job.state === "requested" ? (
         <Card tone="accent">
           <CardTitle>Vendor request</CardTitle>
           <p className="m-0 text-sm text-muted">Approving publishes it under the normal release rules. Declining tells the vendor your reason.</p>
+          {rateNote ? <Notice tone="info">{rateNote}</Notice> : null}
           <RequestDates c={c} />
           <RequestDecision jobId={job.id} dates={Math.max(1, admin.seriesCount)} />
         </Card>

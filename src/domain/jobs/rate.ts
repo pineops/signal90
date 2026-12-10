@@ -14,6 +14,15 @@ export function rateDollars(c: Cents): string {
   return c % 100 === 0 ? `$${whole}` : `$${whole}.${String(c % 100).padStart(2, "0")}`;
 }
 
+/**
+ * On a vendor request, the rate it carries when that is not the vendor's default, such as a rate the vendor sent while
+ * vendors could set it, kept after the setting is turned off. Null at the default.
+ */
+export function requestRateNote(rateCents: Cents, defaultCents: Cents): string | null {
+  if (rateCents === defaultCents) return null;
+  return `Hourly rate on this request: ${rateDollars(rateCents)}, not this vendor's default of ${rateDollars(defaultCents)}. Edit the detail first to change it.`;
+}
+
 export function outsideRange(rate: Cents, r: RateRange): boolean {
   return (r.rateMinCents !== null && rate < r.rateMinCents) || (r.rateMaxCents !== null && rate > r.rateMaxCents);
 }
