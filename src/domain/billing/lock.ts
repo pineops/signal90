@@ -131,8 +131,11 @@ export async function activeOverride(tx: Tx, userId: string, now: Date) {
 export const realBillingLockReader: BillingLockReader = async (tx, userId, now) => {
   const s = await getSettings(tx);
   if (!s.billingLockEnabled && s.paymentAckLockMode === "off") return { locked: false, unbilledCount: 0, unacknowledgedCount: 0 };
-  const unbilled = s.billingLockEnabled ? await loadUnbilled(tx, userId, now) : [];
+  // Sent invoices first, then unbilled details: a send-back moves a sent invoice to an unbilled detail in one commit,
+  // and each read sees the newest commits. In this order a send-back committing between the reads is seen as the
+  // invoice, the detail or both, so a person locked before and after it is never read as unlocked.
   const unacknowledged = s.paymentAckLockMode === "off" ? [] : await loadSentInvoices(tx, userId);
+  const unbilled = s.billingLockEnabled ? await loadUnbilled(tx, userId, now) : [];
   const override = await activeOverride(tx, userId, now);
   return billingLockStatus({ unbilled, unacknowledged, now, s, override });
 };
