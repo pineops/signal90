@@ -16,6 +16,7 @@ import { updateSettings } from "@/domain/settings/settings";
 import { agencyInstant } from "@/domain/time/agency-time";
 import { uploadW9 } from "@/domain/w9/w9";
 import { approveCurrentW9 } from "../w9/helpers";
+import { SEND_PAUSED_MESSAGE } from "@/lib/email/provider";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
 import { byText } from "@/lib/sort";
@@ -101,6 +102,25 @@ describe("resend an invoice", () => {
     await drain();
     expect(mail.sent.map((m) => m.to)).toEqual([["ap@vendor.example", "books@vendor.example"]]);
     expect((await row(inv.id)).status).toBe("paid");
+  });
+
+  test("is refused while outgoing email is paused, and nothing is queued or recorded", async () => {
+    const { db } = get();
+    const inv = await held();
+    await db.transaction((tx) => approveInvoice(fx.coord, tx, inv.id, BILL, { send: true }));
+    await drain();
+    mail.clear();
+    const eventsBefore = (await db.select().from(invoiceEvents).where(eq(invoiceEvents.invoiceId, inv.id))).length;
+    await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: true } }));
+    try {
+      await expect(db.transaction((tx) => resendInvoice(fx.coord, tx, inv.id, {}, LATER))).rejects.toThrow(SEND_PAUSED_MESSAGE);
+    } finally {
+      await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: false } }));
+    }
+    await drain();
+    expect(mail.sent).toHaveLength(0);
+    expect(await db.select().from(invoiceEvents).where(eq(invoiceEvents.invoiceId, inv.id))).toHaveLength(eventsBefore);
+    expect(await db.select().from(auditLog).where(and(eq(auditLog.entityId, inv.id), eq(auditLog.action, "invoice.resend")))).toHaveLength(0);
   });
 
   test("is refused for an invoice never sent", async () => {

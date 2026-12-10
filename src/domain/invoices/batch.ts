@@ -15,7 +15,7 @@ import { getSettings, type AgencySettings } from "@/domain/settings/settings";
 import { agencyDayKey } from "@/domain/time/agency-time";
 import { approvedW9s, attachableFrom, readW9ForInvoiceEmail, type W9ReadAudit } from "@/domain/w9/w9";
 import { queueInvoiceBatchJob } from "@/jobs/boss";
-import { SEND_PAUSED_MESSAGE, settingsProblemMessage } from "@/lib/email/provider";
+import { settingsProblemMessage } from "@/lib/email/provider";
 import { getEmailSender } from "@/lib/email/sender";
 import { invoiceBatchValues } from "@/lib/email/templates/invoice-batch";
 import { buildEmail } from "../email-messages/store";
@@ -24,7 +24,7 @@ import { renderBatchCoverPdf } from "@/lib/pdf/batch-cover-pdf";
 import { formatMoney, renderInvoicePdf } from "@/lib/pdf/invoice-pdf";
 import type { Storage } from "@/lib/storage";
 import type { Cents } from "../types";
-import { assertInvoiceEmailReady, invoiceSettingsProblem, refuseWhilePaused } from "./email";
+import { assertInvoiceEmailReady, invoiceSettingsProblem, refuseSendWhilePaused, refuseWhilePaused } from "./email";
 import { buildInvoicePdfData, formatInvoiceNumber, loadAgencyHeader, type Invoice } from "./invoices";
 import { effectiveSchedule, isSendDay, nextSendDay, queuedSendText, type ScheduleAnchors, type SendSchedule } from "./send-schedule";
 import { assertW9sAttachable, w9Mode, w9OutsideEmail } from "../w9/in-use";
@@ -329,7 +329,7 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
   const [vendor] = await tx.select().from(vendors).where(eq(vendors.id, vendorId)).for("update");
   if (!vendor) throw new NotFoundError("Vendor not found.");
   // Nothing is marked sent while outgoing email is paused.
-  await refuseWhilePaused(tx, SEND_PAUSED_MESSAGE);
+  await refuseSendWhilePaused(tx);
   const s = await getSettings(tx);
   const [batch] = await loadBatches(tx, s, now, vendorId);
   if (!batch) throw new ValidationError(`There are no invoices ready to send to ${vendor.name}.`);

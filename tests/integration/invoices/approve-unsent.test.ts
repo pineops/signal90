@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { PDFParse } from "pdf-parse";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { assignments, auditLog, invoiceEvents, invoices, paymentMethods, users, vendors, vendorUsers } from "@/db/schema";
@@ -153,6 +154,25 @@ describe("approve without sending", () => {
       await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: false } }));
     }
     expect((await db.transaction((tx) => sendApprovedInvoice(fx.coord, tx, invoice.id, LATER))).status).toBe("sent");
+  });
+
+  test("Send now that starts while an admin is pausing email waits for the save and is refused", async () => {
+    const { db } = get();
+    const { invoice } = await held();
+    await db.transaction((tx) => approveInvoice(fx.coord, tx, invoice.id, BILL, { send: false }));
+    let send: Promise<unknown> | undefined;
+    try {
+      await db.transaction(async (tx) => {
+        await updateSettings(admin, tx, { email: { paused: true } });
+        // The send starts before the pause commits, then waits on the settings row.
+        send = db.transaction((t2) => sendApprovedInvoice(fx.coord, t2, invoice.id, LATER));
+        await waitForLockWaits(db);
+      });
+      await expect(send!).rejects.toThrow(SEND_PAUSED_MESSAGE);
+      expect(await row(invoice.id)).toMatchObject({ status: "approved_unsent", sentAt: null, emailStatus: "not_queued" });
+    } finally {
+      await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: false } }));
+    }
   });
 
   test("the vendor's setting picks the default, and each approval can override it", async () => {
