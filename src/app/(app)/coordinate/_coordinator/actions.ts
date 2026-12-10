@@ -670,7 +670,15 @@ export async function changeLiftAction(input: { userId: string; days: number; re
   });
 }
 
-type VendorWire = { name: string; contactName: string; phone: string; billingEmails: string; rate: string; notes: string };
+type VendorWire = { name: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
+
+/** Hours as typed, such as 4 or 4.5, in minutes; blank uses the agency minimum. */
+function minimumMinutes(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (!/^\d{1,2}(\.\d{1,2})?$/.test(s)) throw new ValidationError("Enter the minimum billable time in hours, such as 4 or 4.5, or leave it blank.");
+  return Math.round(Number(s) * 60);
+}
 
 function vendorInput(w: VendorWire): VendorInput {
   return {
@@ -680,6 +688,7 @@ function vendorInput(w: VendorWire): VendorInput {
     phone: w.phone || null,
     billingEmails: w.billingEmails.split(/[,\s]+/).filter(Boolean),
     defaultRateCents: parseDollars(w.rate, "The default rate"),
+    minimumBillableMinutes: minimumMinutes(w.minimumHours),
     notes: w.notes || null,
   };
 }

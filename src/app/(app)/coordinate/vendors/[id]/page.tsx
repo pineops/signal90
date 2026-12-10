@@ -91,7 +91,7 @@ function VendorCard({ rec, agencySchedule, w9s, w9Gaps, year }: Readonly<{ rec: 
           { label: "Phone", value: v.phone ? <PhoneLink phone={v.phone} /> : null },
           { label: v.billingEmails.length > 1 ? "Billing emails" : "Billing email", value: v.billingEmails.length ? <EmailLinks emails={v.billingEmails} /> : null },
           { label: "Default rate", value: v.defaultRateCents ? <span data-numeric>{dollars(v.defaultRateCents)}/hr</span> : "Agency default" },
-          { label: "Minimum billable", value: v.minimumBillableMinutes ? hoursText(v.minimumBillableMinutes) : null },
+          { label: "Minimum billable", value: v.minimumBillableMinutes === null ? "Agency minimum" : hoursText(v.minimumBillableMinutes) },
           { label: "Vendor type", value: rec.typeName },
           {
             label: "Invoices go",
@@ -115,7 +115,7 @@ function VendorCard({ rec, agencySchedule, w9s, w9Gaps, year }: Readonly<{ rec: 
       <div className="flex flex-wrap gap-2" id="hold">
         <EditVendor
           vendorId={v.id}
-          initial={{ name: v.name, contactName: v.contactName ?? "", phone: v.phone ?? "", billingEmails: v.billingEmails.join(", "), rate: v.defaultRateCents ? String(v.defaultRateCents / 100) : "", notes: v.notes ?? "" }}
+          initial={{ name: v.name, contactName: v.contactName ?? "", phone: v.phone ?? "", billingEmails: v.billingEmails.join(", "), rate: v.defaultRateCents ? String(v.defaultRateCents / 100) : "", minimumHours: v.minimumBillableMinutes === null ? "" : String(Math.round((v.minimumBillableMinutes / 60) * 100) / 100), notes: v.notes ?? "" }}
         />
         <PaymentHold vendorId={v.id} onHold={v.paymentHold} />
       </div>

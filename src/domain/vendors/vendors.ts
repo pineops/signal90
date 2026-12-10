@@ -14,7 +14,7 @@ import { coordinatorAudience, jobAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { agencyDayKey } from "../time/agency-time";
 import { currentJobsOf } from "../vendor-portal/holds";
-import type { Cents } from "../types";
+import type { Cents, Minutes } from "../types";
 import { geocodeAddress } from "./geocode";
 import { outsideRange, rateRangeMessage } from "../jobs/rate";
 import type { SendSchedule } from "../invoices/send-schedule";
@@ -37,6 +37,8 @@ export type VendorInput = {
   phone: string | null;
   billingEmails: string[];
   defaultRateCents: Cents | null;
+  /** Shorter details for this vendor are billed at this length; null uses the agency minimum. Optional on create. */
+  minimumBillableMinutes?: Minutes | null;
   notes: string | null;
   /** Overrides the agency's invoice send schedule; null uses the agency setting. Optional on create. */
   invoiceSendSchedule?: SendSchedule | null;
@@ -67,6 +69,15 @@ function cleanRate(v: Cents | null): Cents | null {
   if (v === null) return null;
   // Zero would make every detail unpayable; blank already means the agency default.
   if (!Number.isInteger(v) || v <= 0) throw new ValidationError("The default rate must be more than zero, or blank to use the agency default.");
+  return v;
+}
+
+/** Like the agency's own minimum: whole minutes, 0 to 24 hours. Null uses the agency minimum. */
+function cleanMinimum(v: unknown): Minutes | null {
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 24 * 60) {
+    throw new ValidationError("The minimum billable time must be 0 to 24 hours, or blank to use the agency minimum.");
+  }
   return v;
 }
 
@@ -118,6 +129,7 @@ export async function createVendor(actor: Actor, tx: Tx, input: VendorInput): Pr
       phone: cleanPhone(input.phone),
       billingEmails: cleanEmails(input.billingEmails),
       defaultRateCents: cleanRate(input.defaultRateCents),
+      minimumBillableMinutes: cleanMinimum(input.minimumBillableMinutes ?? null),
       notes: cleanText(input.notes),
     })
     .returning();
@@ -163,6 +175,7 @@ export async function updateVendor(actor: Actor, tx: Tx, id: string, input: Part
     patch.defaultRateCents = cleanRate(input.defaultRateCents);
     if (patch.defaultRateCents !== before.defaultRateCents) await assertDefaultRateInRange(tx, patch.defaultRateCents);
   }
+  if (input.minimumBillableMinutes !== undefined) patch.minimumBillableMinutes = cleanMinimum(input.minimumBillableMinutes);
   if (input.notes !== undefined) patch.notes = cleanText(input.notes);
   setInvoiceOptions(patch, input);
   if (Object.keys(patch).length === 0) return before;

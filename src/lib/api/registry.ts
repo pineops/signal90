@@ -150,6 +150,7 @@ const vendorBody = z
     phone: optText,
     billingEmails: z.array(z.string()),
     defaultRateCents: z.number().int().nullable(),
+    minimumBillableMinutes: z.number().int().min(0).max(1440).nullable(),
     notes: optText,
     invoiceSendSchedule: z.enum(["immediate", "weekly", "every_2_weeks", "monthly"]).nullable(),
     emailApprovedInvoices: z.boolean(),
@@ -166,6 +167,7 @@ const vendorCreate = z
     phone: z.string().nullable().default(null),
     billingEmails: z.array(z.string()).default([]),
     defaultRateCents: z.number().int().nullable().default(null),
+    minimumBillableMinutes: z.number().int().min(0).max(1440).nullable().default(null),
     notes: z.string().nullable().default(null),
     invoiceSendSchedule: z.enum(["immediate", "weekly", "every_2_weeks", "monthly"]).nullable().optional(),
   })
@@ -688,8 +690,15 @@ export const routes = define({
 
   // Vendors
   "GET /vendors": { tag: "Vendors", summary: "Vendors", query: z.object({ active: bool.optional(), typeId: text.optional() }).loose(), response: list("A vendor.") },
-  "POST /vendors": { tag: "Vendors", summary: "Add a vendor", body: vendorCreate, response: record("The vendor."), status: 201 },
-  "PATCH /vendors/{id}": { tag: "Vendors", summary: "Change a vendor", description: "Vendor fields, or `{ active }` alone to deactivate or reactivate.", body: vendorBody.extend({ active: z.boolean().optional() }), response: record("The vendor.") },
+  "POST /vendors": {
+    tag: "Vendors",
+    summary: "Add a vendor",
+    description: "`minimumBillableMinutes` is in minutes, 0 to 1440: shorter details for this vendor are billed at this length. Null or left out uses the agency minimum.",
+    body: vendorCreate,
+    response: record("The vendor."),
+    status: 201,
+  },
+  "PATCH /vendors/{id}": { tag: "Vendors", summary: "Change a vendor", description: "Vendor fields, or `{ active }` alone to deactivate or reactivate. `minimumBillableMinutes` is in minutes, 0 to 1440; null uses the agency minimum.", body: vendorBody.extend({ active: z.boolean().optional() }), response: record("The vendor.") },
   "GET /vendors/{id}/documents": { tag: "Vendors", summary: "A vendor's contracts and documents", response: list("A document.") },
   "POST /vendors/{id}/documents": {
     tag: "Vendors",

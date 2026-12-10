@@ -22,7 +22,7 @@ import {
 } from "../_coordinator/actions";
 import { useCoordAction } from "../_coordinator/status";
 
-type VendorFields = { name: string; contactName: string; phone: string; billingEmails: string; rate: string; notes: string };
+type VendorFields = { name: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
 
 function VendorFieldsForm({ value, onChange }: Readonly<{ value: VendorFields; onChange: (v: VendorFields) => void }>) {
   const set = (k: keyof VendorFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...value, [k]: e.target.value });
@@ -43,6 +43,9 @@ function VendorFieldsForm({ value, onChange }: Readonly<{ value: VendorFields; o
       <FormField label="Default rate per hour" hint="Blank uses the agency default.">
         <Input inputMode="decimal" value={value.rate} onChange={set("rate")} />
       </FormField>
+      <FormField label="Minimum billable time (hours)" hint="Shorter details are billed at this length. Blank uses the agency minimum.">
+        <Input inputMode="decimal" value={value.minimumHours} onChange={set("minimumHours")} maxLength={5} />
+      </FormField>
       <FormField label="Notes" hint="Coordinators only.">
         <TextArea value={value.notes} onChange={set("notes")} maxLength={4000} />
       </FormField>
@@ -53,7 +56,7 @@ function VendorFieldsForm({ value, onChange }: Readonly<{ value: VendorFields; o
 export function NewVendor() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [v, setV] = useState<VendorFields>({ name: "", contactName: "", phone: "", billingEmails: "", rate: "", notes: "" });
+  const [v, setV] = useState<VendorFields>({ name: "", contactName: "", phone: "", billingEmails: "", rate: "", minimumHours: "", notes: "" });
   const { run, busy } = useCoordAction();
   if (!open)
     return (

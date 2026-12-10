@@ -127,6 +127,23 @@ describe("vendors", () => {
     expect(await update({ invoiceSendSchedule: null, emailApprovedInvoices: false })).toMatchObject({ invoiceSendSchedule: null, emailApprovedInvoices: false });
   });
 
+  test("a vendor's minimum billable time is set on create, changed, cleared to the agency minimum and checked", async () => {
+    const { db } = get();
+    const v = await db.transaction((tx) => createVendor(coordinator, tx, { ...input("Foxtrot"), minimumBillableMinutes: 360 }));
+    expect(v.minimumBillableMinutes).toBe(360);
+    const update = (minimumBillableMinutes: unknown) => db.transaction((tx) => updateVendor(coordinator, tx, v.id, { minimumBillableMinutes } as never));
+    expect((await update(0)).minimumBillableMinutes).toBe(0);
+    expect((await update(270)).minimumBillableMinutes).toBe(270);
+    expect((await update(null)).minimumBillableMinutes).toBeNull();
+    for (const bad of [-1, 30.5, 24 * 60 + 1, "4"]) {
+      await expect(update(bad)).rejects.toThrow("The minimum billable time must be 0 to 24 hours, or blank to use the agency minimum.");
+    }
+    await expect(db.transaction((tx) => createVendor(coordinator, tx, { ...input("Golf"), minimumBillableMinutes: -60 }))).rejects.toBeInstanceOf(ValidationError);
+    expect((await db.transaction((tx) => createVendor(coordinator, tx, input("Hotel")))).minimumBillableMinutes).toBeNull();
+    const audit = await db.transaction((tx) => listAudit(coordinator, tx, { entityId: v.id }, 1));
+    expect(audit.filter((a) => a.action === "vendor.update")).toHaveLength(3);
+  });
+
   test("createVendorLogin makes a vendor user whose actor has vendorId, and invites", async () => {
     const { db } = get();
     await drain();
