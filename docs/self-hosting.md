@@ -472,13 +472,15 @@ If you run Docker through `sudo`, write
 them. The command goes through the files one by one, in the same order every time, and prints how many moved, how
 many were already on the new key, and any it could not read. If it stops part way (power loss, a closed terminal),
 run it again, with the two `read` lines first: files already on the new key are recognized and
-skipped, and a file is never left half written. A file that cannot be decrypted with the key in use (a wrong
-`FILE_MASTER_KEY`, or a file a rotation missed) also stops **Download all W-9s** part way every time, so the stored
-W-9 files cannot be deleted; the web container's log names the W-9 and the error. If it lists files it could not read, it ends with an error: restore
+skipped, and a file is never left half written. If it lists files it could not read, it ends with an error: restore
 those files from the backup and run it again. When it finishes with no errors, put the new key in `app.env` as
 `FILE_MASTER_KEY`, save it in the password manager, and start again with `docker compose up -d`. Keep the old key
 in the password manager too (not with the backups): older backups still need it. With the secrets in AWS Secrets
 Manager or Infisical, follow the steps for that source in operations.md, "Rotating FILE_MASTER_KEY".
+
+A file that cannot be decrypted with the key in use (a wrong `FILE_MASTER_KEY`, or a file a rotation missed) stops
+**Download all W-9s** part way every time, so the stored W-9 files cannot be deleted. The web container's log names
+the W-9 and the error.
 
 ## 9. A staging copy
 
