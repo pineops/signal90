@@ -9,7 +9,7 @@ import { applyResponsibility, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } f
 import { billableMinutes, invoiceTotal, lateCancelMinutes, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
 import { isBatched, queueForBatch, queuePaidSend } from "@/domain/invoices/batch";
-import { queueInvoiceEmail, queueInvoiceResend } from "@/domain/invoices/email";
+import { queueInvoiceEmail, queueInvoiceResend, refuseWhilePaused } from "@/domain/invoices/email";
 import { normalizeEmail } from "@/domain/auth/sign-in-policy";
 import { formatInvoiceNumber, type Invoice } from "@/domain/invoices/invoices";
 import { outsideRange, rateRangeMessage } from "@/domain/jobs/rate";
@@ -18,6 +18,7 @@ import { minutesBetween } from "@/domain/time/agency-time";
 import { approvedW9 } from "@/domain/w9/w9";
 import type { Cents, Minutes } from "@/domain/types";
 import { isEmail } from "@/lib/is-email";
+import { SEND_PAUSED_MESSAGE } from "@/lib/email/provider";
 import { jobHrefById } from "@/domain/link-lookup";
 import { vendorEmail } from "@/domain/payment-issues/issues";
 import { assertW9sAttachable } from "../w9/in-use";
@@ -176,6 +177,8 @@ export async function sendApprovedInvoice(actor: Actor, tx: Tx, id: string, now:
   assertCan(actor, "invoice.review");
   const inv = await lockInvoice(tx, id);
   if (!sendableLater(inv)) throw violation("not_unsent", "Only an invoice approved without sending, or a paid one never sent, can be sent this way.");
+  // Refused here, not failed later by the worker: nothing is marked sent while outgoing email is paused.
+  await refuseWhilePaused(tx, SEND_PAUSED_MESSAGE);
   const after = await release(actor, tx, id, inv.vendorId, now, confirm);
   await recordAudit(tx, { actor, action: "invoice.send", entityType: "invoice", entityId: id, before: snapshot(inv), after: snapshot(after) });
   return after;

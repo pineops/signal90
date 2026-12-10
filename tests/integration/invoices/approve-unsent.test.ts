@@ -20,6 +20,7 @@ import { updateSettings } from "@/domain/settings/settings";
 import { agencyInstant } from "@/domain/time/agency-time";
 import { vendorInvoices } from "@/domain/vendor-portal/views";
 import { updateVendor } from "@/domain/vendors/vendors";
+import { SEND_PAUSED_MESSAGE } from "@/lib/email/provider";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
 
@@ -130,6 +131,28 @@ describe("approve without sending", () => {
     await expect(db.transaction((tx) => sendApprovedInvoice(fx.coord, tx, invoice.id, LATER))).rejects.toThrow(RuleViolation);
     const deputy = await fx.person();
     await expect(db.transaction((tx) => sendApprovedInvoice(deputy, tx, other.invoice.id, LATER))).rejects.toThrow(ForbiddenError);
+  });
+
+  test("Send now is refused while outgoing email is paused, for one invoice and for a batch, and nothing changes", async () => {
+    const { db } = get();
+    const { invoice } = await held();
+    await db.transaction((tx) => approveInvoice(fx.coord, tx, invoice.id, BILL, { send: false }));
+    await db.transaction((tx) => updateVendor(fx.coord, tx, fx.otherVendorId, { invoiceSendSchedule: "weekly" }));
+    const other = await held({ vendor: fx.otherVendorId });
+    await db.transaction((tx) => approveInvoice(fx.coord, tx, other.invoice.id, BILL, { send: true }));
+    const jobsBefore = await invoiceJobs();
+    await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: true } }));
+    try {
+      await expect(db.transaction((tx) => sendApprovedInvoice(fx.coord, tx, invoice.id, LATER))).rejects.toThrow(SEND_PAUSED_MESSAGE);
+      expect(await row(invoice.id)).toMatchObject({ status: "approved_unsent", sentAt: null, emailStatus: "not_queued" });
+      const batch = { attachW9ForAll: false, missingW9: "send" as const, includeWaiting: true, reason: "Test" };
+      await expect(db.transaction((tx) => sendInvoiceBatch(fx.coord, tx, fx.otherVendorId, batch, FRIDAY))).rejects.toThrow(SEND_PAUSED_MESSAGE);
+      expect(await row(other.invoice.id)).toMatchObject({ status: "ready_to_send", sentAt: null, batchId: null });
+      expect(await invoiceJobs()).toBe(jobsBefore);
+    } finally {
+      await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: false } }));
+    }
+    expect((await db.transaction((tx) => sendApprovedInvoice(fx.coord, tx, invoice.id, LATER))).status).toBe("sent");
   });
 
   test("the vendor's setting picks the default, and each approval can override it", async () => {

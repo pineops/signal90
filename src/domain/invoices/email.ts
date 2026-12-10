@@ -275,8 +275,8 @@ export async function deliverInvoiceEmail(invoiceId: string, o: { finalAttempt: 
  * While outgoing email is paused an invoice is not kept in the outbox, where it would count as sent: it fails at once
  * with the reason, and can be sent again once email is back on. Training mode and staging keep it in the outbox.
  */
-export async function refuseWhilePaused(tx: Tx): Promise<void> {
-  if (!outboxActive() && (await getSettings(tx)).email.paused) throw new ValidationError(EMAIL_PAUSED_MESSAGE);
+export async function refuseWhilePaused(tx: Tx, message: string = EMAIL_PAUSED_MESSAGE): Promise<void> {
+  if (!outboxActive() && (await getSettings(tx)).email.paused) throw new ValidationError(message);
 }
 
 /** A send that did not reach the vendor: a DomainError fails at once; anything else retries until the final attempt. */
