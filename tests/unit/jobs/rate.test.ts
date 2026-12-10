@@ -21,6 +21,9 @@ describe("requestRateNote", () => {
   it("names a rate that is not the vendor's default, and how to change it", () => {
     expect(requestRateNote(9900, 7000)).toBe("Hourly rate on this request: $99, not this vendor's default of $70. Edit the detail first to change it.");
   });
+  it("says the vendor has no default rate when the default is $0, the agency's when none is set", () => {
+    expect(requestRateNote(9900, 0)).toBe("Hourly rate on this request: $99. This vendor has no default rate. Edit the detail first to change it.");
+  });
   it("says nothing when the request is at the default", () => {
     expect(requestRateNote(7000, 7000)).toBeNull();
   });

@@ -16,11 +16,13 @@ export function rateDollars(c: Cents): string {
 
 /**
  * On a vendor request, the rate it carries when that is not the vendor's default, such as a rate the vendor sent while
- * vendors could set it, kept after the setting is turned off. Null at the default.
+ * vendors could set it, kept after the setting is turned off. Null at the default. A default of 0 means none is set
+ * (no vendor default, and the agency default left at 0), so the note does not name $0.
  */
 export function requestRateNote(rateCents: Cents, defaultCents: Cents): string | null {
   if (rateCents === defaultCents) return null;
-  return `Hourly rate on this request: ${rateDollars(rateCents)}, not this vendor's default of ${rateDollars(defaultCents)}. Edit the detail first to change it.`;
+  const against = defaultCents === 0 ? ". This vendor has no default rate" : `, not this vendor's default of ${rateDollars(defaultCents)}`;
+  return `Hourly rate on this request: ${rateDollars(rateCents)}${against}. Edit the detail first to change it.`;
 }
 
 export function outsideRange(rate: Cents, r: RateRange): boolean {

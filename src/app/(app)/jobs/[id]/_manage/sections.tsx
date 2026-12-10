@@ -232,8 +232,8 @@ function RequestDates({ c }: Readonly<{ c: DetailContext }>) {
 /** A vendor's request to approve or decline, and the changes a vendor asked for. */
 export function VendorAsks({ c }: Readonly<{ c: DetailContext }>) {
   const { job, admin, options } = c.d;
-  const vendor = options.vendors.find((v) => v.id === job.vendorId);
-  const rateNote = vendor ? requestRateNote(job.rateCents, vendor.defaultRateCents ?? options.agencyDefaultRateCents) : null;
+  // The detail's own vendor, so an inactive one (not in the form's vendor list) still gets the note.
+  const rateNote = requestRateNote(job.rateCents, admin.vendorDefaultRateCents ?? options.agencyDefaultRateCents);
   return (
     <>
       {job.state === "requested" ? (

@@ -874,6 +874,8 @@ export type JobAdmin = {
   vendorName: string;
   vendorOnHold: boolean;
   vendorMinimumMinutes: number | null;
+  /** The detail's vendor's default hourly rate, active or not; null uses the agency default. */
+  vendorDefaultRateCents: Cents | null;
   locationName: string | null;
   locationAddress: string | null;
   locationPin: { lat: number; lng: number } | null;
@@ -983,7 +985,7 @@ async function requestDatesOf(tx: Tx, job: typeof jobs.$inferSelect, vendorMin: 
 export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<JobAdmin> {
   assertCan(actor, "job.update", { vendorId: await jobVendorId(tx, jobId) });
   const [row] = await tx
-    .select({ job: jobs, vendorName: vendors.name, hold: vendors.paymentHold, vendorMin: vendors.minimumBillableMinutes, locationName: vendorLocations.name, address: vendorLocations.address, lat: vendorLocations.lat, lng: vendorLocations.lng, typeName: sql<string>`(select name from job_types where id = ${jobs.typeId})` })
+    .select({ job: jobs, vendorName: vendors.name, hold: vendors.paymentHold, vendorMin: vendors.minimumBillableMinutes, vendorRate: vendors.defaultRateCents, locationName: vendorLocations.name, address: vendorLocations.address, lat: vendorLocations.lat, lng: vendorLocations.lng, typeName: sql<string>`(select name from job_types where id = ${jobs.typeId})` })
     .from(jobs)
     .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
     .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
@@ -1024,6 +1026,7 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
     vendorName: row.vendorName,
     vendorOnHold: row.hold,
     vendorMinimumMinutes: row.vendorMin,
+    vendorDefaultRateCents: row.vendorRate,
     locationName: row.locationName,
     locationAddress: row.address,
     locationPin: row.lat !== null && row.lng !== null ? { lat: row.lat, lng: row.lng } : null,

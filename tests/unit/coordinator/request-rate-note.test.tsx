@@ -9,15 +9,17 @@ type Context = Parameters<typeof VendorAsks>[0]["c"];
 
 /** A rate the vendor sent while vendors could set it stays on the request, and the coordinator deciding it sees it. */
 describe("the rate on a vendor request card", () => {
-  const card = (rateCents: number, defaultRateCents: number | null) =>
+  // The vendor's default comes from the detail's own vendor, so an inactive vendor (left out of the form's vendor list) is
+  // still named correctly.
+  const card = (rateCents: number, defaultRateCents: number | null, agencyDefaultRateCents = 6500) =>
     renderToStaticMarkup(
       <VendorAsks
         c={
           {
             d: {
               job: { id: "job-1", vendorId: "v-1", state: "requested", rateCents },
-              admin: { seriesCount: 1, requestDates: [], pendingChanges: [] },
-              options: { vendors: [{ id: "v-1", defaultRateCents }], agencyDefaultRateCents: 6500 },
+              admin: { seriesCount: 1, requestDates: [], pendingChanges: [], vendorDefaultRateCents: defaultRateCents },
+              options: { vendors: [], agencyDefaultRateCents },
             },
             coordinator: true,
           } as unknown as Context
@@ -28,6 +30,12 @@ describe("the rate on a vendor request card", () => {
   test("a rate other than the vendor's default is named", () => {
     expect(card(9900, 7000)).toContain("Hourly rate on this request: $99, not this vendor&#x27;s default of $70.");
     expect(card(9900, null)).toContain("not this vendor&#x27;s default of $65.");
+  });
+
+  test("with no default rate anywhere, the note says the vendor has none instead of naming $0", () => {
+    const html = card(9900, null, 0);
+    expect(html).toContain("Hourly rate on this request: $99. This vendor has no default rate.");
+    expect(html).not.toContain("$0");
   });
 
   test("the default rate needs no note", () => {
