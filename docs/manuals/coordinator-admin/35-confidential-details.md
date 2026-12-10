@@ -1,6 +1,6 @@
 # Confidential details
 
-Mark a detail **Confidential** when only the people working it should know about it, for example VIP or dignitary protection. Only coordinators, admins and the people you assign can see a confidential detail.
+Mark a detail **Confidential** when only the people working it should know about it, for example VIP or dignitary protection. Only assistant coordinators, coordinators, admins and the people you assign can see a confidential detail. Assistant coordinators see and mark confidential details like coordinators.
 
 ## Making a detail confidential
 
@@ -17,7 +17,7 @@ A confidential detail is never open for sign-up and never released, so **Hold** 
 
 ## Who sees it
 
-- Coordinators and admins see it everywhere, with a **Confidential** chip and a lock. In **Details**, **Calendar** and **Map**, the **Confidential details** filter shows them, shows only them, or hides them.
+- Assistant coordinators, coordinators and admins see it everywhere, with a **Confidential** chip and a lock. In **Details**, **Calendar** and **Map**, the **Confidential details** filter shows them, shows only them, or hides them.
 - The people assigned see the whole detail in the app.
 - Everyone else, including other deputies, the vendor and the vendor's managers, sees nothing: it is not in any list, the calendar, the map, search, Home, messages or the API. Opening its number (such as /jobs/9) answers as for a detail that does not exist, and **Go to detail #** says "No detail #9 that you can see".
 

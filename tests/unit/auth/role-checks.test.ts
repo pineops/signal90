@@ -11,9 +11,7 @@ const ALLOWED: string[] = [
   "src/domain/audit/search.ts", // Task 11 (isAgencyStaff)
   "src/domain/auth/invites.ts", // Task 10
   "src/domain/email-messages/store.ts", // Task 11 (isAgencyStaff)
-  "src/domain/jobs/confidential.ts", // Task 9
   "src/domain/notifications/catalog.ts", // Task 15
-  "src/domain/notifications/notify.ts", // Task 9
   "src/domain/notifications/personal.ts", // Task 18
   "src/domain/settings/settings.ts", // Task 11 (isAgencyStaff)
 ];

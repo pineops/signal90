@@ -4,6 +4,7 @@ import { assignments, auditLog, jobPositions, jobs, jobWatches, spotGiveaways, u
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { releaseAt } from "../release/release";
 import { getSettings } from "../settings/settings";
@@ -22,9 +23,9 @@ export const CONFIDENTIAL_TITLE = "Confidential detail";
 /** Assignment statuses that count as being assigned: on the detail now, or worked, billed or paid for it. */
 export const ASSIGNED_STATUSES = ["pending_short", "signed_up", "billed", "paid", "late_canceled", "no_show"] as const;
 
-/** Coordinators and admins see every confidential detail. */
+/** Assistant coordinators, coordinators and admins see every confidential detail. */
 export function seesAllConfidential(actor: Pick<Actor, "role">): boolean {
-  return actor.role === "coordinator" || actor.role === "admin";
+  return isStaff(actor.role);
 }
 
 /**
