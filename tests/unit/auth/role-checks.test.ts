@@ -12,7 +12,6 @@ const ALLOWED: string[] = [
 
 /** SQL role lists that name coordinator without assistant_coordinator. */
 const ALLOWED_LISTS: string[] = [
-  "src/domain/notifications/audiences.ts", // Task 17
   "src/domain/users/access-review.ts", // reviewers only, for good
 ];
 

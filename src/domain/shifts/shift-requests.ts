@@ -7,7 +7,7 @@ import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
 import { actsAsDeputyOnOwnRecord, assertNotOwnRequest } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
-import { coordinatorAudience } from "../notifications/audiences";
+import { audienceFor } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { agencyDateOnly } from "../time/agency-time";
 import { dayText } from "../w9/w9";
@@ -60,7 +60,7 @@ export async function requestShift(
   await emit(
     tx,
     {
-      recipients: await coordinatorAudience(tx),
+      recipients: (await audienceFor(tx, "shift_request.new")).filter((id) => id !== actor.userId),
       type: "shift_request.new",
       title: `Shift request: ${me.name}`,
       body: withNote(`${me.name} asks for ${requested(row)}, starting ${dayText(row.wantedOn)}.`, note),

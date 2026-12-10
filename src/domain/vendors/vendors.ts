@@ -10,7 +10,7 @@ import { assertCan, isVendorManager, type Action } from "../auth/policy";
 import { normalizeEmail } from "../auth/sign-in-policy";
 import { NotFoundError, ValidationError } from "../errors";
 import { readStoredFile, uploadFile, type FileRow } from "../files/files";
-import { coordinatorAudience, jobAudience } from "../notifications/audiences";
+import { audienceFor, jobAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { agencyDayKey } from "../time/agency-time";
 import { currentJobsOf } from "../vendor-portal/holds";
@@ -623,7 +623,7 @@ export async function contractExpiryTick(tx: Tx, now: Date): Promise<ContractRem
     });
     out.push({ documentId: doc.id, vendorId: doc.vendorId, vendorName, label: doc.label, expiresOn: doc.expiresOn!, daysBefore: due });
     await emit(tx, {
-      recipients: await coordinatorAudience(tx),
+      recipients: await audienceFor(tx, "vendor.contract_expiring"),
       type: "vendor.contract_expiring",
       title: `${vendorName} contract expires in ${due} days`,
       body: `${doc.label} expires on ${doc.expiresOn}. Renew it before details run out of contract.`,

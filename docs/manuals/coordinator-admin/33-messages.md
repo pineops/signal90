@@ -3,7 +3,7 @@
 Messages work as in the deputy manual's [Messages](../deputy/23-messages.md) chapter, with these differences for coordinators and admins.
 
 1. Open **Messages** and choose **New message**.
-2. **Send to** always offers **Everyone**, with the number of people it reaches. Choosing it replaces any chips you picked; **Undo** brings them back. With **Choose recipients**, add people by name, a rank, a detail's roster or the coordinators.
+2. **Send to** always offers **Everyone**, with the number of people it reaches. Choosing it replaces any chips you picked; **Undo** brings them back. With **Choose recipients**, add people by name, a rank, a detail's roster or the coordinators. **The coordinators** reaches assistant coordinators and admins too.
 
    ![Writing a message as staff](../images/coordinator-admin/33-messages-1-desktop.webp)
 

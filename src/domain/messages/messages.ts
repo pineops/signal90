@@ -6,7 +6,7 @@ import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
 import { isStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
-import { coordinatorAudience, jobAudience } from "../notifications/audiences";
+import { allStaffAudience, jobAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { getSettingsShared } from "../settings/settings";
 import { confidentialVisible } from "../jobs/confidential";
@@ -102,7 +102,7 @@ async function audienceIds(actor: Actor, tx: Tx, a: Audience, now: Date): Promis
     case "job":
       return jobUsers(actor, tx, a.jobId, now);
     case "coordinators":
-      return coordinatorAudience(tx);
+      return allStaffAudience(tx);
     default:
       throw new ValidationError("Unknown audience.");
   }

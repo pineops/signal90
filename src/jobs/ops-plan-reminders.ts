@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { withTx } from "@/db/client";
 import { jobs, opsPlanAlerts, opsPlanVersions, opsPlans } from "@/db/schema";
-import { coordinatorAudience } from "@/domain/notifications/audiences";
+import { audienceFor } from "@/domain/notifications/audiences";
 import { emit } from "@/domain/notifications/notify";
 import { currentIcInfo, opsPlanDueAt, eligibleReviewers } from "@/domain/ops-plans/ops-plans";
 import { agencyDayKey } from "@/domain/time/agency-time";
@@ -84,8 +84,8 @@ async function dueAlerts(tx: Tx, jobId: string, now: Date): Promise<number> {
   const kind = dueAlertKind(now, dueAt);
   if (!kind) return 0;
   if (!(await claim(tx, jobId, kind, dueAt.toISOString(), now))) return 0;
-  const recipients = [...new Set([...(ic ? [ic.userId] : []), ...(await coordinatorAudience(tx))])];
   const alert = DUE_ALERT[kind];
+  const recipients = [...new Set([...(ic ? [ic.userId] : []), ...(await audienceFor(tx, alert.type))])];
   const noIc = ic ? "" : " and the detail has no Incident Commander";
   const sent = await emit(
     tx,

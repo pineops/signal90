@@ -9,7 +9,7 @@ import { evaluateSignup, REQUESTABLE_CHECKS } from "../eligibility/eligibility";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError, type CheckName, type CheckResult } from "../errors";
 import { validatePlannedTimes } from "../jobs/status";
 import { jobHref } from "../links";
-import { coordinatorAudience } from "../notifications/audiences";
+import { audienceFor } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { getSettings, type AgencySettings } from "../settings/settings";
 import {
@@ -119,7 +119,7 @@ export async function requestSignup(
   const body = [`${me?.name ?? "A deputy"} asks to work ${position.name}.`, ...problems.map((c) => sentence(c.message)), note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
   await emit(
     tx,
-    { recipients: await coordinatorAudience(tx), type: "signup_request.new", title: `Sign-up request: Detail #${job.number}`, body, link: "/coordinate#signup-requests", jobIds: [job.id] },
+    { recipients: (await audienceFor(tx, "signup_request.new")).filter((id) => id !== actor.userId), type: "signup_request.new", title: `Sign-up request: Detail #${job.number}`, body, link: "/coordinate#signup-requests", jobIds: [job.id] },
     now,
   );
   return row;

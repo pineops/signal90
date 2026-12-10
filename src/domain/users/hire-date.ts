@@ -6,7 +6,7 @@ import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
 import { actsAsDeputyOnOwnRecord, assertNotOwnRecord, assertNotOwnRequest } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
-import { coordinatorAudience } from "../notifications/audiences";
+import { audienceFor } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { yearsOfService } from "../release/seniority";
 import { cleanNote } from "../shifts/requests";
@@ -108,7 +108,7 @@ export async function requestHireDate(actor: Actor, tx: Tx, input: { hireDate: s
   await emit(
     tx,
     {
-      recipients: await coordinatorAudience(tx),
+      recipients: (await audienceFor(tx, "hire_date_request.new")).filter((id) => id !== actor.userId),
       type: "hire_date_request.new",
       title: `Date of hire to approve: ${me.name}`,
       body: `${me.name} entered a date of hire of ${hireDateText(hireDate, now)}.`,

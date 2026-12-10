@@ -14,7 +14,7 @@ import { positionRateCents } from "@/domain/jobs/rate";
 import { isBatched, queueForBatch, queuePaidSend } from "@/domain/invoices/batch";
 import { queueInvoiceEmail } from "@/domain/invoices/email";
 import { createInvoice, formatInvoiceNumber, type Invoice } from "@/domain/invoices/invoices";
-import { coordinatorAudience } from "@/domain/notifications/audiences";
+import { audienceExceptOwner } from "@/domain/notifications/audiences";
 import { emit } from "@/domain/notifications/notify";
 import { getSettings, type AgencySettings } from "@/domain/settings/settings";
 import { minutesBetween } from "@/domain/time/agency-time";
@@ -295,7 +295,7 @@ async function deliverBill(
     await tx.insert(invoiceEvents).values({ invoiceId: invoice.id, actorUserId: actor.userId, event: "review_required", note: reviewReasons.join(" "), vendorVisible: false, at: now });
   }
   await emit(tx, {
-    recipients: await coordinatorAudience(tx),
+    recipients: await audienceExceptOwner(tx, "invoice.review_waiting", invoice.payeeUserId),
     type: "invoice.review_waiting",
     // "Invoice ED-000004 from Carmen Caldwell, $480.00": who billed and how much, for push and the inbox.
     title: `Invoice ${formatInvoiceNumber(billed.invoiceNumberPrefix, invoice.number)} from ${await payeeName(tx, invoice.payeeUserId)}, ${amountText(invoice.totalCents)}`,

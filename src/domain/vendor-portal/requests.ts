@@ -33,7 +33,7 @@ import {
 } from "../jobs/jobs";
 import { expandDates, previewBulk, type DateSelection, type TimeOverrides } from "../jobs/recurrence";
 import type { SafetyInput } from "../jobs/safety";
-import { coordinatorAudience, jobAudience, vendorAudience, vendorStaffAudience } from "../notifications/audiences";
+import { audienceFor, jobAudience, vendorAudience, vendorStaffAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { getSettings, type AgencySettings } from "../settings/settings";
 import type { ConflictOverride } from "../jobs/schedule-conflicts";
@@ -246,7 +246,7 @@ export async function submitRequest(actor: Actor, tx: Tx, input: VendorRequestIn
 
   const first = created[0];
   await emit(tx, {
-    recipients: (await vendorStaffAudience(tx, first.vendorId)).filter((u) => u !== actor.userId),
+    recipients: (await vendorStaffAudience(tx, first.vendorId, "vendor.request_submitted")).filter((u) => u !== actor.userId),
     type: "vendor.request_submitted",
     title: `Vendor request: ${vendor.name}`,
     body: `${first.title}, ${requestDates(created.length, when(first.startAt))}.`,
@@ -406,7 +406,7 @@ async function editRequest(actor: Actor, tx: Tx, job: Job, clean: VendorEditPatc
   }
   const after = await applyPatch(actor, tx, job, fromStored(toStored(clean)), changes);
   await emit(tx, {
-    recipients: (await vendorStaffAudience(tx, after.vendorId)).filter((u) => u !== actor.userId),
+    recipients: (await vendorStaffAudience(tx, after.vendorId, "vendor.request_edited")).filter((u) => u !== actor.userId),
     type: "vendor.request_edited",
     title: `Vendor request edited: #${after.number} ${after.title}`,
     body: `The request now starts ${when(after.startAt)}.`,
@@ -454,7 +454,7 @@ export async function vendorEditJob(actor: Actor, tx: Tx, jobId: string, patch: 
   const [request] = await tx.insert(jobChangeRequests).values({ jobId: job.id, requestedBy: actor.userId, patch: toStored(clean) }).returning();
   await recordAudit(tx, { actor, action: "job.change_request", entityType: "job", entityId: job.id, before: null, after: request });
   await emit(tx, {
-    recipients: await vendorStaffAudience(tx, job.vendorId),
+    recipients: await vendorStaffAudience(tx, job.vendorId, "vendor.request_edited"),
     type: "vendor.request_edited",
     title: `Vendor change to approve: #${job.number} ${job.title}`,
     body: `The vendor asks to change ${changes.map((c) => c.replace("_", " ")).join(", ")}.`,
@@ -598,7 +598,7 @@ export async function cancelOrRequest(
   const [request] = await tx.insert(jobChangeRequests).values({ jobId, requestedBy: actor.userId, patch: { cancel: { reason: why } }, createdAt: now }).returning();
   await recordAudit(tx, { actor, action: "job.cancel_request", entityType: "job", entityId: jobId, before: null, after: request, reason: why });
   await emit(tx, {
-    recipients: await coordinatorAudience(tx),
+    recipients: await audienceFor(tx, "vendor.request_edited"),
     type: "vendor.request_edited",
     title: `Cancellation requested: #${job.number} ${job.title}`,
     body: why,
