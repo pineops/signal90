@@ -1,6 +1,6 @@
-import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
-import type { Tx } from "@/db/client";
-import { files, users, w9s } from "@/db/schema";
+import { and, asc, count, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import type { Tx, TxRunner } from "@/db/client";
+import { auditLog, files, storageRemovals, users, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
@@ -33,45 +33,121 @@ function entryName(name: string, signedOn: string | null): string {
   return `W-9 ${person}, signed ${signedOn ?? "date unknown"}`.replaceAll(/\.{2,}/g, "-");
 }
 
+/** The audit entry a finished Download all W-9s writes: the files it held and the ones missing from storage. */
+const DOWNLOADED = { action: "w9.files_downloaded", entityType: "w9_files", entityId: "stored" } as const;
+
+/** The name of the zip's last entry, listing stored W-9 files whose object is missing from storage. */
+export const MISSING_ENTRY = "Missing W-9 files.txt";
+
+export type W9FilesZip = {
+  /** The zip's entries, one stored W-9 file at a time, then the list of missing files when any are missing. */
+  entries: AsyncGenerator<ZipEntry>;
+  /** Records the download as finished (audited, with the files it held): call it only once the whole zip is written. */
+  finished: () => Promise<void>;
+};
+
 /**
  * Every stored W-9 file, current and history, as zip entries named by person and signed date ("W-9 Jordan Example,
- * signed 2026-03-02.pdf"); a repeated name gets " (2)", " (3)". Coordinators and admins. Each file read is audited as
- * a W-9 read by the actor, before its bytes are handed on. A file deleted while the download runs is left out.
+ * signed 2026-03-02.pdf"); a repeated name gets " (2)", " (3)". Coordinators and admins.
+ *
+ * No transaction is held while the reader takes a file: the list, each check and each audit entry use short
+ * transactions of their own through `run`, so a slow download never holds a database connection. Each file read is
+ * audited as a W-9 read by the actor, and committed, before its bytes are handed on. A file deleted while the download
+ * runs is left out. A file still marked stored whose object is missing (a database restored from before a delete) is
+ * left out and named in a last entry, MISSING_ENTRY. `finished` records which files the zip held, so the stored files
+ * can be deleted only once a finished download holds each of them (deleteStoredW9Files).
  */
-export async function* w9FilesZipEntries(actor: Actor, tx: Tx, storage?: Storage): AsyncGenerator<ZipEntry> {
+export function w9FilesZip(actor: Actor, run: TxRunner, storage?: Storage): W9FilesZip {
   assertCan(actor, "w9.review");
-  const rows = await tx
-    .select({ w9Id: w9s.id, userId: w9s.userId, fileId: files.id, signedOn: w9s.signedOn, storageKey: files.storageKey, name: users.name })
-    .from(w9s)
-    .innerJoin(files, storedFile)
-    .innerJoin(users, eq(users.id, w9s.userId))
-    .orderBy(asc(users.name), asc(w9s.uploadedAt), asc(w9s.id));
-  const store = storage ?? getStorage();
-  const key = masterKeyFromEnv();
-  const used = new Map<string, number>();
-  const deleted = async (fileId: string) => {
-    const [fresh] = await tx.select({ deletedAt: files.deletedAt }).from(files).where(eq(files.id, fileId));
-    return fresh?.deletedAt !== null;
-  };
-  for (const r of rows) {
-    // Deleted since the list was read (another coordinator's delete): left out, so the zip still ends cleanly.
-    if (await deleted(r.fileId)) continue; // NOSONAR: one file at a time, within the download's transaction.
-    // A delete that commits after that check removes the object too: missing then, the file is left out as well.
-    // Missing while still marked stored, the download stops.
-    // NOSONAR below: one file at a time, in order, within the download's transaction.
-    const stored = await store.get(r.storageKey).catch(async (e: unknown) => { // NOSONAR
-      if (e instanceof NotFoundError && (await deleted(r.fileId))) return null;
-      throw e;
+  const included: string[] = [];
+  const missing: { fileId: string; name: string }[] = [];
+  const deleted = (fileId: string) =>
+    run(async (tx) => {
+      const [fresh] = await tx.select({ deletedAt: files.deletedAt }).from(files).where(eq(files.id, fileId));
+      return fresh?.deletedAt !== null;
     });
-    if (!stored) continue;
-    const body = decryptFile(stored, key);
-    const base = entryName(r.name, r.signedOn);
-    // Case does not tell two files apart on every computer the zip is opened on.
-    const seen = (used.get(base.toLowerCase()) ?? 0) + 1;
-    used.set(base.toLowerCase(), seen);
-    await recordAudit(tx, { actor, action: "w9.read", entityType: "w9", entityId: r.w9Id, after: { userId: r.userId, fileId: r.fileId, w9Id: r.w9Id, zip: true } }); // NOSONAR: audited in the same transaction, one read at a time.
-    yield { name: seen === 1 ? `${base}.pdf` : `${base} (${seen}).pdf`, chunks: [body] };
+  async function* entries(): AsyncGenerator<ZipEntry> {
+    const rows = await run((tx) =>
+      tx
+        .select({ w9Id: w9s.id, userId: w9s.userId, fileId: files.id, signedOn: w9s.signedOn, storageKey: files.storageKey, name: users.name })
+        .from(w9s)
+        .innerJoin(files, storedFile)
+        .innerJoin(users, eq(users.id, w9s.userId))
+        .orderBy(asc(users.name), asc(w9s.uploadedAt), asc(w9s.id)),
+    );
+    const store = storage ?? getStorage();
+    const key = masterKeyFromEnv();
+    const used = new Map<string, number>();
+    for (const r of rows) {
+      // Deleted since the list was read (another coordinator's delete): left out, so the zip still ends cleanly.
+      if (await deleted(r.fileId)) continue; // NOSONAR: one file at a time, in order.
+      const base = entryName(r.name, r.signedOn);
+      // A delete that commits after that check removes the object too: missing then, the file is left out as well.
+      // Missing while still marked stored, it is named in the list of missing files.
+      // NOSONAR below: one file at a time, in order.
+      const stored = await store.get(r.storageKey).catch(async (e: unknown) => { // NOSONAR
+        if (!(e instanceof NotFoundError)) throw e;
+        if (!(await deleted(r.fileId))) missing.push({ fileId: r.fileId, name: base });
+        return null;
+      });
+      if (!stored) continue;
+      const body = decryptFile(stored, key);
+      // Case does not tell two files apart on every computer the zip is opened on.
+      const seen = (used.get(base.toLowerCase()) ?? 0) + 1;
+      used.set(base.toLowerCase(), seen);
+      // NOSONAR below: audited and committed before the file is handed on, one read at a time.
+      await run((tx) => recordAudit(tx, { actor, action: "w9.read", entityType: "w9", entityId: r.w9Id, after: { userId: r.userId, fileId: r.fileId, w9Id: r.w9Id, zip: true } })); // NOSONAR
+      included.push(r.fileId);
+      yield { name: seen === 1 ? `${base}.pdf` : `${base} (${seen}).pdf`, chunks: [body] };
+    }
+    if (missing.length) {
+      const lines = missing.map((m) => `${m.name}: the file is missing from storage, so it is not in this zip.`);
+      yield { name: MISSING_ENTRY, chunks: [`${lines.join("\r\n")}\r\n`] };
+    }
   }
+  return {
+    entries: entries(),
+    finished: () =>
+      run((tx) =>
+        recordAudit(tx, { actor, ...DOWNLOADED, after: { count: included.length, fileIds: included, missing: missing.map((m) => m.fileId) } }),
+      ),
+  };
+}
+
+/** Of these stored files, the ones no finished Download all W-9s held or named as missing. */
+async function notInFinishedDownload(tx: Tx, fileIds: readonly string[]): Promise<string[]> {
+  if (fileIds.length === 0) return [];
+  const downloads = await tx
+    .select({ after: auditLog.after })
+    .from(auditLog)
+    .where(and(eq(auditLog.entityType, DOWNLOADED.entityType), eq(auditLog.entityId, DOWNLOADED.entityId), eq(auditLog.action, DOWNLOADED.action)));
+  const covered = new Set<string>();
+  for (const d of downloads) {
+    const after = (d.after ?? {}) as { fileIds?: unknown; missing?: unknown };
+    for (const id of [after.fileIds, after.missing].flatMap((v) => (Array.isArray(v) ? v : []))) if (typeof id === "string") covered.add(id);
+  }
+  return fileIds.filter((id) => !covered.has(id));
+}
+
+/** How many stored W-9 files no finished Download all W-9s holds yet. */
+export async function storedW9sNotDownloaded(tx: Tx): Promise<number> {
+  const stored = await tx.select({ id: files.id }).from(w9s).innerJoin(files, storedFile);
+  return (await notInFinishedDownload(tx, stored.map((f) => f.id))).length;
+}
+
+/** Deleted W-9 files whose stored object is still waiting to be removed (the removal failed, or has not run yet). */
+export async function w9FilesAwaitingRemoval(tx: Tx): Promise<number> {
+  const [row] = await tx
+    .select({ n: count() })
+    .from(storageRemovals)
+    .innerJoin(files, eq(files.storageKey, storageRemovals.storageKey))
+    .where(and(eq(files.kind, "w9"), isNotNull(files.deletedAt)));
+  return row?.n ?? 0;
+}
+
+function notDownloadedText(n: number): string {
+  if (n === 1) return "Download all W-9s first and let the download finish. 1 stored W-9 file is not in a finished download.";
+  return `Download all W-9s first and let the download finish. ${n} stored W-9 files are not in a finished download.`;
 }
 
 function waitingText(n: number): string {
@@ -98,7 +174,8 @@ export function w9sBlockingDelete(tx: Tx): Promise<BlockingW9[]> {
 /**
  * Deletes every stored W-9 file while W-9s are kept outside Signal 90: coordinators and admins. Refused while anyone's
  * current upload waits for review (an inactive person's too), so no pending W-9 loses its file before someone decides
- * on it (w9sBlockingDelete lists them). Marks the file rows deleted and records the removal of each stored object in
+ * on it (w9sBlockingDelete lists them). Refused too until a finished Download all W-9s, by anyone, holds every stored
+ * file (or named it as missing from storage), so a file stored after a download read its list is never deleted unseen. Marks the file rows deleted and records the removal of each stored object in
  * this transaction, so it stands only if the delete commits; the caller then removes the objects (removeStoredObjects),
  * and any that fail are tried again by the sweep. The W-9 records are left as they are. Audited once, with the count.
  */
@@ -120,6 +197,8 @@ export async function deleteStoredW9Files(actor: Actor, tx: Tx, now: Date = new 
   const waiting = (await w9sBlockingDelete(tx)).length;
   if (waiting) throw new ValidationError(waitingText(waiting));
   if (stored.length === 0) return { count: 0, removals: [] };
+  const unseen = (await notInFinishedDownload(tx, stored.map((f) => f.id))).length;
+  if (unseen) throw new ValidationError(notDownloadedText(unseen));
   const ids = stored.map((f) => f.id);
   await tx.update(files).set({ deletedAt: now, deletedBy: actor.userId, updatedAt: now }).where(inArray(files.id, ids));
   await recordRemovals(tx, stored.map((f) => f.storageKey), now);

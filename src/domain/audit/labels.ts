@@ -52,6 +52,7 @@ const EXACT: Record<string, string> = {
   "w9.received": "W-9 recorded as received",
   "w9.received_removed": "Received W-9 removed",
   "w9.files_deleted": "Stored W-9 files deleted",
+  "w9.files_downloaded": "All stored W-9 files downloaded",
   "shift_request.create": "Shift requested",
   "shift_request.withdraw": "Shift request withdrawn",
   "shift_request.end": "Shift request ended",

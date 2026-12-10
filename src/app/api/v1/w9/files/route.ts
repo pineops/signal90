@@ -1,7 +1,6 @@
-import { allowLongTransaction } from "@/db/client";
 import { assertCan } from "@/domain/auth/policy";
 import { agencyDayKey } from "@/domain/time/agency-time";
-import { w9FilesZipEntries } from "@/domain/w9/stored-files";
+import { w9FilesZip } from "@/domain/w9/stored-files";
 import { apiHandler } from "@/lib/api/handler";
 import { routes } from "@/lib/api/registry";
 import { streamFrom, writeZip } from "@/lib/zip";
@@ -10,23 +9,17 @@ export const dynamic = "force-dynamic";
 
 /**
  * Every stored W-9 file as one zip, streamed: coordinators and admins, and API keys with the w9 scope. Each file read
- * is audited as a W-9 read in the download's transaction, which commits even when the download stops part way, so
- * every file that was read stays in the audit log. A file deleted while the download runs is left out of the zip.
+ * is audited as a W-9 read in a short transaction of its own before its bytes go, so every file handed on stays in the
+ * audit log even when the download stops part way, and no database connection is held while the browser reads. Only
+ * once the whole zip is written is the download recorded as finished, which the delete of the stored files needs. A
+ * file deleted while the download runs is left out of the zip.
  */
 export const GET = apiHandler(routes["GET /w9/files"], ({ actor, run }) => {
   assertCan(actor, "w9.review");
+  const zip = w9FilesZip(actor, run);
   const body = streamFrom(async (emit) => {
-    const stopped = await run(async (tx): Promise<Error | null> => {
-      // The download sets the pace: a slow or paused one must not end it at the 2-minute idle limit.
-      await allowLongTransaction(tx);
-      try {
-        await writeZip(w9FilesZipEntries(actor, tx), emit);
-        return null;
-      } catch (e) {
-        return e instanceof Error ? e : new Error(String(e));
-      }
-    });
-    if (stopped) throw stopped;
+    await writeZip(zip.entries, emit);
+    await zip.finished();
   });
   const day = agencyDayKey(new Date());
   return Promise.resolve(

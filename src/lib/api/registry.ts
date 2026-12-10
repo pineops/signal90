@@ -654,7 +654,7 @@ export const routes = define({
     tag: "Users",
     summary: "Download every stored W-9 as a zip",
     description:
-      "Coordinators and admins, in any W-9 mode while stored W-9 files remain. One PDF per stored W-9 file, current and history, named by person and signed date (\"W-9 Jordan Example, signed 2026-03-02.pdf\"), streamed. Files already deleted are left out. Each file read is audited as a W-9 read.",
+      "Coordinators and admins, in any W-9 mode while stored W-9 files remain. One PDF per stored W-9 file, current and history, named by person and signed date (\"W-9 Jordan Example, signed 2026-03-02.pdf\"), streamed. Files already deleted are left out. A file still marked stored but missing from storage is named in a last entry, \"Missing W-9 files.txt\". Each file read is audited as a W-9 read, and a download that reaches the end of the zip is recorded as finished: the stored files can be deleted only once a finished download holds each of them.",
     w9: true,
     ownPages: true,
     response: file("application/zip", "A zip of every stored W-9."),
