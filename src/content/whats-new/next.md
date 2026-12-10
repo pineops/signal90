@@ -1,0 +1,16 @@
+- Special flags: when two coordinators decide the same flag request at once, the second is told "This request was already decided." and nothing is recorded twice.
+- Messages: a deputy's message to everyone is refused if an admin turns that permission off while it is being sent.
+- Sign-ups: a deputy whose invoice is sent back at the same moment they sign up is now held by the billing lock as they should be.
+- Forgot password: asking for a new reset link ends any earlier link that was not used.
+- To-do: a new Lifted sign-up locks list shows each lifted billing lock, and End or shorten ends a lift now or gives it an earlier end, with a reason kept in the audit log.
+- Vendors: coordinators can set a vendor's minimum billable time on the vendor form, and the vendor's request form shows it; left blank, the agency minimum applies.
+- Vendor requests: when vendors cannot set the rate, the request form says the agency sets the hourly rate, and a request that still carries a rate is refused with a plain message instead of losing the rate.
+- Vendor requests: a requested detail whose rate differs from the vendor's default shows that rate on its Vendor request card.
+- Invoices: Send now is refused while outgoing email is paused, with a message that says so.
+- Email Outbox: the page now says who can open it.
+- Management, Users: the agency address button and its confirmation now say they change deputies and coordinators, and admins when an admin presses it, with a count for each.
+- Profile: "Flag request sent." stays on screen after the page refreshes.
+- Management, W-9s: Delete stored W-9 files now waits until a Download all W-9s has finished with every stored file in it, and the page says how many are not in a finished download yet.
+- Management, W-9s: a stored W-9 file missing from storage is named in a list inside the zip instead of stopping the download.
+- Management, W-9s: after a delete, the page says how many deleted W-9 files are still waiting to be removed from storage.
+- Help: a new deputy chapter, Add Signal 90 to your phone, shows how to add it to the home screen and turn on push alerts.
