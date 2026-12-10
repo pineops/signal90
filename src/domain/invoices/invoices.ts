@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, files, invoices, jobs, paymentMethods, users, vendorLocations, vendors } from "@/db/schema";
 import { recordAudit } from "@/domain/audit/audit";
-import { invoiceTotal, resolveMinimum } from "@/domain/billing/rules";
+import { invoiceTotal, resolveMinimum, roundMinutes } from "@/domain/billing/rules";
 import { NotFoundError } from "@/domain/errors";
 import { getSettings } from "@/domain/settings/settings";
 import { minutesBetween } from "@/domain/time/agency-time";
@@ -125,7 +125,13 @@ export async function buildInvoicePdfData(tx: Tx, invoiceId: string, storage?: S
 
   const start = assignment.actualStartAt ?? assignment.plannedStartAt ?? job.startAt;
   const end = assignment.actualEndAt ?? assignment.plannedEndAt ?? job.endAt;
-  const minimumMinutes = inv.minimumOverrideMinutes ?? resolveMinimum(job.minimumBillableMinutes, vendor.minimumBillableMinutes, settings.minimumBillableMinutes);
+  const workedMinutes = inv.kind === "late_cancel" ? 0 : minutesBetween(start, end);
+  // Billed time above the rounded worked time was raised to the minimum in force when it was billed, so it is that
+  // minimum: a later change to the agency or vendor minimum does not change what an issued invoice says.
+  const raisedToMinimum = inv.kind !== "late_cancel" && inv.minutes > roundMinutes(workedMinutes, settings.hourRoundingMinutes);
+  const minimumMinutes =
+    inv.minimumOverrideMinutes ??
+    (raisedToMinimum ? inv.minutes : resolveMinimum(job.minimumBillableMinutes, vendor.minimumBillableMinutes, settings.minimumBillableMinutes));
 
   const vendorPaid = inv.vendorPaidAt !== null;
   const paidAt = inv.vendorPaidAt ?? inv.deputyPaidAt;
@@ -144,7 +150,7 @@ export async function buildInvoicePdfData(tx: Tx, invoiceId: string, storage?: S
     issuedAt: inv.createdAt,
     ...parties,
     agency: await loadAgencyHeader(tx, storage),
-    workedMinutes: inv.kind === "late_cancel" ? 0 : minutesBetween(start, end),
+    workedMinutes,
     minutes: inv.minutes,
     minimumMinutes,
     rateCents: inv.rateCents,
