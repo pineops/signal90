@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, isNotNull, isNull, like, lte, min, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, isNotNull, isNull, like, lt, lte, min, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { accounts, authThrottle, invites, users, vendorUsers, verifications } from "@/db/schema";
 import { managedVendorIdsOf } from "../vendors/managers";
@@ -262,6 +262,18 @@ export const RESET_REQUEST_LIMIT = { window: 600, max: 20 } as const;
 /** Removes every reset link waiting for this account, so none still works. Deactivation calls it. */
 export async function revokeResetTokens(tx: Db | Tx, userId: string): Promise<void> {
   await tx.delete(verifications).where(and(eq(verifications.value, userId), like(verifications.identifier, `${RESET_TOKEN_PREFIX}%`)));
+}
+
+/**
+ * Removes the account's reset links made before the one for `token`, so only the newest link works. Earlier ones
+ * only: two requests at once never remove each other's link. Ids are time-ordered (uuidv7).
+ */
+export async function revokeEarlierResetTokens(db: Db, userId: string, token: string): Promise<void> {
+  const [mine] = await db.select({ id: verifications.id }).from(verifications).where(eq(verifications.identifier, `${RESET_TOKEN_PREFIX}${token}`));
+  if (!mine) return;
+  await db
+    .delete(verifications)
+    .where(and(eq(verifications.value, userId), like(verifications.identifier, `${RESET_TOKEN_PREFIX}%`), lt(verifications.id, mine.id)));
 }
 
 /** Whether an account may get or use a reset link: only one that is turned on. A locked account may (the reset unlocks it). */

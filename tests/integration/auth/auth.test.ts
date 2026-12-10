@@ -577,6 +577,22 @@ describe("authentication", () => {
       expect(await getActor(jar.headers())).toMatchObject({ userId: id });
     });
 
+    test("a newer reset link ends the older one before either is used: the old link fails, the new one works", async () => {
+      const email = "reset-newer@example.test";
+      const id = await makeUser(email);
+      await resetRequest(email);
+      await resetRequest(email);
+      const [older, newer] = await resetLinks(email);
+      expect(older && newer && older !== newer).toBe(true);
+      // The earlier link is removed before the newer email goes out.
+      const rows = await get().db.select().from(verifications).where(and(eq(verifications.value, id), like(verifications.identifier, "reset-password:%")));
+      expect(rows.map((r) => r.identifier)).toEqual([`reset-password:${newer}`]);
+      expect((await authError(auth.api.resetPassword({ body: { newPassword: "someone else's password", token: older } }))).code).toBe("INVALID_TOKEN");
+      await auth.api.resetPassword({ body: { newPassword: "a brand new password", token: newer } });
+      const jar = await fullSignIn(email, "a brand new password");
+      expect(await getActor(jar.headers())).toMatchObject({ userId: id });
+    });
+
     test("an invite never replaces the password of an account that already has one, and none can be sent", async () => {
       const email = "invite-taken@example.test";
       const id = await makeUser(email);
