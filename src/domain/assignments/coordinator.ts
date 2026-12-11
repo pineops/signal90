@@ -27,7 +27,7 @@ const ASSISTANT_OFF_DETAIL = "A coordinator or admin takes an assistant coordina
  * Taking an assistant coordinator off a detail, themselves included, needs a coordinator or admin (owner decision
  * 2026-12-11). `userId` is the person on the detail.
  */
-async function assertMayTakeOff(actor: Actor, tx: Tx, userId: string): Promise<void> {
+export async function assertMayTakeOff(actor: Actor, tx: Tx, userId: string): Promise<void> {
   if (isAgencyStaff(actor.role)) return;
   const [person] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId));
   if (person?.role === "assistant_coordinator") throw new ForbiddenError(ASSISTANT_OFF_DETAIL);

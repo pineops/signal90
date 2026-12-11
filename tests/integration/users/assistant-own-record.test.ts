@@ -233,6 +233,22 @@ describe("an assistant coordinator's own record", () => {
     expect(await status(peers.id)).toBe("signed_up");
   });
 
+  test("a suspension that takes an assistant off their details needs a coordinator or admin", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const { job, positionId } = await f.mkJob();
+    const [row] = await db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: asst.userId, status: "signed_up" }).returning();
+    const remove = { reason: "Pending review", until: null, removeFutureAssignments: true };
+    await expect(f.run((tx) => suspendUser(other, tx, asst.userId, remove))).rejects.toThrow("A coordinator or admin takes an assistant coordinator off a detail.");
+    const [u] = await db.select({ reason: users.suspensionReason }).from(users).where(eq(users.id, asst.userId));
+    expect(u.reason).toBeNull();
+    await expect(f.run((tx) => suspendUser(other, tx, asst.userId, { ...remove, removeFutureAssignments: false }))).resolves.toMatchObject({
+      suspensionReason: "Pending review",
+    });
+    await f.run((tx) => suspendUser(f.coord, tx, asst.userId, remove));
+    expect((await db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, row.id)))[0].s).toBe("removed");
+  });
+
   test("cannot mark themselves a no-show; another assistant can", async () => {
     const { db } = get();
     const asst = await assistant();

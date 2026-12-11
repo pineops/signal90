@@ -10,6 +10,7 @@ import { ValidationError } from "../errors";
 import { isInactive } from "../auth/inactivity";
 import { getSettings } from "../settings/settings";
 import { leaveAssignment } from "../assignments/backups";
+import { assertMayTakeOff } from "../assignments/coordinator";
 import { SUSPENSION_REMOVAL_REASON, SUSPENSION_REMOVE_ACTION } from "../assignments/history";
 import { lockUser } from "../assignments/signup";
 import { assertCanTouchRole, getUserForUpdate, type User } from "./users";
@@ -31,6 +32,7 @@ export async function suspendUser(actor: Actor, tx: Tx, id: string, input: Suspe
   if (input.until && input.until.getTime() <= now.getTime()) throw new ValidationError("The end date must be in the future.");
   const before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
+  if (input.removeFutureAssignments) await assertMayTakeOff(actor, tx, id);
 
   const [after] = await tx
     .update(users)
