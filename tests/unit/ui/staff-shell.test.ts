@@ -7,8 +7,13 @@ vi.mock("@/ui/shell/request", () => ({ withTx: vi.fn() }));
 
 import { PERSONNEL_PAGE, STAFF_PAGE } from "@/ui/shell/record-title";
 
-const PAIR =
-  /role\s*===\s*"coordinator"\s*\|\|[^\n]*role\s*===\s*"admin"|role\s*===\s*"admin"\s*\|\|[^\n]*role\s*===\s*"coordinator"|role\s*!==\s*"coordinator"\s*&&[^\n]*role\s*!==\s*"admin"|role\s*!==\s*"admin"\s*&&[^\n]*role\s*!==\s*"coordinator"/;
+/** A coordinator-and-admin role pair written out by hand, either order, as an "or" of equals or an "and" of not-equals. */
+const PAIRS = [
+  /role\s*===\s*"coordinator"\s*\|\|[^\n]*role\s*===\s*"admin"/,
+  /role\s*===\s*"admin"\s*\|\|[^\n]*role\s*===\s*"coordinator"/,
+  /role\s*!==\s*"coordinator"\s*&&[^\n]*role\s*!==\s*"admin"/,
+  /role\s*!==\s*"admin"\s*&&[^\n]*role\s*!==\s*"coordinator"/,
+];
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
@@ -24,7 +29,10 @@ test("staff page titles name the record for an assistant", () => {
 });
 
 test("no page or shell file compares a role with coordinator or admin by hand", () => {
-  const offenders = [...files("src/app"), ...files("src/ui")].filter((f) => PAIR.test(readFileSync(f, "utf8")));
+  const offenders = [...files("src/app"), ...files("src/ui")].filter((f) => {
+    const text = readFileSync(f, "utf8");
+    return PAIRS.some((re) => re.test(text));
+  });
   expect(offenders).toEqual([]);
 });
 

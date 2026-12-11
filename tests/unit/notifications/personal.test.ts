@@ -5,6 +5,7 @@ import type { Actor } from "@/domain/actor";
 import { CATALOG, CATEGORIES } from "@/domain/notifications/catalog";
 import { OWN_WORK_TYPES, personalAlertTypes, SENT_AS_OWN_WORK } from "@/domain/notifications/personal";
 import { isNotificationType } from "@/domain/notifications/types";
+import { byText } from "@/lib/sort";
 
 const deputy: Actor = { userId: "u1", role: "personnel", rankId: null, vendorId: null };
 const manager: Actor = { ...deputy, managedVendorIds: ["v1"] };
@@ -116,11 +117,11 @@ describe("the alert types on a person's own Alerts list", () => {
   });
 
   test("the own-work set is today's work and vendor request types", () => {
-    expect([...OWN_WORK_TYPES].sort()).toEqual([...WORK_TYPES_0_18_0, ...VENDOR_REQUESTS].sort());
+    expect([...OWN_WORK_TYPES].sort(byText)).toEqual([...WORK_TYPES_0_18_0, ...VENDOR_REQUESTS].sort(byText));
   });
 
   test("the types sent as someone's own work are the own-work set and every type an emit marks as own work", () => {
-    expect([...SENT_AS_OWN_WORK].sort()).toEqual([...OWN_WORK_TYPES, "invoice.email_failed", "message.ack_reminder", "ops_plan.agreed"].sort());
+    expect([...SENT_AS_OWN_WORK].sort(byText)).toEqual([...OWN_WORK_TYPES, "invoice.email_failed", "message.ack_reminder", "ops_plan.agreed"].sort(byText));
     // Every emit with ownWork in the source names a type in the set (the nearest `type:` to the ownWork line).
     const NON_LITERAL: Record<string, string[]> = { "src/jobs/ops-plan-reminders.ts": ["ops_plan.due_soon", "ops_plan.overdue"] };
     const found = new Set<string>();

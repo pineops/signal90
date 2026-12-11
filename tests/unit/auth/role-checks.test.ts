@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, test } from "vitest";
+import { byText } from "@/lib/sort";
 
 const ROOT = process.cwd();
 const SKIP = ["src/domain/auth/policy.ts", "src/domain/auth/roles.ts"];
@@ -35,7 +36,7 @@ function hasPair(text: string): boolean {
   if (hits.some((a) => hits.some((b) => b.value !== a.value && Math.abs(b.at - a.at) < 160))) return true;
   // inArray lists are checked by the SQL list test.
   return [...text.replace(/inArray\([^)]*\)/g, "").matchAll(/\[([^[\]]*)\]/g)].some((m) => {
-    const items = [...m[1].matchAll(/["'`]([^"'`]*)["'`]/g)].map((i) => i[1]).sort();
+    const items = [...m[1].matchAll(/["'`]([^"'`]*)["'`]/g)].map((i) => i[1]).sort(byText);
     return items.join() === "admin,coordinator" && m[1].split(",").filter((x) => x.trim()).length === 2;
   });
 }
@@ -48,13 +49,13 @@ function listsWithoutAssistant(text: string): boolean {
 
 describe("role checks", () => {
   test("outside policy.ts and roles.ts, no source compares a role with the coordinator and admin pair by hand", () => {
-    const found = files.filter((f) => !SKIP.includes(f.path) && hasPair(f.text)).map((f) => f.path).sort();
-    expect(found).toEqual([...ALLOWED].sort());
+    const found = files.filter((f) => !SKIP.includes(f.path) && hasPair(f.text)).map((f) => f.path).sort(byText);
+    expect(found).toEqual([...ALLOWED].sort(byText));
   });
 
   test("every SQL role list that names coordinator also decides on assistant_coordinator", () => {
-    const found = files.filter((f) => listsWithoutAssistant(f.text)).map((f) => f.path).sort();
-    expect(found).toEqual([...ALLOWED_LISTS].sort());
+    const found = files.filter((f) => listsWithoutAssistant(f.text)).map((f) => f.path).sort(byText);
+    expect(found).toEqual([...ALLOWED_LISTS].sort(byText));
   });
 });
 

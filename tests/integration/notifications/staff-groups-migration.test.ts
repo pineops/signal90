@@ -11,6 +11,7 @@ import { migrationsFolder } from "@/db/migrate";
 import { getSettings } from "@/domain/settings/settings";
 import { settings } from "@/db/schema";
 import { CATALOG, STAFF_GROUPS, type CatalogKey } from "@/domain/notifications/catalog";
+import { byText } from "@/lib/sort";
 
 const SQL_FILE = join(process.cwd(), "src/db/migrations/0069_assistant_coordinator.sql");
 
@@ -53,11 +54,14 @@ describe("migration 0069: stored staff notification switches move to the staff g
     for (const type of STAFF_TYPES_0_18_0) {
       const entry = CATALOG[type];
       // Locked types could only hold true; email-only types had no push for staff.
-      stored[type] = { staff: entry.locked ? { email: true } : entry.emailOnly ? { email: false } : { email: false, push: false } };
+      let staff: Record<string, boolean> = { email: false, push: false };
+      if (entry.locked) staff = { email: true };
+      else if (entry.emailOnly) staff = { email: false };
+      stored[type] = { staff };
     }
     const { raw, read } = await upgrade("staff_groups_migration", { notificationChannels: stored });
     for (const type of STAFF_TYPES_0_18_0) {
-      expect(Object.keys(raw?.[type] ?? {}).sort(), type).toEqual([...staffGroupsOf(type)].sort());
+      expect(Object.keys(raw?.[type] ?? {}).sort(byText), type).toEqual([...staffGroupsOf(type)].sort(byText));
       for (const group of staffGroupsOf(type)) expect(raw?.[type][group], `${type} ${group}`).toEqual(stored[type].staff);
     }
     expect(read).toEqual(raw);
@@ -88,14 +92,16 @@ describe("migration 0069: stored staff notification switches move to the staff g
     for (const [, keys, groups] of moveStatement().matchAll(/WHEN t\.k IN \(([^)]*)\) THEN ARRAY\[([^\]]*)\]/g)) {
       const group = groups.replace(/'/g, "").replace(/\s/g, "");
       expect(fromSql[group], `one list for ${group}`).toBeUndefined();
-      fromSql[group] = keys.split(",").map((k) => k.trim().replace(/^'|'$/g, "")).sort();
+      fromSql[group] = keys.split(",").map((k) => k.trim().replace(/^'|'$/g, "")).sort(byText);
     }
     const fromCatalog: Record<string, string[]> = {};
     for (const type of Object.keys(CATALOG) as CatalogKey[]) {
       const groups = staffGroupsOf(type);
-      if (groups.length) (fromCatalog[groups.join(",")] ??= []).push(type);
+      if (!groups.length) continue;
+      const key = groups.join(",");
+      fromCatalog[key] = [...(fromCatalog[key] ?? []), type];
     }
-    for (const keys of Object.values(fromCatalog)) keys.sort();
+    for (const keys of Object.values(fromCatalog)) keys.sort(byText);
     expect(fromCatalog["admin"]).toContain("server.backup_overdue");
     expect(fromCatalog["coordinator,admin"]).toEqual(["access_review.reminder"]);
     expect(fromSql).toEqual(fromCatalog);

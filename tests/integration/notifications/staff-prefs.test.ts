@@ -17,6 +17,7 @@ import type { NotificationType } from "@/domain/notifications/types";
 import { alertSettings } from "@/domain/personnel/views";
 import { updateSettings } from "@/domain/settings/settings";
 import { EMAIL_QUEUE, NOTIFY_EMAIL_QUEUE, NOTIFY_PUSH_QUEUE } from "@/jobs/boss";
+import { byText } from "@/lib/sort";
 
 describe("staff members' own alert choices", () => {
   const get = useTestDb();
@@ -90,7 +91,7 @@ describe("staff members' own alert choices", () => {
     await get().db.transaction((tx) => setAllPreferences(coord.actor, tx, true));
     const rows = await prefsOf(coord.row.id);
     expect(rows.find((r) => r.type === "w9.approved")).toMatchObject({ email: false, push: true });
-    expect(rows.filter((r) => r.type !== "w9.approved").map((r) => r.type).sort()).toEqual(personalAlertTypes(coord.actor, { w9s: false }).map((t) => t.type).sort());
+    expect(rows.filter((r) => r.type !== "w9.approved").map((r) => r.type).sort(byText)).toEqual(personalAlertTypes(coord.actor, { w9s: false }).map((t) => t.type).sort(byText));
     const settings = await get().db.transaction((tx) => alertSettings(coord.actor, tx));
     expect(settings.types.some((t) => t.type.startsWith("w9."))).toBe(false);
   });

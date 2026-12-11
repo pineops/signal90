@@ -14,6 +14,7 @@ import { CATALOG } from "@/domain/notifications/catalog";
 import { alertSettings } from "@/domain/personnel/views";
 import { getSettings } from "@/domain/settings/settings";
 import { contextForSession, PRACTICE_USER_EMAILS } from "@/domain/training/mode";
+import { byText } from "@/lib/sort";
 
 const DAY = 86_400_000;
 const MARKER_EMAIL = "upgrade-marker@training.example";
@@ -29,7 +30,10 @@ function settings0180(): Record<string, unknown> {
   for (const type of STAFF_TYPES_0_18_0) {
     const entry = CATALOG[type];
     // Locked types could only hold true; email-only types had no push for staff.
-    notificationChannels[type] = { staff: entry.locked ? { email: true } : entry.emailOnly ? { email: false } : STORED };
+    let staff: unknown = STORED;
+    if (entry.locked) staff = { email: true };
+    else if (entry.emailOnly) staff = { email: false };
+    notificationChannels[type] = { staff };
   }
   return { notificationChannels, security: { signInCodes: { admin: true, coordinator: false, personnel: true, vendor: true } } };
 }
@@ -74,7 +78,7 @@ describe("upgrading an install shaped like 0.18.0 through migration 0069", () =>
     }
   }
 
-  const trainingEmails = async () => (await dbFor("training").select({ email: users.email }).from(users)).map((u) => u.email).sort();
+  const trainingEmails = async () => (await dbFor("training").select({ email: users.email }).from(users)).map((u) => u.email).sort(byText);
   const settingsRows = (mode: "live" | "training") => dbFor(mode).select({ id: settings.id, value: settings.value }).from(settings).orderBy(settings.id);
 
   beforeAll(async () => {
@@ -123,7 +127,7 @@ describe("upgrading an install shaped like 0.18.0 through migration 0069", () =>
 
   test("an install shaped like 0.18.0 runs the release step once and keeps every setting, choice and session", async () => {
     await withUpgradeEnv(async () => {
-      expect(await trainingEmails()).toEqual([...PRACTICE_0_18_0, MARKER_EMAIL].sort());
+      expect(await trainingEmails()).toEqual([...PRACTICE_0_18_0, MARKER_EMAIL].sort(byText));
       await release();
 
       for (const mode of ["live", "training"] as const) {

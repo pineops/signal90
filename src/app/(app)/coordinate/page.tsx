@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { Actor } from "@/domain/actor";
 import { rateDollars } from "@/domain/jobs/rate";
 import Link from "next/link";
 import { withTx } from "@/ui/shell/request";
@@ -326,6 +327,11 @@ function HireDateRequests({ rows, ownId }: Readonly<{ rows: HireDateRequestRow[]
   );
 }
 
+/** An assistant coordinator's own requests and invoices show without Approve and Deny (owner decision 10). */
+function ownRecordId(actor: Actor): string | null {
+  return actsAsDeputyOnOwnRecord(actor.role) ? actor.userId : null;
+}
+
 /**
  * The coordinator's to-do list: everything waiting on a coordinator, most urgent first. Sections with nothing in
  * them are left out.
@@ -334,8 +340,7 @@ export default async function TodoPage() {
   const actor = await coordinatorActor();
   const shell = await loadShell();
   const now = new Date();
-  // An assistant coordinator's own requests and invoices show without Approve and Deny (owner decision 10).
-  const ownId = actsAsDeputyOnOwnRecord(actor.role) ? actor.userId : null;
+  const ownId = ownRecordId(actor);
   // Only someone who may change lifts sees them; anyone else who opens To-do gets the page without the list.
   const [t, lifted] = await withTx(
     async (tx) => [await coordinatorTodo(actor, tx, now), can(actor, "billing.overrideLock") ? await liftedLocks(actor, tx, now) : []] as const,

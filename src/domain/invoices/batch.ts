@@ -325,6 +325,19 @@ export async function dueInvoiceBatches(tx: Tx, s: AgencySettings, now: Date): P
 }
 
 /**
+ * The batch's invoices this actor may send: an assistant coordinator's own invoice stays queued for someone else to
+ * send (listed as skipped), and one waiting on its detail goes only with `includeWaiting`.
+ */
+function sendableInvoices(actor: Actor, all: BatchInvoice[], includeWaiting: boolean | undefined): { skipped: Array<{ invoiceId: string; reason: string }>; eligible: BatchInvoice[] } {
+  const own = (i: BatchInvoice) => actsAsDeputyOnOwnRecord(actor.role) && i.payeeUserId === actor.userId;
+  const skipped = all.filter(own).map((i) => ({ invoiceId: i.id, reason: OWN_INVOICE_SEND }));
+  if (skipped.length === all.length) throw new ValidationError(OWN_INVOICE_SEND);
+  const eligible = all.filter((i) => !own(i) && (includeWaiting || !i.waiting));
+  if (eligible.length === 0) throw new ValidationError("Every invoice in this batch is waiting on its detail. Send them early with a reason, or wait.");
+  return { skipped, eligible };
+}
+
+/**
  * Sends one vendor's batch: every included invoice becomes sent at `now` (the vendor's response clock starts),
  * and one email goes to the vendor with a cover summary, each invoice PDF and the W-9s asked for. Sending before
  * the send day, or with details still waiting on deputies, needs a reason; it is kept on the batch and audited.
@@ -340,12 +353,7 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
   const [batch] = await loadBatches(tx, s, now, vendorId);
   if (!batch) throw new ValidationError(`There are no invoices ready to send to ${vendor.name}.`);
 
-  // An assistant coordinator's own invoice stays queued for someone else to send.
-  const own = (i: BatchInvoice) => actsAsDeputyOnOwnRecord(actor.role) && i.payeeUserId === actor.userId;
-  const skipped = batch.invoices.filter(own).map((i) => ({ invoiceId: i.id, reason: OWN_INVOICE_SEND }));
-  if (skipped.length === batch.invoices.length) throw new ValidationError(OWN_INVOICE_SEND);
-  const eligible = batch.invoices.filter((i) => !own(i) && (input.includeWaiting || !i.waiting));
-  if (eligible.length === 0) throw new ValidationError("Every invoice in this batch is waiting on its detail. Send them early with a reason, or wait.");
+  const { skipped, eligible } = sendableInvoices(actor, batch.invoices, input.includeWaiting);
   const early = !batch.due || eligible.some((i) => i.waiting);
   const reason = input.reason?.trim() || null;
   if (early && !reason) throw new ValidationError("Give a reason for sending early.");

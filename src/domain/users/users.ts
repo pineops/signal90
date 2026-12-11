@@ -188,6 +188,14 @@ function auditExtras(after: User, audit: { bulkId?: string; reason?: string }): 
   return { after: audit.bulkId ? { ...after, bulkId: audit.bulkId } : after, ...(audit.reason ? { reason: audit.reason } : {}) };
 }
 
+/** A role change for updateUser: a known role, one `actor` may give, and never the agency's last active admin. */
+async function checkedRole(actor: Actor, tx: Tx, before: User, role: Role): Promise<Role> {
+  if (!ROLES.has(role)) throw new ValidationError("Role is not valid.");
+  assertMayGiveRole(actor, before.role, role);
+  if (before.role === "admin" && role !== "admin" && before.active) await assertAnotherAdmin(tx, before.id);
+  return role;
+}
+
 /** `audit` ties the entry to a bulk change and carries its reason (rank and role changes from Users and the access review). */
 export async function updateUser(actor: Actor, tx: Tx, id: string, input: UpdateUserInput, audit: { bulkId?: string; reason?: string } = {}): Promise<User> {
   assertCan(actor, "user.manage");
@@ -199,12 +207,7 @@ export async function updateUser(actor: Actor, tx: Tx, id: string, input: Update
     if (!name) throw new ValidationError("Name is required.");
     patch.name = name;
   }
-  if (input.role !== undefined) {
-    if (!ROLES.has(input.role)) throw new ValidationError("Role is not valid.");
-    assertMayGiveRole(actor, before.role, input.role);
-    if (before.role === "admin" && input.role !== "admin" && before.active) await assertAnotherAdmin(tx, id);
-    patch.role = input.role;
-  }
+  if (input.role !== undefined) patch.role = await checkedRole(actor, tx, before, input.role);
   if (input.rankId !== undefined) {
     // An assistant coordinator's own rank is set by a coordinator or another assistant coordinator (owner decision 10).
     if (input.rankId !== before.rankId) assertNotOwnRecord(actor, id, "You cannot change your own rank.");

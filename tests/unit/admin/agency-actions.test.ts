@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { byText } from "@/lib/sort";
 
 /**
  * Owner decision 3: assistant coordinators never reach an agency-wide page or setting. Every such page calls
@@ -32,7 +33,7 @@ function bodyOf(file: string, name: string): string {
   const start = text.indexOf(`export async function ${name}(`);
   if (start < 0) throw new Error(`${name} not found in ${file}`);
   const next = text.indexOf("\nexport ", start + 1);
-  return text.slice(start, next < 0 ? undefined : next);
+  return text.slice(start, next < 0 ? text.length : next);
 }
 
 const exportedActions = (file: string) => [...read(file).matchAll(/^export async function (\w+)\(/gm)].map((m) => m[1]);
@@ -140,7 +141,7 @@ describe("decision-3 sources", () => {
 
   test("every Management action is either agency-wide or on the assistant list", () => {
     const file = `${ADMIN}/_admin/actions.ts`;
-    expect(exportedActions(file).sort()).toEqual([...DECISION_3_IN_ACTIONS, ...ASSISTANT_IN_ACTIONS].sort());
+    expect(exportedActions(file).sort(byText)).toEqual([...DECISION_3_IN_ACTIONS, ...ASSISTANT_IN_ACTIONS].sort(byText));
     for (const n of ASSISTANT_IN_ACTIONS) expect(bodyOf(file, n), n).not.toMatch(AGENCY_CALL);
   });
 
@@ -182,7 +183,7 @@ describe("the Management session", () => {
 
   test("agencyAct refuses an assistant coordinator before the action runs", async () => {
     const { agencyAct, agencyActOutsideTx } = await import("../../../src/app/(app)/admin/_admin/session");
-    const fn = vi.fn(async () => ({ ok: true as const }));
+    const fn = vi.fn(() => Promise.resolve({ ok: true as const }));
     await asRole("assistant_coordinator");
     await expect(agencyAct(fn)).resolves.toEqual({ ok: false, error: "Coordinators and admins only." });
     await expect(agencyActOutsideTx(fn)).resolves.toEqual({ ok: false, error: "Coordinators and admins only." });
