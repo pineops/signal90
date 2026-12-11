@@ -39,9 +39,10 @@ async function authorize(actor: Actor, tx: Tx, vendorId: string, action: "vendor
   if (!v) throw new NotFoundError("Vendor not found.");
 }
 
-async function authorizeContact(actor: Actor, tx: Tx, contactId: string): Promise<VendorContact> {
+/** `vendorId`, when the caller named one (an API path), must be the contact's own vendor. */
+async function authorizeContact(actor: Actor, tx: Tx, contactId: string, vendorId?: string): Promise<VendorContact> {
   const [row] = await tx.select().from(vendorContacts).where(eq(vendorContacts.id, contactId));
-  if (!row || (actor.role === "vendor" && actor.vendorId !== row.vendorId)) throw new NotFoundError("Contact not found.");
+  if (!row || (vendorId !== undefined && vendorId !== row.vendorId) || (actor.role === "vendor" && actor.vendorId !== row.vendorId)) throw new NotFoundError("Contact not found.");
   await authorize(actor, tx, row.vendorId, "vendorContact.manage");
   return row;
 }
@@ -76,8 +77,8 @@ export async function addVendorContact(actor: Actor, tx: Tx, vendorId: string, i
 }
 
 /** Unchanged names and phones saved before the current rules are kept as they are. */
-export async function updateVendorContact(actor: Actor, tx: Tx, contactId: string, input: Partial<VendorContactInput>): Promise<VendorContact> {
-  const before = await authorizeContact(actor, tx, contactId);
+export async function updateVendorContact(actor: Actor, tx: Tx, contactId: string, input: Partial<VendorContactInput>, vendorId?: string): Promise<VendorContact> {
+  const before = await authorizeContact(actor, tx, contactId, vendorId);
   const patch: Partial<typeof vendorContacts.$inferInsert> = {};
   if (input.name !== undefined) patch.name = requiredName(cleanChangedContactName(input.name, before.name));
   if (input.phone !== undefined) patch.phone = requiredPhone(cleanChangedPhone(input.phone, before.phone));
@@ -90,8 +91,8 @@ export async function updateVendorContact(actor: Actor, tx: Tx, contactId: strin
 }
 
 /** Contacts are never deleted: a deactivated one is no longer offered on new details. */
-export async function setVendorContactActive(actor: Actor, tx: Tx, contactId: string, active: boolean): Promise<VendorContact> {
-  const before = await authorizeContact(actor, tx, contactId);
+export async function setVendorContactActive(actor: Actor, tx: Tx, contactId: string, active: boolean, vendorId?: string): Promise<VendorContact> {
+  const before = await authorizeContact(actor, tx, contactId, vendorId);
   if (before.active === active) return before;
   const [after] = await tx.update(vendorContacts).set({ active }).where(eq(vendorContacts.id, contactId)).returning();
   await recordAudit(tx, {

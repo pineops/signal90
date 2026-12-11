@@ -44,6 +44,8 @@ import { BackupTurns } from "./BackupTurns";
 import { PrintQuote } from "./PrintQuote";
 import { SignupRequestDecision } from "../../../coordinate/TodoActions";
 import type { DetailData } from "./load";
+import { CancelSeries } from "../../../_shared/CancelSeries";
+import type { SeriesCancelItems } from "../../../_shared/series-cancel-items";
 
 /** The loaded detail and what the page works out from it once, shared by every section. */
 export type DetailContext = {
@@ -59,6 +61,8 @@ export type DetailContext = {
    * exceptions (owner decision 2026-11-27).
    */
   coordinator: boolean;
+  /** The dates for Cancel this and later dates, when that form is open. */
+  seriesCancel: SeriesCancelItems | null;
 };
 
 type Job = DetailData["job"];
@@ -153,7 +157,9 @@ function quotable(c: DetailContext): boolean {
   return c.coordinator && live && c.now.getTime() < job.endAt.getTime() && admin.roster.some((r) => r.status === "signed_up");
 }
 
-/** Confidential, hold and release, the invoice hold, reactivate, waive late-cancel pay, print quote and cancel. */
+const SERIES_LINK = "inline-flex h-11 w-fit items-center rounded-md border border-line bg-surface px-4 font-semibold text-ink no-underline hover:bg-subtle hover:text-ink";
+
+/** Confidential, hold and release, the invoice hold, reactivate, waive late-cancel pay, print quote and cancel (one detail, or this and later dates). */
 export function ManageCard({ c }: Readonly<{ c: DetailContext }>) {
   const { job, admin } = c.d;
   const { closed, started } = c;
@@ -174,18 +180,32 @@ export function ManageCard({ c }: Readonly<{ c: DetailContext }>) {
         </>
       ) : null}
       {quotable(c) ? <PrintQuote jobId={job.id} number={job.number} w9s={c.d.w9FilesInUse} /> : null}
-      {closed ? null : (
-        <CancelDetail
-          jobId={job.id}
-          locked={admin.locked}
-          latePayDefault={admin.latePay}
-          started={started}
-          startedPay={c.d.options.minimumBillableMinutes > 0}
-          canRecordVendor={c.coordinator}
-          billed={billedRows(admin)}
-        />
-      )}
+      {closed ? null : <CancelPart c={c} />}
     </Card>
+  );
+}
+
+/** Cancel one detail, with a link to cancel this and the later dates of its series, or that series form when asked. */
+function CancelPart({ c }: Readonly<{ c: DetailContext }>) {
+  const { job, admin } = c.d;
+  if (c.seriesCancel) return <CancelSeries jobId={job.id} items={c.seriesCancel.items} canRecordVendor={c.coordinator} closeHref={`/jobs/${job.number}?tab=manage`} />;
+  return (
+    <div className="flex flex-col gap-2">
+      <CancelDetail
+        jobId={job.id}
+        locked={admin.locked}
+        latePayDefault={admin.latePay}
+        started={c.started}
+        startedPay={c.d.options.minimumBillableMinutes > 0}
+        canRecordVendor={c.coordinator}
+        billed={billedRows(admin)}
+      />
+      {admin.laterInSeries > 1 ? (
+        <Link href={`/jobs/${job.number}?tab=manage&cancel=series#series-cancel`} data-button-link className={SERIES_LINK}>
+          Cancel this and later dates
+        </Link>
+      ) : null}
+    </div>
   );
 }
 

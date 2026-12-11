@@ -8,6 +8,7 @@ import { endBillingLockOverride, overrideBillingLock } from "@/domain/billing/lo
 import { coordinatorCloseInvoice } from "@/domain/billing/payments";
 import { editDeputyNote, retireDeputyNote, reviewDeputyNote } from "@/domain/deputy-notes/deputy-notes";
 import { ValidationError } from "@/domain/errors";
+import { deactivateVendor, reactivateVendor } from "@/domain/vendors/deactivate";
 import { approveSignupRequest, denySignupRequest, type EndReason } from "@/domain/shifts/requests";
 import { approveShiftRequest, denyShiftRequest, type ShiftEndReason } from "@/domain/shifts/shift-requests";
 import { approveHireDateRequest, denyHireDateRequest, type HireDateEndReason } from "@/domain/users/hire-date";
@@ -657,21 +658,25 @@ export async function liftLockAction(input: { userId: string; days: number; reas
   });
 }
 
-/** Ends a lifted lock now (`days` 0), or moves its end earlier to midnight after the chosen number of days. */
-export async function changeLiftAction(input: { userId: string; days: number; reason: string }): Promise<ActionResult> {
+/**
+ * Ends a lifted lock now (`until` ""), or moves its end earlier to the start of the agency day `until` (YYYY-MM-DD),
+ * the day the form showed, so a submit after midnight keeps it. The domain refuses an end that is past or not earlier.
+ */
+export async function changeLiftAction(input: { userId: string; until: string; reason: string }): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    if (!Number.isInteger(input.days) || input.days < 0 || input.days > 30) throw new ValidationError("Choose when the lift ends.");
-    const today = agencyDayKey(new Date());
-    const until = input.days === 0 ? null : agencyDateOnly(addDays(today, input.days), "start")!;
+    const day = typeof input.until === "string" ? input.until : null;
+    const until = day ? agencyDateOnly(day, "start") : null;
+    if (day === null || (day !== "" && !until)) throw new ValidationError("Choose when the lift ends.");
     await endBillingLockOverride(actor, tx, input.userId, { reason: input.reason, until });
     return {
       ok: true,
-      message: input.days === 0 ? "Lift ended. The lock applies again now." : `Lift now ends at midnight at the end of ${keyDay(addDays(today, input.days - 1))}.`,
+      message: day === "" ? "Lift ended. The lock applies again now." : `Lift now ends at midnight at the end of ${keyDay(addDays(day, -1))}.`,
     };
   });
 }
 
-type VendorWire = { name: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
+/** `typeId` is a vendor type's id; the form requires one (owner answer 2026-12-10). */
+type VendorWire = { name: string; typeId: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
 
 /** Hours as typed, such as 4 or 4.5, in minutes; blank uses the agency minimum. */
 function minimumMinutes(raw: string): number | null {
@@ -682,9 +687,12 @@ function minimumMinutes(raw: string): number | null {
 }
 
 function vendorInput(w: VendorWire): VendorInput {
+  // Required in the app on adding a vendor and on saving any edit; the API keeps it optional for existing callers.
+  const typeId = typeof w.typeId === "string" ? w.typeId.trim() : "";
+  if (!typeId) throw new ValidationError("Choose a vendor type.");
   return {
     name: w.name,
-    typeId: null,
+    typeId,
     contactName: w.contactName || null,
     phone: w.phone || null,
     billingEmails: w.billingEmails.split(/[,\s]+/).filter(Boolean),
@@ -703,11 +711,29 @@ export async function createVendorAction(input: VendorWire): Promise<ActionResul
 
 export async function updateVendorAction(input: VendorWire & { vendorId: string }): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    const patch: Partial<VendorInput> = vendorInput(input);
-    // This form does not edit the vendor type.
-    delete patch.typeId;
-    await updateVendor(actor, tx, input.vendorId, patch);
+    await updateVendor(actor, tx, input.vendorId, vendorInput(input));
     return { ok: true, message: "Vendor saved." };
+  });
+}
+
+function canceledNote(n: number): string {
+  if (n === 0) return "";
+  return n === 1 ? " 1 detail was canceled and the people on it told." : ` ${n} details were canceled and the people on them told.`;
+}
+
+/** Deactivate a vendor with a reason, canceling the upcoming details picked (late cancellation rules apply). */
+export async function deactivateVendorAction(input: { vendorId: string; reason: string; cancelJobIds: string[]; forVendor: boolean }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    const ids = Array.isArray(input.cancelJobIds) ? input.cancelJobIds.filter((x) => typeof x === "string") : [];
+    const { canceled } = await deactivateVendor(actor, tx, input.vendorId, { reason: input.reason, cancelJobIds: ids, forVendor: input.forVendor === true });
+    return { ok: true, message: `Vendor deactivated. Its logins cannot sign in.${canceledNote(canceled)}` };
+  });
+}
+
+export async function reactivateVendorAction(input: { vendorId: string; reason: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    await reactivateVendor(actor, tx, input.vendorId, input.reason);
+    return { ok: true, message: "Vendor reactivated. Its logins can sign in again." };
   });
 }
 

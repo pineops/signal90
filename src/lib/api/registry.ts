@@ -119,6 +119,7 @@ const jobBody = z
     safety,
     rateOverrideReason: optText,
     conflictOverride: z.object({ reason: text, fingerprint: text }).nullable(),
+    reminderNote: optText,
   })
   .partial()
   .loose();
@@ -174,6 +175,7 @@ const vendorCreate = z
   .loose();
 const pin = z.object({ lat: z.number(), lng: z.number(), source: z.enum(["auto", "manual"]) });
 const locationBody = z.object({ name: text, address: z.string().nullable(), notes: optText, pin: pin.nullable().optional() }).partial().loose();
+const vendorContactCreate = z.object({ name: text, phone: text, email: z.string().nullable().optional(), notes: optText });
 const locationCreate = z.object({ name: text, address: z.string().nullable().default(null), notes: optText, pin: pin.nullable().optional() }).loose();
 const auditSelection = z.object({ query: z.record(z.string(), z.union([z.string(), z.array(z.string())])).default({}), ids: ids.optional() });
 const audience = z.union([
@@ -253,6 +255,14 @@ export const routes = define({
     response: list("A detail."),
   },
   "POST /jobs": { tag: "Jobs", summary: "Create a detail", body: jobBody, response: record("The detail."), status: 201 },
+  "POST /jobs/series": {
+    tag: "Jobs",
+    summary: "Create a detail on several dates, as one series",
+    description: "The detail fields of `POST /jobs`, plus `dates` (agency days, YYYY-MM-DD, at most the form's limit). `startAt` and `endAt` give the wall-clock times used on every date. One detail per date, all in one new series, in date order; any failing date creates nothing and the message names it.",
+    body: jobBody.extend({ dates: z.array(text), startAt: text, endAt: text }),
+    response: list("A detail."),
+    status: 201,
+  },
   "GET /jobs/{id}": {
     tag: "Jobs",
     summary: "One detail",
@@ -275,6 +285,21 @@ export const routes = define({
       "Coordinators and admins, before the detail ends. It returns to its state before the cancel under the normal release rules; no sign-up is restored. The reason is required and stays with staff. No late cancel happened, so the detail's late-cancel pay is canceled.",
     body: z.object({ reason: text }),
     response: record("The detail."),
+  },
+  "POST /jobs/{id}/hold": {
+    tag: "Jobs",
+    summary: "Hold a detail",
+    description: "It leaves the open lists and takes no new sign-ups; people already on it keep their spots and are not alerted. `scope` `series` also holds the later details of its series. Already held or closed details are skipped.",
+    body: z.object({ scope: z.enum(["one", "series"]).default("one") }),
+    response: list("A held detail."),
+  },
+  "POST /jobs/{id}/assign": {
+    tag: "Jobs",
+    summary: "Put a person on a detail",
+    description: "Coordinators and admins, and vendor managers for their vendors. `positionId` is one of the detail's positions. The sign-up rules apply unless `overrideReason` is given (audited). `notify` (default true) alerts the person.",
+    body: z.object({ positionId: text, userId: text, overrideReason: optText, notify: z.boolean().default(true) }),
+    response: record("The assignment."),
+    status: 201,
   },
   "POST /jobs/{id}/release-hold": { tag: "Jobs", summary: "Release a held detail", response: record("The detail.") },
   "GET /jobs/{id}/quote": {
@@ -339,6 +364,13 @@ export const routes = define({
   },
 
   // Assignments and billing
+  "POST /assignments/{id}/remove": {
+    tag: "Jobs",
+    summary: "Take a person off a detail",
+    description: "Coordinators and admins, and vendor managers for their vendors, with a comment the person sees.",
+    body: z.object({ comment: text }),
+    response: record("The assignment."),
+  },
   "POST /assignments/{id}/bill": {
     tag: "Billing",
     summary: "Bill a worked detail",
@@ -680,6 +712,21 @@ export const routes = define({
     response: record("The request."),
     status: 201,
   },
+  "PUT /users/{id}/hire-date": {
+    tag: "Users",
+    summary: "Set or clear a person's date of hire",
+    description: "Coordinators and admins. `hireDate` is YYYY-MM-DD, not in the future and 1950 or later, or null to clear it. Audited.",
+    body: z.object({ hireDate: z.string().nullable() }),
+    response: z.object({ id: text, hireDate: z.string().nullable() }),
+  },
+  "POST /users/{id}/w9/received": {
+    tag: "Users",
+    summary: "Record a W-9 received outside Signal 90",
+    description: "Coordinators and admins, only while the agency keeps W-9s outside Signal 90. Records the person's W-9 as on file, signed on `signedOn` (YYYY-MM-DD, not in the future), with no file, as the Received form on their W-9 card does. It becomes their latest W-9, approved. The person is notified; audited.",
+    body: z.object({ signedOn: text }),
+    response: z.object({ id: text, status: text, signedOn: text }),
+    status: 201,
+  },
   "POST /users/{id}/w9/review": {
     tag: "Users",
     summary: "Approve or reject a person's W-9",
@@ -701,7 +748,7 @@ export const routes = define({
     response: record("The vendor."),
     status: 201,
   },
-  "PATCH /vendors/{id}": { tag: "Vendors", summary: "Change a vendor", description: "Vendor fields, or `{ active }` alone to deactivate or reactivate. `minimumBillableMinutes` is in minutes, 0 to 1440; null uses the agency minimum.", body: vendorBody.extend({ active: z.boolean().optional() }), response: record("The vendor.") },
+  "PATCH /vendors/{id}": { tag: "Vendors", summary: "Change a vendor", description: "Vendor fields, or `{ active }` alone to deactivate or reactivate. While a vendor is inactive, its vendor logins cannot sign in and their sessions and API keys stop working. This records no reason and cancels no details; Deactivate on the vendor page does both. `minimumBillableMinutes` is in minutes, 0 to 1440; null uses the agency minimum.", body: vendorBody.extend({ active: z.boolean().optional() }), response: record("The vendor.") },
   "GET /vendors/{id}/documents": { tag: "Vendors", summary: "A vendor's contracts and documents", response: list("A document.") },
   "POST /vendors/{id}/documents": {
     tag: "Vendors",
@@ -722,6 +769,10 @@ export const routes = define({
   "PATCH /vendors/{id}/locations/{locationId}": { tag: "Vendors", summary: "Change a location", body: locationBody, response: record("The location.") },
   "PUT /vendors/{id}/locations/{locationId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a location", body: z.object({ active: z.boolean() }), response: record("The location.") },
   "PUT /vendors/{id}/locations/{locationId}/pin": { tag: "Vendors", summary: "Place a location's map pin", body: z.object({ lat: z.number(), lng: z.number() }), response: record("The location.") },
+  "GET /vendors/{id}/contacts": { tag: "Vendors", summary: "A vendor's site contacts", description: "The people deputies ask for on site, offered on the detail forms. Active ones by name, unless `includeInactive`.", query: z.object({ includeInactive: bool.optional() }).loose(), response: list("A site contact.") },
+  "POST /vendors/{id}/contacts": { tag: "Vendors", summary: "Add a site contact", description: "Coordinators, admins and the vendor's own users. Name and a 10-digit US phone are required; email and notes are optional.", body: vendorContactCreate, response: record("The site contact."), status: 201 },
+  "PATCH /vendors/{id}/contacts/{contactId}": { tag: "Vendors", summary: "Change a site contact", body: vendorContactCreate.partial(), response: record("The site contact.") },
+  "PUT /vendors/{id}/contacts/{contactId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a site contact", description: "Site contacts are never deleted; a deactivated one is no longer offered on new details.", body: z.object({ active: z.boolean() }), response: record("The site contact.") },
   "POST /vendors/{id}/logins": { tag: "Vendors", summary: "Add a vendor login", body: z.object({ email: text, name: text }), response: record("The user."), status: 201 },
   "POST /vendors/{id}/payment-hold": { tag: "Vendors", summary: "Place a payment hold", body: z.object({ reason: text }), response: record("The vendor.") },
   "DELETE /vendors/{id}/payment-hold": { tag: "Vendors", summary: "Resolve a payment hold", body: z.object({ outcome: z.enum(["fix_coming", "handled"]), note: text.optional() }), response: record("The vendor.") },

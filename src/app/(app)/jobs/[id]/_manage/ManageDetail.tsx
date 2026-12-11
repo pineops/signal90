@@ -3,6 +3,9 @@ import type { Actor } from "@/domain/actor";
 import { agencyDateParts } from "@/domain/time/agency-time";
 import { reminderWire, type DetailWire } from "../../../coordinate/_coordinator/detail-input";
 import { loadDetail } from "./load";
+import { withTx } from "@/ui/shell/request";
+import { seriesCancelTargets } from "@/domain/jobs/series-cancel";
+import { seriesCancelItems } from "../../../_shared/series-cancel-items";
 import {
   AttachmentsCard,
   CopyAndRepeat,
@@ -31,7 +34,7 @@ const hhmm = (d: Date) => {
  * edit form (one or series, full width), hold and release, cancel and reactivate, the roster and sign-up history with assign and remove,
  * officer safety, the ops plan review, attachments and contract, activity, copy and repeat.
  */
-export async function ManageDetail({ actor, id, now, coordinator }: Readonly<{ actor: Actor; id: string; now: Date; coordinator: boolean }>) {
+export async function ManageDetail({ actor, id, now, coordinator, cancelSeries = false }: Readonly<{ actor: Actor; id: string; now: Date; coordinator: boolean; cancelSeries?: boolean }>) {
   const data = await loadDetail(actor, id, now);
   if (!data) notFound();
   const { job, ops } = data;
@@ -64,6 +67,8 @@ export async function ManageDetail({ actor, id, now, coordinator }: Readonly<{ a
     releaseStatus: releaseStatusText(job, now),
     initial,
     coordinator,
+    // Cancel this and later dates: the dates are read only when asked (?cancel=series).
+    seriesCancel: cancelSeries && data.admin.laterInSeries > 1 ? seriesCancelItems(await withTx((tx) => seriesCancelTargets(actor, tx, id, now))) : null,
   };
 
   return (

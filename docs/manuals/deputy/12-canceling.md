@@ -33,7 +33,7 @@ Nothing is removed automatically. Inside the agency's late cancellation window (
 
 ## When a detail you are on is canceled
 
-If the vendor or a coordinator cancels a detail, you get an alert and the detail shows **Canceled**. It leaves **My Schedule** on **Home**, which lists only the details you still work. To look back at canceled and removed sign-ups, open **Details**, tick **My details only** and choose **Apply**. Each shows **Canceled** or **Removed** with the reason, but only until a day after the detail's start. For an older one, open it from your alerts: the detail itself says why your sign-up ended, for 30 days after its date. If the vendor canceled late, inside the agency's window, you are usually paid the minimum hours. See [Late-cancel pay](15-late-cancel-pay.md).
+If the vendor or a coordinator cancels a detail, you get an alert. A canceled detail leaves **My Schedule** on **Home**, **Details**, the **Calendar** and the **Map**; open it from the alert to see that it is **Canceled** and why, for 30 days after its date. To look back at sign-ups you canceled or were removed from, open **Details**, tick **My details only** and choose **Apply**. Each shows **Canceled** or **Removed** with the reason, but only until a day after the detail's start. If the vendor canceled late, inside the agency's window, you are usually paid the minimum hours. See [Late-cancel pay](15-late-cancel-pay.md).
 
 ## Who is on a detail
 

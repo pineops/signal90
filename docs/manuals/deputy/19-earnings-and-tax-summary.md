@@ -4,7 +4,7 @@
 
    ![The Earnings page](../images/deputy/19-earnings-and-tax-summary-1-phone.webp)
 
-2. Under **Tax summary**, pick the **Tax year**. Payments count in the year you marked them received, by vendor, with the total received.
+2. Under **Tax summary**, pick the **Tax year**. Payments count in the year you marked them received, by vendor, with the total received. **Received by vendor type** gives the same payments by the vendor's type, such as Church or School.
 3. Choose **Download PDF** or **Download CSV** for your records or your tax preparer.
 
    ![The tax summary](../images/deputy/19-earnings-and-tax-summary-2-phone.webp)

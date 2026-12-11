@@ -100,9 +100,13 @@ async function getVendorRow(tx: Tx, id: string): Promise<Vendor> {
   return row;
 }
 
-/** The vendor row, locked until the transaction ends. */
-async function lockVendorRow(tx: Tx, id: string): Promise<Vendor> {
-  const [row] = await tx.select().from(vendors).where(eq(vendors.id, id)).for("update");
+/**
+ * The vendor row, locked until the transaction ends. "no key update" still makes a second save wait, but lets rows
+ * that point at the vendor (a first invoice, a contact) be added meanwhile, so a save waiting on a detail a bill holds
+ * cannot deadlock with that bill's invoice insert.
+ */
+async function lockVendorRow(tx: Tx, id: string, strength: "update" | "no key update" = "update"): Promise<Vendor> {
+  const [row] = await tx.select().from(vendors).where(eq(vendors.id, id)).for(strength);
   if (!row) throw new NotFoundError("Vendor not found.");
   return row;
 }
@@ -169,7 +173,8 @@ const KEPT_MINIMUM_REASON = "The vendor's minimum billable time changed. Its ope
  * until now is written onto the vendor's open details that have no minimum of their own: not canceled or declined,
  * and with a sign-up or late cancellation still to bill, nothing billed, or an invoice not yet paid or closed (one
  * sent back or re-timed then keeps its minimum). A canceled detail keeps it only while a sign-up or late
- * cancellation on it is still to bill. One audit entry lists the details (`jobIds`).
+ * cancellation on it is still to bill, or billed on an invoice not yet paid or closed (owner decision 2026-12-10), so
+ * late cancellation pay sent back bills again at the same minimum. One audit entry lists the details (`jobIds`).
  */
 async function keepEarlierMinimum(actor: Actor, tx: Tx, before: Vendor): Promise<void> {
   const minimum = before.minimumBillableMinutes ?? (await getSettings(tx)).minimumBillableMinutes;
@@ -195,7 +200,7 @@ async function keepEarlierMinimum(actor: Actor, tx: Tx, before: Vendor): Promise
             notInArray(jobs.state, ["canceled", "declined"]),
             or(exists(ofJob(["pending_short", "signed_up", "backup", "late_canceled"])), notExists(ofJob(["billed", "paid"])), exists(openInvoice)),
           ),
-          and(eq(jobs.state, "canceled"), exists(ofJob(["signed_up", "late_canceled"]))),
+          and(eq(jobs.state, "canceled"), or(exists(ofJob(["signed_up", "late_canceled"])), exists(openInvoice))),
         ),
       ),
     )
@@ -214,7 +219,9 @@ async function keepEarlierMinimum(actor: Actor, tx: Tx, before: Vendor): Promise
 
 export async function updateVendor(actor: Actor, tx: Tx, id: string, input: Partial<VendorInput>): Promise<Vendor> {
   assertCan(actor, "vendor.manage");
-  const before = await getVendorRow(tx, id);
+  // Locked until commit: a second save waits, then keeps the earlier minimum and records `before` from what the first
+  // saved, never from a row read before it committed.
+  const before = await lockVendorRow(tx, id, "no key update");
   const patch: Partial<typeof vendors.$inferInsert> = {};
   if (input.name !== undefined) patch.name = requiredName(input.name);
   if (input.typeId !== undefined) {
@@ -238,7 +245,8 @@ export async function updateVendor(actor: Actor, tx: Tx, id: string, input: Part
   return after;
 }
 
-export async function setVendorActive(actor: Actor, tx: Tx, id: string, active: boolean): Promise<Vendor> {
+/** Turns the vendor on or off, audited with `reason` when given. While off, its logins cannot sign in (sign-in policy). */
+export async function setVendorActive(actor: Actor, tx: Tx, id: string, active: boolean, reason?: string): Promise<Vendor> {
   assertCan(actor, "vendor.manage");
   const before = await getVendorRow(tx, id);
   if (before.active === active) return before;
@@ -250,6 +258,7 @@ export async function setVendorActive(actor: Actor, tx: Tx, id: string, active: 
     entityId: id,
     before,
     after,
+    reason,
   });
   return after;
 }

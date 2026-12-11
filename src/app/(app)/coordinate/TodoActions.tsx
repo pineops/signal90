@@ -325,11 +325,16 @@ export function LiftLock({ userId, name }: Readonly<{ userId: string; name: stri
   );
 }
 
-/** Ends a lifted sign-up lock now or gives it an earlier end, with a reason. `choices` are the ends offered (0 is now). */
-export function ChangeLift({ userId, name, choices }: Readonly<{ userId: string; name: string; choices: Array<{ days: number; label: string }> }>) {
+/**
+ * Ends a lifted sign-up lock now or gives it an earlier end, with a reason. `choices` are the ends offered: `until` is
+ * the agency day whose start is the end, "" now. A choice the refreshed page no longer offers (it was just saved) falls
+ * back to Now.
+ */
+export function ChangeLift({ userId, name, choices }: Readonly<{ userId: string; name: string; choices: Array<{ until: string; label: string }> }>) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
-  const [days, setDays] = useState("0");
+  const [picked, setPicked] = useState("");
+  const until = choices.some((c) => c.until === picked) ? picked : "";
   const { run, busy } = useCoordAction();
   const { panelRef, triggerRef } = usePanelFocus<HTMLFormElement>(open);
   if (!open)
@@ -345,16 +350,16 @@ export function ChangeLift({ userId, name, choices }: Readonly<{ userId: string;
       className="flex w-full flex-col gap-2.5 md:w-80"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => changeLiftAction({ userId, days: Number(days), reason }));
+        run(() => changeLiftAction({ userId, until, reason }));
       }}
     >
       <FormField label="Reason">
         <Input value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
       </FormField>
       <FormField label="Ends">
-        <Select value={days} onChange={(e) => setDays(e.target.value)}>
+        <Select value={until} onChange={(e) => setPicked(e.target.value)}>
           {choices.map((c) => (
-            <option key={c.days} value={c.days}>
+            <option key={c.until} value={c.until}>
               {c.label}
             </option>
           ))}
@@ -362,7 +367,7 @@ export function ChangeLift({ userId, name, choices }: Readonly<{ userId: string;
       </FormField>
       <div className="flex gap-2">
         <Button type="submit" size="sm" busy={busy}>
-          {days === "0" ? "End lift" : "Save end"}
+          {until === "" ? "End lift" : "Save end"}
         </Button>
         <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(false)}>
           Back

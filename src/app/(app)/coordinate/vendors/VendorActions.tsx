@@ -12,24 +12,40 @@ import {
   addLocationAction,
   addLoginAction,
   createVendorAction,
+  deactivateVendorAction,
   editNoteAction,
   liftRestrictionAction,
   locationActiveAction,
   paymentHoldAction,
+  reactivateVendorAction,
   restrictAction,
   retireNoteAction,
   updateVendorAction,
 } from "../_coordinator/actions";
 import { useCoordAction } from "../_coordinator/status";
+import { CancelChecklist, stillPicked, type CancelItem } from "../../_shared/CancelChecklist";
 
-type VendorFields = { name: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
+type VendorFields = { name: string; typeId: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
+type VendorType = { id: string; name: string };
 
-function VendorFieldsForm({ value, onChange }: Readonly<{ value: VendorFields; onChange: (v: VendorFields) => void }>) {
-  const set = (k: keyof VendorFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...value, [k]: e.target.value });
+function VendorFieldsForm({ value, onChange, types }: Readonly<{ value: VendorFields; onChange: (v: VendorFields) => void; types: VendorType[] }>) {
+  const set = (k: keyof VendorFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => onChange({ ...value, [k]: e.target.value });
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <FormField label="Vendor name">
         <Input value={value.name} onChange={set("name")} required maxLength={200} />
+      </FormField>
+      <FormField label="Vendor type" hint="Deputies can filter details by it. Admins edit the list in Settings, Lists.">
+        <Select value={value.typeId} onChange={set("typeId")} required>
+          <option value="" disabled>
+            Choose a type
+          </option>
+          {types.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </Select>
       </FormField>
       <FormField label="Contact name">
         <Input value={value.contactName} onChange={set("contactName")} maxLength={200} />
@@ -46,17 +62,17 @@ function VendorFieldsForm({ value, onChange }: Readonly<{ value: VendorFields; o
       <FormField label="Minimum billable time (hours)" hint="Shorter details are billed at this length. Blank uses the agency minimum. A change applies from now on: open details, billed ones not yet paid or closed included, keep the minimum they had.">
         <Input inputMode="decimal" value={value.minimumHours} onChange={set("minimumHours")} maxLength={5} />
       </FormField>
-      <FormField label="Notes" hint="Coordinators only.">
+      <FormField label="Notes" hint="A new detail for this vendor starts its Notes for deputies with these, so deputies see them there. Vendor managers do not see them.">
         <TextArea value={value.notes} onChange={set("notes")} maxLength={4000} />
       </FormField>
     </div>
   );
 }
 
-export function NewVendor() {
+export function NewVendor({ types }: Readonly<{ types: VendorType[] }>) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [v, setV] = useState<VendorFields>({ name: "", contactName: "", phone: "", billingEmails: "", rate: "", minimumHours: "", notes: "" });
+  const [v, setV] = useState<VendorFields>({ name: "", typeId: "", contactName: "", phone: "", billingEmails: "", rate: "", minimumHours: "", notes: "" });
   const { run, busy } = useCoordAction();
   if (!open)
     return (
@@ -74,7 +90,7 @@ export function NewVendor() {
           run(() => createVendorAction(v), (r) => router.push(`/coordinate/vendors/${r.value}`), { refresh: false });
         }}
       >
-        <VendorFieldsForm value={v} onChange={setV} />
+        <VendorFieldsForm value={v} onChange={setV} types={types} />
         <div className="flex gap-2">
           <Button type="submit" busy={busy}>
             Add vendor
@@ -88,7 +104,7 @@ export function NewVendor() {
   );
 }
 
-export function EditVendor({ vendorId, initial }: Readonly<{ vendorId: string; initial: VendorFields }>) {
+export function EditVendor({ vendorId, initial, types }: Readonly<{ vendorId: string; initial: VendorFields; types: VendorType[] }>) {
   const [open, setOpen] = useState(false);
   const [v, setV] = useState(initial);
   const { run, busy } = useCoordAction();
@@ -106,7 +122,7 @@ export function EditVendor({ vendorId, initial }: Readonly<{ vendorId: string; i
         run(() => updateVendorAction({ ...v, vendorId }), () => setOpen(false));
       }}
     >
-      <VendorFieldsForm value={v} onChange={setV} />
+      <VendorFieldsForm value={v} onChange={setV} types={types} />
       <div className="flex gap-2">
         <Button type="submit" busy={busy}>
           Save vendor
@@ -154,6 +170,88 @@ export function PaymentHold({ vendorId, onHold }: Readonly<{ vendorId: string; o
           {onHold ? "Resolve hold" : "Place hold"}
         </Button>
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+          Close
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function statusButton(active: boolean, picked: number): string {
+  if (!active) return "Reactivate vendor";
+  if (picked === 0) return "Deactivate vendor";
+  return picked === 1 ? "Deactivate and cancel 1 detail" : `Deactivate and cancel ${picked} details`;
+}
+
+/** The vendor's upcoming details to tick for canceling, and whether the vendor canceled them. */
+function UpcomingToCancel({
+  upcoming,
+  picked,
+  onPick,
+  forVendor,
+  onForVendor,
+}: Readonly<{ upcoming: CancelItem[]; picked: Set<string>; onPick: (s: Set<string>) => void; forVendor: boolean; onForVendor: (on: boolean) => void }>) {
+  if (upcoming.length === 0) return <p className="m-0 text-sm text-muted">This vendor has no upcoming details.</p>;
+  return (
+    <>
+      <CancelChecklist legend={`Cancel upcoming details? Unticked ones stay on (${upcoming.length})`} items={upcoming} picked={picked} onChange={onPick} forVendor={forVendor} />
+      {picked.size ? (
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={forVendor} onChange={(e) => onForVendor(e.target.checked)} className="size-4.5 shrink-0 accent-accent" />
+          <span>The vendor canceled (late cancellation pay applies inside the window)</span>
+        </label>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Deactivate (with a reason) or Reactivate. Deactivating opens with the vendor's upcoming details (`upcoming`, loaded
+ * by the page when asked) to tick the ones to cancel; unticked details stay on. Its logins cannot sign in while off.
+ */
+export function VendorActive({ vendorId, active, upcoming }: Readonly<{ vendorId: string; active: boolean; upcoming: CancelItem[] | null }>) {
+  const router = useRouter();
+  const here = `/coordinate/vendors/${vendorId}`;
+  const [reason, setReason] = useState("");
+  const [chosen, setPicked] = useState<Set<string>>(new Set());
+  // Only details still listed: after a deactivation, the canceled ones are gone from the list the next time it opens.
+  const picked = stillPicked(chosen, upcoming ?? []);
+  const [forVendor, setForVendor] = useState(false);
+  const [reactivating, setReactivating] = useState(false);
+  const { run, busy } = useCoordAction();
+
+  if (active && !upcoming)
+    return (
+      <Button variant="secondary" onClick={() => router.push(`${here}?deactivate=1#vendor-status`, { scroll: false })}>
+        Deactivate vendor
+      </Button>
+    );
+  if (!active && !reactivating)
+    return (
+      <Button variant="secondary" onClick={() => setReactivating(true)}>
+        Reactivate vendor
+      </Button>
+    );
+  const done = () => router.replace(here, { scroll: false });
+  return (
+    <form
+      id="vendor-status"
+      className="flex w-full scroll-mt-24 flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (active) run(() => deactivateVendorAction({ vendorId, reason, cancelJobIds: [...picked], forVendor: picked.size > 0 && forVendor }), done, { refresh: false });
+        else run(() => reactivateVendorAction({ vendorId, reason }), () => setReactivating(false));
+      }}
+    >
+      <FormField label="Reason" hint={active ? "Kept in the audit log. Its logins cannot sign in until the vendor is reactivated." : "Kept in the audit log. Its logins can sign in again; canceled details stay canceled."}>
+        <Input value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
+      </FormField>
+      {active && upcoming ? <UpcomingToCancel upcoming={upcoming} picked={picked} onPick={setPicked} forVendor={forVendor} onForVendor={setForVendor} /> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant={active ? "danger" : "primary"} busy={busy}>
+          {statusButton(active, picked.size)}
+        </Button>
+        <Button type="button" variant="secondary" onClick={() => (active ? done() : setReactivating(false))}>
           Close
         </Button>
       </div>

@@ -40,6 +40,8 @@ export type TaxYearSummary = {
   year: number;
   payee: { name: string; mailingAddress: string };
   byVendor: Array<{ vendorId: string; vendorName: string; paidCents: Cents; details: number }>;
+  /** The same payments by the vendor's type, by name; `typeId` null and "None" for vendors without a type. */
+  byVendorType: Array<{ typeId: string | null; typeName: string; paidCents: Cents; details: number }>;
   totalPaidCents: Cents;
   unpaidBilledCents: Cents;
   rows: TaxRow[];
@@ -76,6 +78,8 @@ export async function taxYearSummary(actor: Actor, tx: Tx, userId: string, year:
   const { invoiceNumberPrefix } = await getSettings(tx);
   const rows: TaxRow[] = [];
   const vendors = new Map<string, { vendorName: string; paidCents: Cents; details: number }>();
+  // Keyed by the type's id (null: no type), so a type named "None" stays apart from vendors without one.
+  const types = new Map<string | null, { typeName: string; paidCents: Cents; details: number }>();
   let totalPaidCents = 0;
   let unpaidBilledCents = 0;
 
@@ -89,6 +93,10 @@ export async function taxYearSummary(actor: Actor, tx: Tx, userId: string, year:
       v.paidCents += r.totalCents;
       v.details += 1;
       vendors.set(r.vendorId, v);
+      const t = types.get(r.vendorTypeId) ?? { typeName: r.vendorTypeName ?? "None", paidCents: 0, details: 0 };
+      t.paidCents += r.totalCents;
+      t.details += 1;
+      types.set(r.vendorTypeId, t);
     } else if (section === "unpaid") {
       unpaidBilledCents += r.totalCents;
     }
@@ -113,7 +121,8 @@ export async function taxYearSummary(actor: Actor, tx: Tx, userId: string, year:
   const byVendor = [...vendors.entries()]
     .map(([vendorId, v]) => ({ vendorId, ...v }))
     .sort((a, b) => byText(a.vendorName, b.vendorName) || (a.vendorId < b.vendorId ? -1 : 1));
-  return { year, payee: { name: user.name, mailingAddress: user.mailingAddress ?? "" }, byVendor, totalPaidCents, unpaidBilledCents, rows };
+  const byVendorType = [...types.entries()].map(([typeId, t]) => ({ typeId, ...t })).sort((a, b) => byText(a.typeName, b.typeName) || ((a.typeId ?? "") < (b.typeId ?? "") ? -1 : 1));
+  return { year, payee: { name: user.name, mailingAddress: user.mailingAddress ?? "" }, byVendor, byVendorType, totalPaidCents, unpaidBilledCents, rows };
 }
 
 const day = (d: Date | null) => (d ? agencyDayKey(d) : "");

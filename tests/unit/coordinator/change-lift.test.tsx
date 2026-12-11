@@ -9,9 +9,10 @@ const { mount } = await import("../ui/mini-render");
 const actions = await import("@/app/(app)/coordinate/_coordinator/actions");
 const { ChangeLift } = await import("@/app/(app)/coordinate/TodoActions");
 
+/** `until` is the agency day whose start is the new end; "" ends the lift now. */
 const choices = [
-  { days: 0, label: "Now" },
-  { days: 3, label: "Midnight after Fri, Dec 11" },
+  { until: "", label: "Now" },
+  { until: "2026-12-12", label: "Midnight after Fri, Dec 11" },
 ];
 
 /** Calls the onChange of the drawn field of this element type. */
@@ -32,16 +33,30 @@ describe("End or shorten a lifted sign-up lock", () => {
     change(s, "Input", "Paperwork arrived");
     expect(s.text()).toContain("End lift");
     s.submit();
-    expect(actions.changeLiftAction).toHaveBeenCalledWith({ userId: "u-1", days: 0, reason: "Paperwork arrived" });
+    expect(actions.changeLiftAction).toHaveBeenCalledWith({ userId: "u-1", until: "", reason: "Paperwork arrived" });
   });
 
-  test("an earlier end sends its number of days", () => {
+  test("an earlier end sends the day shown, so a submit after midnight keeps it", () => {
     const s = mount(ChangeLift, { userId: "u-1", name: "Casey Lin", choices }, ["FormField"]);
     s.click("End or shorten");
     change(s, "Input", "Shorter");
-    change(s, "Select", "3");
+    change(s, "Select", "2026-12-12");
     expect(s.text()).toContain("Save end");
     s.submit();
-    expect(actions.changeLiftAction).toHaveBeenCalledWith({ userId: "u-1", days: 3, reason: "Shorter" });
+    expect(actions.changeLiftAction).toHaveBeenCalledWith({ userId: "u-1", until: "2026-12-12", reason: "Shorter" });
+  });
+
+  test("an end no longer offered after the page refreshes falls back to Now", () => {
+    const props = { userId: "u-1", name: "Casey Lin", choices };
+    const s = mount(ChangeLift, props, ["FormField"]);
+    s.click("End or shorten");
+    change(s, "Input", "Shorter again");
+    change(s, "Select", "2026-12-12");
+    // The shortening saved: the refreshed page offers only Now, and the form keeps its state.
+    props.choices = [{ until: "", label: "Now" }];
+    s.redraw();
+    expect(s.text()).toContain("End lift");
+    s.submit();
+    expect(actions.changeLiftAction).toHaveBeenCalledWith({ userId: "u-1", until: "", reason: "Shorter again" });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { assignments, auditLog, jobPositions, jobs, jobTypes, users, vendorLocations, vendors, vendorTypes } from "@/db/schema";
@@ -224,6 +224,53 @@ describe("agency calendar", () => {
     const r = await f.run((tx) => detailCards(p, tx, range, { ...NO_FILTERS, mine: true }, NOW));
     expect(r.cards.map((c) => c.id)).toEqual([a.job.id]);
     expect(r.gone.map((g) => [g.job.id, g.reason])).toEqual([[b.job.id, "Vendor reduced the headcount"]]);
+  });
+
+  // Owner decision 2026-12-10: deputies never see canceled details in Details, the Calendar or the Map, not even with a
+  // Status filter; they are alerted when one of theirs is canceled. Staff still see them.
+  test("canceled details never reach a deputy's lists, filters or own history", async () => {
+    const f = await setupFixture(get().db, "calcx");
+    const live = await f.mkJob({ count: 2 });
+    const gone = await f.mkJob({ count: 2 });
+    const p = await f.person();
+    await f.run((tx) => signUp(p, tx, live.positionId, { warningVersion: 1 }));
+    await f.run((tx) => signUp(p, tx, gone.positionId, { warningVersion: 1 }));
+    await get().db.update(jobs).set({ state: "canceled", cancelReason: "Vendor closed for weather" }).where(eq(jobs.id, gone.job.id));
+
+    for (const filters of [NO_FILTERS, { ...NO_FILTERS, mine: true }, { ...NO_FILTERS, statuses: ["canceled" as const] }]) {
+      const cal = await f.run((tx) => calendarEntries(p, tx, range, filters, NOW));
+      expect(cal.entries.map((e) => e.id)).not.toContain(gone.job.id);
+      const list = await f.run((tx) => detailCards(p, tx, range, filters, NOW));
+      expect(list.cards.map((c) => c.id)).not.toContain(gone.job.id);
+      expect(list.gone.map((g) => g.job.id)).not.toContain(gone.job.id);
+    }
+    expect((await f.run((tx) => filterOptions(p, tx, range))).statuses).not.toContain("canceled");
+    // A filter saved with Canceled before this change, which the panel no longer offers to untick, reads without it,
+    // so the deputy gets their details instead of an empty list.
+    await get().db.update(users).set({ detailFilters: { mine: false, remember: true, filters: { ...NO_FILTERS, statuses: ["canceled"] } } }).where(eq(users.id, p.userId));
+    expect((await f.run((tx) => getFilterPrefs(p, tx))).filters?.statuses).toEqual([]);
+    const old = await f.run((tx) => calendarEntries(p, tx, range, { ...NO_FILTERS, statuses: ["canceled"] }, NOW));
+    expect(old.entries.map((e) => e.id)).toContain(live.job.id);
+
+    const staff = await f.run((tx) => calendarEntries(f.coord, tx, range, NO_FILTERS, NOW));
+    expect(staff.entries.find((e) => e.id === gone.job.id)?.status).toBe("canceled");
+  });
+
+  // Owner answer 2026-12-10: a vendor manager still sees their own vendor's canceled details in Details; other vendors'
+  // canceled details stay hidden from them.
+  test("a vendor manager still sees their own vendor's canceled details, and only those", async () => {
+    const f = await setupFixture(get().db, "calcm");
+    const own = await f.mkJob();
+    const other = await f.mkJob({ vendor: f.otherVendorId });
+    await get().db.update(jobs).set({ state: "canceled", cancelReason: "Closed" }).where(inArray(jobs.id, [own.job.id, other.job.id]));
+    const manager = { ...(await f.person()), managedVendorIds: [f.vendorId] };
+
+    const list = await f.run((tx) => detailCards(manager, tx, range, NO_FILTERS, NOW));
+    expect(list.cards.map((c) => c.id)).toContain(own.job.id);
+    expect(list.cards.map((c) => c.id)).not.toContain(other.job.id);
+    const cal = await f.run((tx) => calendarEntries(manager, tx, range, { ...NO_FILTERS, statuses: ["canceled"] }, NOW));
+    expect(cal.entries.map((e) => e.id)).toEqual([own.job.id]);
+    expect((await f.run((tx) => filterOptions(manager, tx, range))).statuses).toContain("canceled");
   });
 
   test("each view counts and saves only the filters it shows", async () => {

@@ -27,7 +27,7 @@
 
    ![Reminders](../images/coordinator-admin/02-creating-details-8-desktop.webp)
 
-7. Under **Ops plan and release**, tick **Ops plan required** if the Incident Commander must submit a plan, or **Hold: do not release until I release it** to keep it unreleased. Coordinators and admins can tick **Confidential** for a detail only staff and the people assigned may see (see [Confidential details](35-confidential-details.md)). Add **Notes for deputies** if needed.
+7. Under **Ops plan and release**, tick **Ops plan required** if the Incident Commander must submit a plan, or **Hold: do not release until I release it** to keep it unreleased. Coordinators and admins can tick **Confidential** for a detail only staff and the people assigned may see (see [Confidential details](35-confidential-details.md)). **Notes for deputies** starts with the vendor's notes when you choose the vendor (blank for a vendor manager); edit or clear them as needed. Notes you typed yourself stay if you change the vendor.
 
    ![Ops plan and release](../images/coordinator-admin/02-creating-details-6-desktop.webp)
 

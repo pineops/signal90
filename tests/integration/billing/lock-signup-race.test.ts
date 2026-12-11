@@ -123,12 +123,20 @@ describe("billing lock: a sign-up racing a change that locks the deputy", () => 
       await t.execute(sql`lock table payment_issues in access exclusive mode`);
       await releaseTable.wait;
     });
-    await waitForLockWaits(db, 1);
-    const attempt = outcome(signUpAt(p, target.positionId));
-    await waitForLockWaits(db, 2);
-    back.open();
+    let attempt: Promise<string> | undefined;
+    try {
+      await waitForLockWaits(db, 1);
+      attempt = outcome(signUpAt(p, target.positionId));
+      await waitForLockWaits(db, 2);
+    } finally {
+      // Opened in this order on success; on a timeout or a failed send-back too, so no transaction keeps its
+      // connection and locks, and a started sign-up is settled before the test ends.
+      back.open();
+      await Promise.allSettled([sending]);
+      releaseTable.open();
+      await Promise.allSettled([table, attempt]);
+    }
     await sending;
-    releaseTable.open();
     await table;
     expect(await attempt).toBe("billing_lock");
     expect(await signedUp(p.userId, target.job.id)).toBe(0);
