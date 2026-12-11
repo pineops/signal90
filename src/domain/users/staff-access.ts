@@ -68,7 +68,7 @@ export async function sendStaffPasswordReset(actor: Actor, tx: Tx, userId: strin
 
 /** Ends every open sign-in session of the account (it signs in again with its password). Not for one's own account. */
 export async function signOutEverywhere(actor: Actor, tx: Tx, userId: string, now: Date = new Date()): Promise<number> {
-  const u = await staffTarget(actor, tx, userId);
+  const u = await staffTarget(actor, tx, userId, true);
   if (u.id === actor.userId) throw new ValidationError("This would sign you out too. Sign out on each device instead.");
   const ended = await tx
     .update(sessions)

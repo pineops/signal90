@@ -112,6 +112,19 @@ describe("what an assistant coordinator may do to accounts", () => {
     }
   });
 
+  test("a sign-out everywhere racing a promotion to coordinator waits for it and is refused", async () => {
+    const { db } = get();
+    const target = await person("personnel", "Promoted");
+    let signOut: Promise<unknown> | undefined;
+    await db.transaction(async (tx) => {
+      await updateUser(coord, tx, target.userId, { role: "coordinator" });
+      // The sign-out starts while the promotion is not yet committed, then waits on the person's row until it is.
+      signOut = run((t2) => signOutEverywhere(asst, t2, target.userId)).then((n) => n, (e: unknown) => e);
+      await Promise.race([signOut, waitForLockWaits(db)]);
+    });
+    expect(await signOut).toMatchObject({ message: ACCOUNTS });
+  });
+
   test("the account pages and flag lists show coordinator and admin accounts read-only to them", async () => {
     expect((await run((tx) => userRecord(asst, tx, coord.userId))).canChange).toBe(false);
     expect((await run((tx) => userRecord(asst, tx, admin.userId))).canChange).toBe(false);
