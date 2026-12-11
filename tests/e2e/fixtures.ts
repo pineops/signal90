@@ -224,7 +224,7 @@ export class Agency {
     const billingEmail = `ap.${tag.toLowerCase()}@vendor.example`;
     const [v] = await appDb
       .insert(vendors)
-      .values({ name: `Grayton Lake Events ${tag}`, billingEmails: [billingEmail], defaultRateCents: 6500, contactName: "Events office" })
+      .values({ name: `Sandpiper Events ${tag}`, billingEmails: [billingEmail], defaultRateCents: 6500, contactName: "Events office" })
       .returning();
     const address = "174 Lakeview Blvd E, Gulf Haven, FL 32400";
     const [loc] = await appDb.insert(vendorLocations).values({ vendorId: v.id, name: "Lakeside amphitheater", address, lat: 29.3712, lng: -82.2244 }).returning();

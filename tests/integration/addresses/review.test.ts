@@ -101,7 +101,7 @@ describe("address review", () => {
     expect(reviews.map((r) => r.name)).not.toContain("ar Vendor: Front gate");
     expect(found.lat).toBe(PIN.lat);
     expect(staffKept.lat).toBeNull();
-    await run((tx) => updateLocation(fx.coord, tx, kept.id, { address: "12 Barn Rd, Freeport, FL 32439", pin: PIN }));
+    await run((tx) => updateLocation(fx.coord, tx, kept.id, { address: "12 Barn Rd, Gulf Haven, FL 32400", pin: PIN }));
     expect((await open()).filter((r) => r.kind === "location")).toEqual([]);
     expect(await audits(kept.id)).toContain("vendor_location.address_correct");
     const [alert] = await alerts(vendor.userId);
