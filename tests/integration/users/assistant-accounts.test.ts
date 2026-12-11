@@ -267,40 +267,47 @@ describe("what an assistant coordinator may do to accounts", () => {
   });
 });
 
+// Each test counts accounts, so each has a database of its own and the order they run in does not matter.
 describe("the agency address set by an assistant", () => {
-  const get = useTestDb();
+  describe("the accounts it covers", () => {
+    const get = useTestDb();
 
-  test("covers deputies and assistants only", async () => {
-    const { db } = get();
-    const admin = (await makeUser(db, "admin", "aac-admin@example.test")).actor;
-    const asst = (await makeUser(db, "assistant_coordinator", "aac-asst@example.test")).actor;
-    await makeUser(db, "personnel", "aac-dep@example.test");
-    await makeUser(db, "coordinator", "aac-coord@example.test");
-    await db.transaction((tx) => updateSettings(admin, tx, { agency: { address: "1 Agency Way\nPine Harbor, FL 32401" } }));
-    const p = await db.transaction((tx) => agencyAddressTargets(asst, tx));
-    expect(p.roles).toEqual({ personnel: 1, assistant_coordinator: 1, coordinator: 0, admin: 0 });
-    expect(p.toChange).toBe(2);
-    const forAdmin = await db.transaction((tx) => agencyAddressTargets(admin, tx));
-    expect(forAdmin.roles).toEqual({ personnel: 1, assistant_coordinator: 1, coordinator: 1, admin: 1 });
+    test("covers deputies and assistants only", async () => {
+      const { db } = get();
+      const admin = (await makeUser(db, "admin", "aac-admin@example.test")).actor;
+      const asst = (await makeUser(db, "assistant_coordinator", "aac-asst@example.test")).actor;
+      await makeUser(db, "personnel", "aac-dep@example.test");
+      await makeUser(db, "coordinator", "aac-coord@example.test");
+      await db.transaction((tx) => updateSettings(admin, tx, { agency: { address: "1 Agency Way\nPine Harbor, FL 32401" } }));
+      const p = await db.transaction((tx) => agencyAddressTargets(asst, tx));
+      expect(p.roles).toEqual({ personnel: 1, assistant_coordinator: 1, coordinator: 0, admin: 0 });
+      expect(p.toChange).toBe(2);
+      const forAdmin = await db.transaction((tx) => agencyAddressTargets(admin, tx));
+      expect(forAdmin.roles).toEqual({ personnel: 1, assistant_coordinator: 1, coordinator: 1, admin: 1 });
+    });
   });
 
-  test("leaves out their own account while staff address self-edit is off, in the preview and the apply", async () => {
-    const { db } = get();
-    const admin = (await makeUser(db, "admin", "aac2-admin@example.test")).actor;
-    const asst = (await makeUser(db, "assistant_coordinator", "aac2-asst@example.test")).actor;
-    const other = (await makeUser(db, "assistant_coordinator", "aac2-other@example.test")).actor;
-    await db.update(users).set({ mailingAddress: "5 Own St, Springfield, IL 62701" }).where(eq(users.id, asst.userId));
-    await db.transaction((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: false, agency: { address: "2 Agency Way\nPine Harbor, FL 32401" } }));
-    try {
-      const p = await db.transaction((tx) => agencyAddressTargets(asst, tx));
-      const forAdmin = await db.transaction((tx) => agencyAddressTargets(admin, tx));
-      expect(forAdmin.roles.assistant_coordinator - p.roles.assistant_coordinator).toBe(1);
-      await db.transaction((tx) => setAllToAgencyAddress(asst, tx, p));
-      const address = async (id: string) => (await db.select({ a: users.mailingAddress }).from(users).where(eq(users.id, id)))[0].a;
-      expect(await address(asst.userId)).toBe("5 Own St, Springfield, IL 62701");
-      expect(await address(other.userId)).toBe("2 Agency Way\nPine Harbor, FL 32401");
-    } finally {
-      await db.transaction((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: true }));
-    }
+  describe("their own account", () => {
+    const get = useTestDb();
+
+    test("leaves out their own account while staff address self-edit is off, in the preview and the apply", async () => {
+      const { db } = get();
+      const admin = (await makeUser(db, "admin", "aac2-admin@example.test")).actor;
+      const asst = (await makeUser(db, "assistant_coordinator", "aac2-asst@example.test")).actor;
+      const other = (await makeUser(db, "assistant_coordinator", "aac2-other@example.test")).actor;
+      await db.update(users).set({ mailingAddress: "5 Own St, Springfield, IL 62701" }).where(eq(users.id, asst.userId));
+      await db.transaction((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: false, agency: { address: "2 Agency Way\nPine Harbor, FL 32401" } }));
+      try {
+        const p = await db.transaction((tx) => agencyAddressTargets(asst, tx));
+        const forAdmin = await db.transaction((tx) => agencyAddressTargets(admin, tx));
+        expect(forAdmin.roles.assistant_coordinator - p.roles.assistant_coordinator).toBe(1);
+        await db.transaction((tx) => setAllToAgencyAddress(asst, tx, p));
+        const address = async (id: string) => (await db.select({ a: users.mailingAddress }).from(users).where(eq(users.id, id)))[0].a;
+        expect(await address(asst.userId)).toBe("5 Own St, Springfield, IL 62701");
+        expect(await address(other.userId)).toBe("2 Agency Way\nPine Harbor, FL 32401");
+      } finally {
+        await db.transaction((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: true }));
+      }
+    });
   });
 });
