@@ -409,6 +409,68 @@ describe("an assistant coordinator's own record", () => {
     expect(await status(deputys.held)).toBe("canceled");
   });
 
+  describe("an assistant coordinator's offer when an approved shorter sign-up is confirmed", () => {
+    const status = async (id: string) => (await get().db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, id)))[0].s;
+    /**
+     * A detail with `count` spots open to shorter shifts, `holder` signed up on one (offering it when `offered`), and a
+     * deputy's request for a shorter shift.
+     */
+    async function requestedShort(holder: Actor, count: number, offered = false) {
+      const { db } = get();
+      const d = await f.mkJob({ count });
+      const now = new Date(d.job.startAt.getTime() - 72 * HOUR);
+      await db.update(jobs).set({ flexEarliestStartAt: d.job.startAt, flexLatestEndAt: d.job.endAt, flexAllowShorter: true }).where(eq(jobs.id, d.job.id));
+      const [held] = await db.insert(assignments).values({ jobId: d.job.id, jobPositionId: d.positionId, userId: holder.userId, status: "signed_up" }).returning();
+      if (offered) await f.run((tx) => offerSpot(holder, tx, held.id, "Family event", now));
+      const deputy = await f.person();
+      await onWorkShift(deputy);
+      const plannedEndAt = new Date(d.job.startAt.getTime() + 2 * HOUR);
+      const req = await f.run(async (tx) => requestSignup(deputy, tx, d.positionId, { warningVersion: await wv(), now, plannedStartAt: d.job.startAt, plannedEndAt }));
+      return { held: held.id, req: req.id, now, confirmAt: new Date(d.job.startAt.getTime() - HOUR) };
+    }
+    const approve = async (by: Actor, r: { req: string; now: Date }) => {
+      const out = await f.run((tx) => approveSignupRequest(by, tx, r.req, {}, r.now));
+      if (out.outcome !== "approved") throw new Error("Not approved.");
+      expect(out.assignment.status).toBe("pending_short");
+      return out.assignment.id;
+    };
+    const confirm = (r: { confirmAt: Date }) => f.run((tx) => confirmPendingShortTick(r.confirmAt, tx));
+
+    test("an offer opened after an assistant approved is not taken over, whatever the agency rule; the sign-up takes the empty spot", async () => {
+      await f.run((tx) => updateSettings(admin, tx, { giveawayTakeover: "take_over_first" }));
+      try {
+        const holder = await assistant();
+        const r = await requestedShort(holder, 2);
+        const pending = await approve(await assistant(), r);
+        await f.run((tx) => offerSpot(holder, tx, r.held, "Family event", r.now));
+        await confirm(r);
+        expect([await status(r.held), await status(pending)]).toEqual(["signed_up", "signed_up"]);
+      } finally {
+        await f.run((tx) => updateSettings(admin, tx, { giveawayTakeover: "fill_empty_first" }));
+      }
+    });
+
+    test("a giver made an assistant after an assistant approved keeps the spot; with no other spot the sign-up is declined", async () => {
+      const holder = await f.person();
+      const r = await requestedShort(holder, 1, true);
+      const pending = await approve(await assistant(), r);
+      await f.run((tx) => updateUser(admin, tx, holder.userId, { role: "assistant_coordinator" }));
+      await confirm(r);
+      expect([await status(r.held), await status(pending)]).toEqual(["signed_up", "canceled"]);
+      const [row] = await get().db.select({ why: assignments.removalReason }).from(assignments).where(eq(assignments.id, pending));
+      expect(row.why).toBe("Filled by full-length sign-ups");
+    });
+
+    test("a giver made an assistant after a coordinator approved is still taken over", async () => {
+      const holder = await f.person();
+      const r = await requestedShort(holder, 1, true);
+      const pending = await approve(f.coord, r);
+      await f.run((tx) => updateUser(admin, tx, holder.userId, { role: "assistant_coordinator" }));
+      await confirm(r);
+      expect([await status(r.held), await status(pending)]).toEqual(["canceled", "signed_up"]);
+    });
+  });
+
   test("an offer opened while an assistant's plain assign waits is not pushed off; the assign asks for a retry", async () => {
     const { db } = get();
     const asst = await assistant();
