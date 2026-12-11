@@ -20,6 +20,7 @@ import { pendingW9Reviews } from "@/domain/w9/w9";
 import { PROVIDER_LABEL } from "./system/labels";
 import { reminderSummary } from "@/domain/jobs/reminder-choices";
 import { isAgencyStaff } from "@/domain/auth/roles";
+import { offSwitchCount } from "@/domain/notifications/off-switches";
 import type { Actor } from "@/domain/actor";
 import type { Tx } from "@/db/client";
 
@@ -168,7 +169,7 @@ export default async function ManagementPage() {
   const ladder = ladderHighestFirst(ranks).filter((r) => r.active).map((r) => r.name);
   const outside = ranks.filter((r) => r.active && !r.inLadder).map((r) => r.name);
   const reviewers = s.opsPlanReviewerUserIds.length;
-  const offSwitches = Object.values(s.notificationChannels).flatMap((g) => Object.values(g ?? {}).flatMap((c) => Object.values(c ?? {}))).filter((on) => on === false).length;
+  const offSwitches = offSwitchCount(s.notificationChannels);
   const emailProblem = emailConfigProblem(s.email);
   const [mm, dd] = s.accessReviewMonthDay.split("-").map(Number);
   const reviewDate = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(Date.UTC(2024, mm - 1, dd)));
