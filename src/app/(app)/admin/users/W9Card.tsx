@@ -5,6 +5,7 @@ import { ActionLink } from "@/ui/components/Button";
 import { Card, CardTitle } from "@/ui/components/Card";
 import { Disclosure } from "@/ui/components/Disclosure";
 import { Icon } from "@/ui/icons";
+import { OwnRequestNote } from "../../coordinate/_coordinator/ui";
 import { dateLabel } from "../../_personnel/format";
 import { signedText, w9HasFile, w9OriginText, W9StatusChip } from "../../_shared/w9";
 import { W9ReviewViewer, W9View } from "../../_shared/W9View";
@@ -78,9 +79,10 @@ function EarlierW9s({ u, older }: Readonly<{ u: Person; older: W9HistoryRow[] }>
 /**
  * The person's W-9s, newest first: review the latest while it is pending, download or view one that has a file
  * (logged), and upload one for them. Kept outside Signal 90, staff record a W-9 as received instead of uploading, and
- * can remove a received record that is on file with a reason.
+ * can remove a received record that is on file with a reason. On an assistant coordinator's `own` page someone else
+ * reviews and records it (owner decision 10).
  */
-export function W9Card({ user: u, history, today, mode }: Readonly<{ user: Person; history: W9HistoryRow[]; today: string; mode: W9Mode }>) {
+export function W9Card({ user: u, history, today, mode, own = false }: Readonly<{ user: Person; history: W9HistoryRow[]; today: string; mode: W9Mode; own?: boolean }>) {
   const [latest, ...older] = history;
   const outside = mode === "outside";
   return (
@@ -98,11 +100,16 @@ export function W9Card({ user: u, history, today, mode }: Readonly<{ user: Perso
         // The form beside the decision: the W-9 on the left, Approve and Reject on the right (stacked on a phone).
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)]">
           <W9ReviewViewer userId={u.id} w9Id={latest.id} title={`W-9 for ${u.name}, waiting for review`} />
-          <W9Review key={latest.id} w9Id={latest.id} name={u.name} today={today} uploadedOn={agencyDayKey(latest.uploadedAt)} w9Mode={mode} />
+          {own ? (
+            <OwnRequestNote text="Another coordinator or assistant coordinator reviews your W-9." />
+          ) : (
+            <W9Review key={latest.id} w9Id={latest.id} name={u.name} today={today} uploadedOn={agencyDayKey(latest.uploadedAt)} w9Mode={mode} />
+          )}
         </div>
       ) : null}
       {older.length ? <EarlierW9s u={u} older={older} /> : null}
-      {u.active && outside ? <W9Received userId={u.id} name={u.name} today={today} /> : null}
+      {u.active && outside && !own ? <W9Received userId={u.id} name={u.name} today={today} /> : null}
+      {u.active && outside && own ? <OwnRequestNote text="Another coordinator or assistant coordinator records your W-9." /> : null}
       {u.active && !outside ? <W9Upload hasW9={history.length > 0} url={`/api/v1/users/${u.id}/w9`} forName={u.name} /> : null}
       {u.active ? <ActionLink href={`/admin/w9?person=${u.id}`}>Ask {u.name} for a new W-9</ActionLink> : null}
     </Card>

@@ -36,7 +36,8 @@ type Option = { id: string; name: string };
 type Account = { name: string; phone: string; role: Role; rankId: string; badgeNumber: string };
 
 /** `roleChoices`: the roles the picker offers; none hides it, and the account keeps its role (a new one is Personnel). */
-function AccountFields({ value, onChange, ranks, roleChoices, email }: Readonly<{ value: Account; onChange: (v: Account) => void; ranks: Option[]; roleChoices: Role[]; email?: { value: string; set: (v: string) => void } }>) {
+/** `ranks`: null leaves Rank out (an assistant coordinator's own account), and the rank is kept. */
+function AccountFields({ value, onChange, ranks, roleChoices, email }: Readonly<{ value: Account; onChange: (v: Account) => void; ranks: Option[] | null; roleChoices: Role[]; email?: { value: string; set: (v: string) => void } }>) {
   const set = (k: keyof Account) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => onChange({ ...value, [k]: e.target.value });
   return (
     <div className="grid gap-3 md:grid-cols-2">
@@ -59,16 +60,18 @@ function AccountFields({ value, onChange, ranks, roleChoices, email }: Readonly<
           </Select>
         </FormField>
       ) : null}
-      <FormField label="Rank">
-        <Select value={value.rankId} onChange={set("rankId")}>
-          <option value="">No rank</option>
-          {ranks.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </Select>
-      </FormField>
+      {ranks ? (
+        <FormField label="Rank">
+          <Select value={value.rankId} onChange={set("rankId")}>
+            <option value="">No rank</option>
+            {ranks.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      ) : null}
       <FormField label="Phone">
         <PhoneField value={value.phone} onValue={(phone) => onChange({ ...value, phone })} />
       </FormField>
@@ -184,7 +187,8 @@ export function InviteUser({ roleChoices, ranks, flags, shifts, agencyAddress, a
   );
 }
 
-export function EditAccount({ userId, initial, ranks, roleChoices }: Readonly<{ userId: string; initial: Account; ranks: Option[]; roleChoices: Role[] }>) {
+/** `ranks`: null on an assistant coordinator's own account, whose rank someone else sets (owner decision 10). */
+export function EditAccount({ userId, initial, ranks, roleChoices }: Readonly<{ userId: string; initial: Account; ranks: Option[] | null; roleChoices: Role[] }>) {
   const [open, setOpen] = useState(false);
   const [v, setV] = useState(initial);
   const { run, busy } = useCoordAction();
@@ -203,6 +207,7 @@ export function EditAccount({ userId, initial, ranks, roleChoices }: Readonly<{ 
       }}
     >
       <AccountFields value={v} onChange={setV} ranks={ranks} roleChoices={roleChoices} />
+      {ranks ? null : <p className="m-0 text-sm text-muted">A coordinator or another assistant coordinator sets your rank.</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" busy={busy}>
           Save account

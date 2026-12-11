@@ -199,12 +199,12 @@ export async function flagRecord(actor: Actor, tx: Tx, id: string): Promise<Flag
     .where(and(eq(users.active, true), ne(users.role, "vendor")))
     .orderBy(asc(users.name));
   // Flags change only on accounts the actor may change (no admin's for a coordinator, no coordinator's or admin's for an
-  // assistant coordinator).
-  const mayChange = (role: Role) => mayTouchRole(actor, role);
+  // assistant coordinator), and never an assistant coordinator's own (owner decision 10).
+  const mayChange = (userId: string, role: Role) => mayTouchRole(actor, role) && !(actsAsDeputyOnOwnRecord(actor.role) && userId === actor.userId);
   return {
     flag,
-    holders: holders.map(({ role, ...h }) => ({ ...h, canChange: mayChange(role) })),
-    candidates: people.filter((p) => !holding.has(p.id) && mayChange(p.role)).map(({ id, name }) => ({ id, name })),
+    holders: holders.map(({ role, ...h }) => ({ ...h, canChange: mayChange(h.userId, role) })),
+    candidates: people.filter((p) => !holding.has(p.id) && mayChange(p.id, p.role)).map(({ id, name }) => ({ id, name })),
   };
 }
 

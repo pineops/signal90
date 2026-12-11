@@ -21,7 +21,7 @@ import { AccessActions, EditAccount, EditMailingAddress, GrantFlag, ManagedVendo
 import { UNPAID_STATUS_LABEL } from "../departure-labels";
 import { ButtonLink } from "@/ui/components/Button";
 import { dollars } from "@/ui/components/PayLabel";
-import { CountSection, Row, Rows } from "../../../coordinate/_coordinator/ui";
+import { CountSection, OwnRequestNote, Row, Rows } from "../../../coordinate/_coordinator/ui";
 import { w9History } from "@/domain/w9/w9";
 import { w9Mode } from "@/domain/w9/in-use";
 import { getSettings } from "@/domain/settings/settings";
@@ -135,8 +135,8 @@ function LeftOpenWork({ rec }: Readonly<{ rec: UserRec }>) {
   );
 }
 
-/** The account's facts and status, with the edit form for those who may change it. */
-function AccountCard({ rec, ranks, roleChoices }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; roleChoices: Role[] }>) {
+/** The account's facts and status, with the edit form for those who may change it. `own`: no Rank (owner decision 10). */
+function AccountCard({ rec, ranks, roleChoices, own }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; roleChoices: Role[]; own: boolean }>) {
   const u = rec.user;
   const status = accountStatus(rec);
   return (
@@ -170,7 +170,7 @@ function AccountCard({ rec, ranks, roleChoices }: Readonly<{ rec: UserRec; ranks
       {rec.canChange && u.active ? (
         <EditAccount
           userId={u.id}
-          ranks={ranks.map((r) => ({ id: r.id, name: r.name }))}
+          ranks={own ? null : ranks.map((r) => ({ id: r.id, name: r.name }))}
           roleChoices={roleChoices}
           initial={{ name: u.name, phone: u.phone ?? "", role: u.role, rankId: u.rankId ?? "", badgeNumber: u.badgeNumber ?? "" }}
         />
@@ -179,10 +179,14 @@ function AccountCard({ rec, ranks, roleChoices }: Readonly<{ rec: UserRec; ranks
   );
 }
 
-/** The person's special flags, with Revoke and Grant for those who may change them. */
-function FlagsCard({ rec, flags }: Readonly<{ rec: UserRec; flags: Array<{ id: string; name: string }> }>) {
+/**
+ * The person's special flags, with Revoke and Grant for those who may change them. On an assistant coordinator's
+ * `own` page someone else does (owner decision 10).
+ */
+function FlagsCard({ rec, flags, own }: Readonly<{ rec: UserRec; flags: Array<{ id: string; name: string }>; own: boolean }>) {
   const u = rec.user;
   const held = new Set(rec.flags.map((f) => f.qualificationId));
+  const canChange = rec.canChange && !own;
   return (
     <Card>
       <CardTitle>Special flags</CardTitle>
@@ -194,14 +198,15 @@ function FlagsCard({ rec, flags }: Readonly<{ rec: UserRec; flags: Array<{ id: s
                 <span className="font-medium">{f.name}</span>
                 <span className="text-sm text-muted">Since {dateLabel(f.grantedAt)}</span>
               </span>
-              {rec.canChange ? <RevokeFlag userId={u.id} qualificationId={f.qualificationId} label={f.name} /> : null}
+              {canChange ? <RevokeFlag userId={u.id} qualificationId={f.qualificationId} label={f.name} /> : null}
             </li>
           ))}
         </ul>
       ) : (
         <p className="m-0 text-muted">No special flags.</p>
       )}
-      {rec.canChange && u.active ? <GrantFlag userId={u.id} chooseLabel="Flag" choices={flags.filter((f) => !held.has(f.id)).map((f) => ({ id: f.id, name: f.name }))} /> : null}
+      {canChange && u.active ? <GrantFlag userId={u.id} chooseLabel="Flag" choices={flags.filter((f) => !held.has(f.id)).map((f) => ({ id: f.id, name: f.name }))} /> : null}
+      {own ? <OwnRequestNote text="Another coordinator or assistant coordinator changes your flags." /> : null}
     </Card>
   );
 }
@@ -286,7 +291,7 @@ export default async function UserPage({ params }: Readonly<Props>) {
   if (!data || data.rec.user.role === "vendor") notFound();
   const { rec, apiKeys, ranks, flags, w9, w9mode, vendorList, managed, shift, hireRequest } = data;
   const u = rec.user;
-  // An assistant coordinator's own shift and date of hire go through approval (owner decision 10).
+  // An assistant coordinator's own shift, date of hire, rank, flags and W-9 are someone else's to change (owner decision 10).
   const own = actsAsDeputyOnOwnRecord(actor.role) && u.id === actor.userId;
 
   return (
@@ -300,8 +305,8 @@ export default async function UserPage({ params }: Readonly<Props>) {
       <LeftOpenWork rec={rec} />
       <div className="grid items-start gap-4.5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-4.5">
-          <AccountCard rec={rec} ranks={ranks} roleChoices={roleChoices(actor.role)} />
-          <FlagsCard rec={rec} flags={flags} />
+          <AccountCard rec={rec} ranks={ranks} roleChoices={roleChoices(actor.role)} own={own} />
+          <FlagsCard rec={rec} flags={flags} own={own} />
           <ShiftCard rec={rec} shift={shift} own={own} setsShifts={isAgencyStaff(actor.role)} />
           <HireDateCard rec={rec} request={hireRequest} today={agencyDayKey(now)} now={now} own={own} />
           {u.role === "personnel" ? <ManagedVendorsCard rec={rec} vendors={vendorList} managed={managed} /> : null}
@@ -310,7 +315,7 @@ export default async function UserPage({ params }: Readonly<Props>) {
       </div>
       {/* Full width, always in this one place (so an upload's result survives the refresh), so a W-9 waiting for review
           sits beside Approve and Reject. */}
-      {w9mode === "off" ? null : <W9Card user={u} history={w9} today={agencyDayKey(now)} mode={w9mode} />}
+      {w9mode === "off" ? null : <W9Card user={u} history={w9} today={agencyDayKey(now)} mode={w9mode} own={own} />}
     </div>
   );
 }

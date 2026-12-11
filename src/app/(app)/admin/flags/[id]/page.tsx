@@ -3,14 +3,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { withTx } from "@/ui/shell/request";
 import { STAFF_PAGE, recordTitle } from "@/ui/shell/record-title";
-import { flagRecord } from "@/domain/admin/views";
+import { flagRecord, type FlagRecord } from "@/domain/admin/views";
+import type { Actor } from "@/domain/actor";
 import { NotFoundError } from "@/domain/errors";
 import { Card, CardTitle } from "@/ui/components/Card";
 import { Chip } from "@/ui/components/Chip";
 import { EmptyState } from "@/ui/components/EmptyState";
 import { PageTitle } from "../../../_personnel/TabLinks";
 import { dateLabel } from "../../../_personnel/format";
-import { CountSection } from "../../../coordinate/_coordinator/ui";
+import { CountSection, OwnRequestNote } from "../../../coordinate/_coordinator/ui";
 import { managementActor } from "../../_admin/session";
 import { GrantFlag, RevokeFlag } from "../../users/UserActions";
 
@@ -20,6 +21,13 @@ type Props = { params: Promise<{ id: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   return recordTitle("Special flag", STAFF_PAGE, async (actor, tx) => (await flagRecord(actor, tx, id)).flag.name);
+}
+
+/** Revoke, or why not: the viewer's own flag (an assistant coordinator's, owner decision 10) or an account they cannot change. */
+function HolderAction({ holder: h, flag, actor }: Readonly<{ holder: FlagRecord["holders"][number]; flag: FlagRecord["flag"]; actor: Actor }>) {
+  if (h.canChange) return <RevokeFlag userId={h.userId} qualificationId={flag.id} label={`${flag.name} from ${h.name}`} />;
+  if (h.userId === actor.userId) return <OwnRequestNote text="Another coordinator or assistant coordinator changes your flags." />;
+  return <span className="text-sm text-muted">Admin account</span>;
 }
 
 /** Who holds one flag; grant it to someone or revoke it. */
@@ -55,7 +63,7 @@ export default async function FlagPage({ params }: Readonly<Props>) {
                       {h.rankName ? `${h.rankName}. ` : ""}Since {dateLabel(h.grantedAt)}
                     </span>
                   </span>
-                  {h.canChange ? <RevokeFlag userId={h.userId} qualificationId={rec.flag.id} label={`${rec.flag.name} from ${h.name}`} /> : <span className="text-sm text-muted">Admin account</span>}
+                  <HolderAction holder={h} flag={rec.flag} actor={actor} />
                 </li>
               ))}
             </ul>
