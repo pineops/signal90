@@ -34,7 +34,7 @@ Do this once on each phone or computer. To choose which alerts you get, see [Ale
 ## Good to know
 
 - On an iPhone, push alerts need iOS 16.4 or later, and they work only when Signal 90 is opened from the Home Screen icon. Opened in Safari, **This device** says to add Signal 90 to your Home Screen first.
-- If **This device** says notifications are blocked, allow them for Signal 90 in your phone's settings, then try again.
+- If **This device** says notifications are blocked, allow them for Signal 90 in your phone's settings, then reload **Profile** (or close and reopen Signal 90) and try again.
 - If **Push alerts** shows a message but no switch, the message says why, such as notifications being blocked or a browser that cannot get push alerts.
 - If **This device** says push alerts are not sent in training, you are practicing in training mode. Choose **Back to live** in the banner, then turn them on.
 - Otherwise, if **This device** has no **Push alerts** line at all, push alerts are not set up for your agency.
