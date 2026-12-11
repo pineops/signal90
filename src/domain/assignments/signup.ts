@@ -119,6 +119,13 @@ export async function lockUser(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
 }
 
+/** Several people's locks in one query, taken in the order given (callers pass ids in code-unit order). */
+export async function lockUsers(tx: Tx, userIds: readonly string[]): Promise<void> {
+  if (userIds.length === 0) return;
+  const ids = sql.join(userIds.map((id) => sql`${id}`), sql`, `);
+  await tx.execute(sql`select count(pg_advisory_xact_lock(hashtext(t.id))) from (select id, ord from unnest(array[${ids}]::text[]) with ordinality as u(id, ord) order by ord) t`);
+}
+
 export async function tryLockUser(tx: Tx, userId: string): Promise<boolean> {
   const res = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${userId})) as ok`);
   return (res.rows[0] as { ok: boolean }).ok;

@@ -9,7 +9,7 @@ import { assertAgencyStaff } from "../auth/roles";
 import { NotFoundError, ValidationError } from "../errors";
 import { getSettings } from "../settings/settings";
 import { agencyDateParts } from "../time/agency-time";
-import { lockUser } from "../assignments/signup";
+import { lockUsers } from "../assignments/signup";
 import { deactivateUser, lockActiveAdmins, lockForRoleChange } from "./users";
 import { applyUserChange, type StaffRole } from "./bulk";
 
@@ -245,8 +245,8 @@ export async function keepAccessReviewItems(actor: Actor, tx: Tx, itemIds: unkno
   // plan is kept only if included.
   const items = new Map((await tx.select().from(accessReviewItems).where(inArray(accessReviewItems.id, chosen.map((c) => c.itemId))).orderBy(asc(accessReviewItems.id)).for("update")).map((i) => [i.id, i]));
   const open = chosen.filter((c) => items.get(c.itemId)?.decision === null);
-  // Sequential and in id order, so two of these, or this and an assign, lock the same people in the same order.
-  for (const id of [...new Set(open.map((c) => c.userId))].sort(byId)) await lockUser(tx, id); // NOSONAR: locks in one transaction, in id order
+  // In id order, so two of these, or this and an assign, lock the same people in the same order.
+  await lockUsers(tx, [...new Set(open.map((c) => c.userId))].sort(byId));
   if (open.length) await lockActiveAdmins(tx);
   const accounts = new Map(
     open.length
