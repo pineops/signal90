@@ -4,8 +4,9 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
-import { jobs, jobTypes, notifications } from "@/db/schema";
+import { assignments, jobs, jobTypes, notifications } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
+import { ForbiddenError } from "@/domain/errors";
 import { setConfidential } from "@/domain/jobs/confidential";
 import { createJob, listJobs, type JobInput } from "@/domain/jobs/jobs";
 import { emit } from "@/domain/notifications/notify";
@@ -70,5 +71,47 @@ describe("an assistant coordinator and confidential details", () => {
   test("a deputy not on the detail still gets no confidential alert", async () => {
     await alert(deputy.userId);
     expect(await inboxTypes(deputy.userId)).toEqual([]);
+  });
+
+  describe("turning Confidential on ends the backups, and only a coordinator or admin ends an assistant's", () => {
+    const REFUSED = "A coordinator or admin turns on Confidential while an assistant coordinator is a backup on this detail.";
+    let seq = 0;
+    const another = async () => (await makeUser(get().db, "assistant_coordinator", `asc-backup${seq++}@example.test`)).actor;
+    /** A detail with each of `people` as a backup. */
+    async function withBackups(people: Actor[]) {
+      const { job, positionId } = await f.mkJob();
+      for (const [i, p] of people.entries()) await get().db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: p.userId, status: "backup", backupPosition: i + 1 });
+      return job;
+    }
+    const statuses = async (jobId: string) => (await get().db.select({ s: assignments.status }).from(assignments).where(eq(assignments.jobId, jobId))).map((r) => r.s);
+    const isConfidential = async (jobId: string) => (await get().db.select({ c: jobs.confidential }).from(jobs).where(eq(jobs.id, jobId)))[0].c;
+
+    test("an assistant is refused while another assistant is a backup", async () => {
+      const job = await withBackups([deputy, await another()]);
+      const err = await f.run((tx) => setConfidential(asst, tx, job.id, true, "Dignitary protection")).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ForbiddenError);
+      expect((err as Error).message).toBe(REFUSED);
+      expect(await isConfidential(job.id)).toBe(false);
+      expect(await statuses(job.id)).toEqual(["backup", "backup"]);
+    });
+
+    test("an assistant is refused while they are a backup themselves", async () => {
+      const job = await withBackups([asst]);
+      await expect(f.run((tx) => setConfidential(asst, tx, job.id, true, "Dignitary protection"))).rejects.toThrow(REFUSED);
+      expect(await statuses(job.id)).toEqual(["backup"]);
+    });
+
+    test("an assistant turns it on when only deputies are backups", async () => {
+      const job = await withBackups([deputy]);
+      await f.run((tx) => setConfidential(asst, tx, job.id, true, "Dignitary protection"));
+      expect(await isConfidential(job.id)).toBe(true);
+      expect(await statuses(job.id)).toEqual(["removed"]);
+    });
+
+    test("a coordinator turns it on while an assistant is a backup", async () => {
+      const job = await withBackups([await another()]);
+      await f.run((tx) => setConfidential(f.coord, tx, job.id, true, "Dignitary protection"));
+      expect(await statuses(job.id)).toEqual(["removed"]);
+    });
   });
 });

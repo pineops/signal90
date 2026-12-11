@@ -4,7 +4,7 @@ import { assignments, auditLog, jobPositions, jobs, jobWatches, spotGiveaways, u
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
-import { isStaff } from "../auth/roles";
+import { isAgencyStaff, isStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { releaseAt } from "../release/release";
 import { getSettings } from "../settings/settings";
@@ -114,6 +114,22 @@ export async function auditConfidential(tx: Tx, actor: Actor, jobId: string, bef
   await recordAudit(tx, { actor, action: on ? "job.confidential_on" : "job.confidential_off", entityType: "job", entityId: jobId, before: before === null ? null : { confidential: before }, after: { confidential: on }, reason });
 }
 
+const ASSISTANT_BACKUP = "A coordinator or admin turns on Confidential while an assistant coordinator is a backup on this detail.";
+
+/**
+ * Whether an assistant coordinator, the actor included, is a backup on the detail. Turning Confidential on ends every
+ * backup, and only a coordinator or admin takes an assistant coordinator off a detail (see assertMayTakeOff).
+ */
+async function assistantBackup(tx: Tx, jobId: string): Promise<boolean> {
+  const rows = await tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .innerJoin(users, eq(users.id, assignments.userId))
+    .where(and(eq(assignments.jobId, jobId), eq(assignments.status, "backup"), eq(users.role, "assistant_coordinator")))
+    .limit(1);
+  return rows.length > 0;
+}
+
 /**
  * Turns Confidential on or off, with a reason; coordinators and admins only, audited. On: the detail leaves every
  * list for anyone not assigned, its backups and watches end (there is no sign-up), and it is no longer held or
@@ -126,6 +142,7 @@ export async function setConfidential(actor: Actor, tx: Tx, jobId: string, on: b
   if (!before) throw new NotFoundError("Job not found.");
   if (before.confidential === on) throw new ValidationError(on ? "This detail is already confidential." : "This detail is not confidential.");
   if (before.state === "requested" || before.state === "declined") throw new ValidationError("Approve the vendor request first.");
+  if (on && !isAgencyStaff(actor.role) && (await assistantBackup(tx, jobId))) throw new ForbiddenError(ASSISTANT_BACKUP);
   const settings = await getSettings(tx);
   const fields = on ? CONFIDENTIAL_FIELDS : openedFields(before.startAt, settings);
   const [after] = await tx.update(jobs).set({ ...fields, updatedAt: now }).where(eq(jobs.id, jobId)).returning();
