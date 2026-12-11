@@ -430,7 +430,7 @@ function HistoryRow({ r, c, canNameIc }: Readonly<{ r: RosterRow; c: DetailConte
           </span>
         ) : null}
       </span>
-      {!c.closed && r.active ? <RosterRowActions assignmentId={r.assignmentId} jobId={c.d.job.id} userId={r.userId} name={r.name} status={r.status} started={c.started} canNameIc={canNameIc} coordinator={c.coordinator} offered={r.offeredAt !== null} people={c.d.people} /> : null}
+      {!c.closed && r.active ? <RosterRowActions assignmentId={r.assignmentId} jobId={c.d.job.id} userId={r.userId} name={r.name} status={r.status} started={c.started} canNameIc={canNameIc} coordinator={c.coordinator} removable={r.removable} offered={r.offeredAt !== null} people={c.d.people} /> : null}
     </li>
   );
 }

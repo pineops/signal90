@@ -127,4 +127,22 @@ describe("sign-up history on a detail's deputy list", () => {
     expect(managed.roster.map((r) => r.label)).toEqual(["Canceled"]);
     expect(JSON.stringify(managed.roster)).not.toMatch(/Left the agency/);
   });
+
+  // Owner decision 2026-12-11: taking an assistant coordinator off a detail needs a coordinator or admin.
+  test("an assistant coordinator has no Remove on an assistant coordinator's row; a coordinator does", async () => {
+    const { job, positionId } = await f.mkJob({ count: 3 });
+    const deputy = await f.person();
+    await add(deputy, positionId, job.id, new Date("2026-01-08T10:00:00Z"));
+    const asst = await f.person();
+    const other = await f.person();
+    await get().db.update(users).set({ role: "assistant_coordinator" }).where(eq(users.id, asst.userId));
+    await get().db.update(users).set({ role: "assistant_coordinator" }).where(eq(users.id, other.userId));
+    await add(asst, positionId, job.id, new Date("2026-01-08T11:00:00Z"));
+    await add(other, positionId, job.id, new Date("2026-01-08T12:00:00Z"));
+    const asstActor = (await f.run((tx) => loadActiveActor(tx, asst.userId)))!;
+    const seen = await f.run((tx) => jobAdmin(asstActor, tx, job.id));
+    expect(seen.roster.map((r) => r.removable)).toEqual([true, false, false]);
+    const byCoord = await f.run((tx) => jobAdmin(f.coord, tx, job.id));
+    expect(byCoord.roster.map((r) => r.removable)).toEqual([true, true, true]);
+  });
 });

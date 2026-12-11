@@ -860,6 +860,8 @@ type JobRosterAdminRow = {
   name: string;
   position: string;
   status: (typeof assignments.$inferSelect)["status"];
+  /** Whether the viewer may take this person off: not an assistant coordinator unless the viewer is a coordinator or admin. */
+  removable: boolean;
   requestedAt: Date;
   backupPosition: number | null;
   isIncidentCommander: boolean;
@@ -1000,7 +1002,7 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
     .where(livePositionsOf(jobId))
     .orderBy(asc(jobPositions.createdAt), asc(jobPositions.id));
   const people = await tx
-    .select({ a: assignments, name: users.name, position: positionTypes.name })
+    .select({ a: assignments, name: users.name, role: users.role, position: positionTypes.name })
     .from(assignments)
     .innerJoin(users, eq(users.id, assignments.userId))
     .innerJoin(jobPositions, eq(jobPositions.id, assignments.jobPositionId))
@@ -1046,12 +1048,14 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
       backups: people.filter((x) => x.a.jobPositionId === p.id && x.a.status === "backup").length,
       isIncidentCommander: ic,
     })),
-    roster: people.map(({ a, name, position }) => ({
+    roster: people.map(({ a, name, role, position }) => ({
       assignmentId: a.id,
       userId: a.userId,
       name,
       position,
       status: a.status,
+      // Only a coordinator or admin takes an assistant coordinator off a detail (owner decision 2026-12-11).
+      removable: isAgencyStaff(actor.role) || role !== "assistant_coordinator",
       requestedAt: a.requestedAt,
       ...history.get(a.id)!,
       backupPosition: a.backupPosition,

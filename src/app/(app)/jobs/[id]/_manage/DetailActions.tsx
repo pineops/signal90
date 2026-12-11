@@ -518,6 +518,8 @@ type RosterRowProps = {
   started: boolean;
   canNameIc: boolean;
   coordinator?: boolean;
+  /** False on an assistant coordinator's row unless the viewer is a coordinator or admin (owner decision 2026-12-11). */
+  removable?: boolean;
   /** The deputy offers this spot to someone else: staff may cancel the offer or assign a replacement. */
   offered?: boolean;
   people?: Person[];
@@ -563,7 +565,7 @@ function RowNoteForm({
  * Remove, no-show and Incident Commander for one roster row, plus Cancel the offer and Assign a replacement on a
  * spot its deputy offers. A vendor manager (`coordinator` false) can remove, cancel offers and assign replacements.
  */
-export function RosterRowActions({ assignmentId, jobId, userId, name, status, started, canNameIc, coordinator = true, offered = false, people = [] }: Readonly<RosterRowProps>) {
+export function RosterRowActions({ assignmentId, jobId, userId, name, status, started, canNameIc, coordinator = true, removable = true, offered = false, people = [] }: Readonly<RosterRowProps>) {
   const [mode, setMode] = useState<"remove" | "noshow" | "replace" | null>(null);
   const { run, busy } = useCoordAction();
   const { panelRef: replacePanel, triggerRef: replaceTrigger } = usePanelFocus(mode === "replace");
@@ -591,9 +593,11 @@ export function RosterRowActions({ assignmentId, jobId, userId, name, status, st
           </Button>
         </>
       ) : null}
-      <Button ref={removeTrigger} size="sm" variant="secondary" onClick={() => setMode("remove")} aria-label={`Remove, ${name}`}>
-        Remove
-      </Button>
+      {removable ? (
+        <Button ref={removeTrigger} size="sm" variant="secondary" onClick={() => setMode("remove")} aria-label={`Remove, ${name}`}>
+          Remove
+        </Button>
+      ) : null}
       {coordinator && started && status === "signed_up" ? (
         <Button ref={noShowTrigger} size="sm" variant="secondary" onClick={() => setMode("noshow")} aria-label={`No-show, ${name}`}>
           No-show
