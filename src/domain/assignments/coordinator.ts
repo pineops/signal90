@@ -25,11 +25,14 @@ const ASSISTANT_OFF_DETAIL = "A coordinator or admin takes an assistant coordina
 
 /**
  * Taking an assistant coordinator off a detail, themselves included, needs a coordinator or admin (owner decision
- * 2026-12-11). `userId` is the person on the detail.
+ * 2026-12-11). `userId` is the person on the detail. Their role is read under a share lock, so a role change in
+ * progress commits first and the check sees the role it leaves; a share lock does not block foreign-key checks.
  */
 export async function assertMayTakeOff(actor: Actor, tx: Tx, userId: string): Promise<void> {
   if (isAgencyStaff(actor.role)) return;
-  const [person] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId));
+  // The person's advisory lock comes before their row, as everywhere (see lockUser).
+  await lockUser(tx, userId);
+  const [person] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("share");
   if (person?.role === "assistant_coordinator") throw new ForbiddenError(ASSISTANT_OFF_DETAIL);
 }
 

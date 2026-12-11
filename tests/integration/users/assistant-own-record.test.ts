@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { makeUser } from "./helpers";
 import { HOUR, setupFixture } from "../assignments/helpers";
 import { addressReviews, assignments, files, invoiceEvents, invoices, jobChangeRequests, jobs, qualifications, shiftTeams, shiftTimes, users, w9s } from "@/db/schema";
@@ -270,6 +271,23 @@ describe("an assistant coordinator's own record", () => {
     // A restriction that removes them from the vendor's details is the same removal.
     await expect(f.run((tx) => restrictFromVendor(asst, tx, peer.userId, f.vendorId, { reason: "Vendor asked", removeFromFutureDetails: true }))).rejects.toThrow(OFF);
     expect(await status(peers.id)).toBe("signed_up");
+  });
+
+  test("a removal racing a promotion to assistant coordinator waits for it and is refused", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const deputy = await f.person();
+    const { job, positionId } = await f.mkJob();
+    const [row] = await db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: deputy.userId, status: "signed_up" }).returning();
+    let removal: Promise<unknown> | undefined;
+    await db.transaction(async (tx) => {
+      await updateUser(f.coord, tx, deputy.userId, { role: "assistant_coordinator" });
+      // The removal starts while the promotion is not yet committed, then waits on the person's row until it is.
+      removal = f.run((t2) => removePerson(asst, t2, row.id, "Not needed")).then(() => "removed", (e: unknown) => e);
+      await Promise.race([removal, waitForLockWaits(db)]);
+    });
+    expect(await removal).toMatchObject({ message: "A coordinator or admin takes an assistant coordinator off a detail." });
+    expect((await db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, row.id)))[0].s).toBe("signed_up");
   });
 
   test("cannot replace an assistant's offered spot, their own included; a coordinator can, and they still replace a deputy's", async () => {
