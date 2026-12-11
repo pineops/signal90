@@ -17,7 +17,7 @@ import { agencyDayKey } from "@/domain/time/agency-time";
 import { changeThroughReview, startAccessReview } from "@/domain/users/access-review";
 import { runBulk } from "@/domain/users/bulk";
 import { setHireDate } from "@/domain/users/hire-date";
-import { agencyAddressTargets, sendStaffPasswordReset, signOutEverywhere, updateMailingAddressFor } from "@/domain/users/staff-access";
+import { agencyAddressTargets, sendStaffPasswordReset, setAllToAgencyAddress, signOutEverywhere, updateMailingAddressFor } from "@/domain/users/staff-access";
 import { liftSuspension, suspendUser } from "@/domain/users/suspension";
 import { createUser, deactivateUser, departureChecklist, reactivateUser, updateUser } from "@/domain/users/users";
 import { setManagedVendors } from "@/domain/vendors/managers";
@@ -266,5 +266,25 @@ describe("the agency address set by an assistant", () => {
     expect(p.toChange).toBe(2);
     const forAdmin = await db.transaction((tx) => agencyAddressTargets(admin, tx));
     expect(forAdmin.roles).toEqual({ personnel: 1, assistant_coordinator: 1, coordinator: 1, admin: 1 });
+  });
+
+  test("leaves out their own account while staff address self-edit is off, in the preview and the apply", async () => {
+    const { db } = get();
+    const admin = (await makeUser(db, "admin", "aac2-admin@example.test")).actor;
+    const asst = (await makeUser(db, "assistant_coordinator", "aac2-asst@example.test")).actor;
+    const other = (await makeUser(db, "assistant_coordinator", "aac2-other@example.test")).actor;
+    await db.update(users).set({ mailingAddress: "5 Own St, Springfield, IL 62701" }).where(eq(users.id, asst.userId));
+    await db.transaction((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: false, agency: { address: "2 Agency Way\nPine Harbor, FL 32401" } }));
+    try {
+      const p = await db.transaction((tx) => agencyAddressTargets(asst, tx));
+      const forAdmin = await db.transaction((tx) => agencyAddressTargets(admin, tx));
+      expect(forAdmin.roles.assistant_coordinator - p.roles.assistant_coordinator).toBe(1);
+      await db.transaction((tx) => setAllToAgencyAddress(asst, tx, p));
+      const address = async (id: string) => (await db.select({ a: users.mailingAddress }).from(users).where(eq(users.id, id)))[0].a;
+      expect(await address(asst.userId)).toBe("5 Own St, Springfield, IL 62701");
+      expect(await address(other.userId)).toBe("2 Agency Way\nPine Harbor, FL 32401");
+    } finally {
+      await db.transaction((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: true }));
+    }
   });
 });

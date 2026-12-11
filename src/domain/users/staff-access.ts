@@ -8,7 +8,7 @@ import { recordAudit } from "../audit/audit";
 import { afterAddressSave } from "../addresses/review";
 import { appUrl } from "../auth/invites";
 import { assertCan } from "../auth/policy";
-import { assertNotOwnRecord } from "../auth/roles";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRecord } from "../auth/roles";
 import { RESET_REQUEST_LIMIT, RESET_TOKEN_PREFIX, RESET_TOKEN_SECONDS, revokeResetTokens } from "../auth/sign-in-policy";
 import { buildEmail } from "../email-messages/store";
 import { NotFoundError, ValidationError } from "../errors";
@@ -98,7 +98,8 @@ export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: stri
 /**
  * The accounts "Set ... to the agency address" covers: every active staff account (suspended ones included) the actor
  * may change, not vendors or deactivated accounts. Admin accounts only when an admin presses it; coordinator accounts
- * not when an assistant coordinator does. In id order; locked when about to change them, not for the preview.
+ * not when an assistant coordinator does, nor their own while staff address self-edit is off. In id order; locked
+ * when about to change them, not for the preview.
  */
 async function agencyAddressAccounts(actor: Actor, tx: Tx, lock: boolean) {
   const q = tx
@@ -107,7 +108,9 @@ async function agencyAddressAccounts(actor: Actor, tx: Tx, lock: boolean) {
     .where(and(ne(users.role, "vendor"), eq(users.active, true)))
     .orderBy(asc(users.id));
   const rows = lock ? await q.for("update") : await q;
-  return rows.filter((u) => mayTouchRole(actor, u.role));
+  // An assistant coordinator's own address stays locked while the agency keeps mailing addresses (owner decision 10).
+  const skipOwn = actsAsDeputyOnOwnRecord(actor.role) && !(await getSettings(tx)).staffAddressSelfEdit;
+  return rows.filter((u) => mayTouchRole(actor, u.role) && !(skipOwn && u.id === actor.userId));
 }
 
 /** `lock`: read under the settings row lock, so an agency address save at the same moment waits or is seen. */
