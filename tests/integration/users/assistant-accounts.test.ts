@@ -2,11 +2,12 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { makeUser } from "./helpers";
 import { accessReviewItems, qualifications, ranks, shiftTeams, shiftTimes, users } from "@/db/schema";
 import { ForbiddenError } from "@/domain/errors";
 import { seed } from "@/db/seed";
-import type { Db } from "@/db/client";
+import type { Db, Tx } from "@/db/client";
 import type { Actor, Role } from "@/domain/actor";
 import { flagOverview, flagRecord, userRecord } from "@/domain/admin/views";
 import { createInvite } from "@/domain/auth/invites";
@@ -138,6 +139,41 @@ describe("what an assistant coordinator may do to accounts", () => {
     await expect(run((tx) => grantQualification(asst, tx, asst.userId, flagId))).rejects.toThrow(MSG);
     await run((tx) => grantQualification(other, tx, asst.userId, flagId));
     await expect(run((tx) => revokeQualification(asst, tx, asst.userId, flagId))).rejects.toThrow(MSG);
+  });
+
+  test("a change racing a coordinator's promotion of the same deputy to coordinator is refused, not applied to a coordinator", async () => {
+    const { db } = get();
+    const changes: Record<string, (tx: Tx, id: string) => Promise<unknown>> = {
+      update: (tx, id) => updateUser(asst, tx, id, { name: "Renamed In Race" }),
+      suspend: (tx, id) => suspendUser(asst, tx, id, { reason: "Race", until: null, removeFutureAssignments: false }),
+      deactivate: (tx, id) => deactivateUser(asst, tx, id, { reason: "Race", lastDay: today() }),
+    };
+    for (const [name, change] of Object.entries(changes)) {
+      const deputy = await person("personnel", "Race Deputy");
+      let promoted!: () => void;
+      const reached = new Promise<void>((resolve) => (promoted = resolve));
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const promotion = db.transaction(async (tx) => {
+        await updateUser(coord, tx, deputy.userId, { role: "coordinator" });
+        promoted();
+        await gate;
+      });
+      await reached;
+      const attempt = db.transaction((tx) => change(tx, deputy.userId)).then(
+        () => "applied",
+        (e: unknown) => (e instanceof Error ? e.message : e),
+      );
+      try {
+        await waitForLockWaits(db);
+      } finally {
+        release();
+        await Promise.allSettled([promotion, attempt]);
+      }
+      expect(await attempt, name).toBe(ACCOUNTS);
+      const [row] = await db.select().from(users).where(eq(users.id, deputy.userId));
+      expect(row, name).toMatchObject({ role: "coordinator", active: true, suspensionReason: null, name: "Race Deputy" });
+    }
   });
 
   test("cannot deactivate themselves", async () => {

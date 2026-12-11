@@ -12,7 +12,7 @@ import { getSettings } from "../settings/settings";
 import { leaveAssignment } from "../assignments/backups";
 import { SUSPENSION_REMOVAL_REASON, SUSPENSION_REMOVE_ACTION } from "../assignments/history";
 import { lockUser } from "../assignments/signup";
-import { assertCanTouchRole, getUserOrThrow, type User } from "./users";
+import { assertCanTouchRole, getUserForUpdate, type User } from "./users";
 
 export type SuspensionInput = { reason: string; until: Date | null; removeFutureAssignments: boolean };
 
@@ -29,7 +29,7 @@ export async function suspendUser(actor: Actor, tx: Tx, id: string, input: Suspe
   if (!reason) throw new ValidationError("A reason is required.");
   const now = new Date();
   if (input.until && input.until.getTime() <= now.getTime()) throw new ValidationError("The end date must be in the future.");
-  const before = await getUserOrThrow(tx, id);
+  const before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
 
   const [after] = await tx
@@ -85,7 +85,7 @@ export async function liftSuspension(actor: Actor | "system", tx: Tx, id: string
     assertCan(actor, "user.suspend");
     assertNotOwnRecord(actor, id, "A coordinator or another assistant coordinator lifts your suspension.");
   }
-  const before = await getUserOrThrow(tx, id);
+  const before = await getUserForUpdate(tx, id);
   if (actor !== "system") assertCanTouchRole(actor, before.role);
   if (before.suspensionReason === null) return before;
   const [after] = await tx

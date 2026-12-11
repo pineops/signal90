@@ -91,6 +91,16 @@ export async function getUserOrThrow(tx: Tx, id: string): Promise<User> {
   return row;
 }
 
+/**
+ * getUserOrThrow with the row locked until the commit, for a check on the person's role before a write: a role change
+ * at the same moment lands first or waits, so the check never decides on a role that is about to change.
+ */
+export async function getUserForUpdate(tx: Tx, id: string): Promise<User> {
+  const [row] = await tx.select().from(users).where(eq(users.id, id)).for("update");
+  if (!row) throw new NotFoundError("User not found.");
+  return row;
+}
+
 async function assertRankExists(tx: Tx, rankId: string | null | undefined): Promise<void> {
   if (!rankId) return;
   const [r] = await tx.select({ id: ranks.id }).from(ranks).where(eq(ranks.id, rankId));
@@ -200,7 +210,7 @@ async function checkedRole(actor: Actor, tx: Tx, before: User, role: Role): Prom
 /** `audit` ties the entry to a bulk change and carries its reason (rank and role changes from Users and the access review). */
 export async function updateUser(actor: Actor, tx: Tx, id: string, input: UpdateUserInput, audit: { bulkId?: string; reason?: string } = {}): Promise<User> {
   assertCan(actor, "user.manage");
-  let before = await getUserOrThrow(tx, id);
+  let before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   if (input.mailingAddress !== undefined && cleanMailingAddress(input.mailingAddress) !== before.mailingAddress) {
     // The Users page's rules: the own-address lock, cleaning, its own audit entry and the address review.
@@ -258,7 +268,7 @@ async function checkDeparture(actor: Actor, tx: Tx, id: string, input: Partial<D
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
   if (!reason) throw new ValidationError("A reason is required.");
   const last = parseLastDay(input.lastDay, now);
-  const before = await getUserOrThrow(tx, id);
+  const before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   if (before.id === actor.userId) throw new ValidationError("You cannot deactivate your own account.");
   return { reason, last, before };
@@ -329,7 +339,7 @@ export async function reactivateUser(actor: Actor, tx: Tx, id: string, reason: s
   assertCan(actor, "user.manage");
   const why = typeof reason === "string" ? reason.trim() : "";
   if (!why) throw new ValidationError("A reason is required.");
-  const before = await getUserOrThrow(tx, id);
+  const before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   if (before.active) throw new ValidationError("This account is already active.");
   const [after] = await tx

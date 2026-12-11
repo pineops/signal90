@@ -48,7 +48,9 @@ export async function createInvite(actor: Actor, tx: Tx, userId: string, tag?: {
   const [user] = await tx
     .select({ id: users.id, email: users.email, active: users.active, role: users.role })
     .from(users)
-    .where(eq(users.id, userId));
+    .where(eq(users.id, userId))
+    // Locked, so a role change at the same moment lands first or waits before the role check.
+    .for("update");
   if (!user) throw new NotFoundError("User not found.");
   assertCanTouchRole(actor, user.role);
   if (!user.active) throw new ValidationError("This account is deactivated.");
