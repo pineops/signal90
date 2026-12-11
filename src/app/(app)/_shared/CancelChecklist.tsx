@@ -17,6 +17,8 @@ export type CancelItem = {
   invoices?: number;
   /** An assistant coordinator: one of those invoices is their own, which someone else sends back. */
   ownInvoice?: boolean;
+  /** An assistant coordinator signed up on it: a cancel that pays late cancellation would pay them. */
+  ownSignup?: boolean;
 };
 
 /**

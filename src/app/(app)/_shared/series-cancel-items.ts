@@ -14,6 +14,7 @@ export function seriesCancelItems(targets: SeriesCancelTarget[]): SeriesCancelIt
       latePay: t.latePay,
       invoices: t.cancellableInvoices,
       ...(t.ownInvoice ? { ownInvoice: true } : {}),
+      ...(t.ownSignup ? { ownSignup: true } : {}),
       ...(t.blocked ? { blocked: t.blocked } : {}),
       ...(t.request ? { note: "Inside the vendor cutoff: goes to the coordinators as a request." } : {}),
     })),

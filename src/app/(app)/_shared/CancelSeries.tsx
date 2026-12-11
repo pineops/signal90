@@ -11,6 +11,16 @@ import { cancelSeriesAction } from "./series-actions";
 
 const check = "size-4.5 shrink-0 accent-accent";
 
+const OWN_PAY = "You are signed up, and canceling it pays late cancellation. A coordinator or another assistant coordinator cancels it.";
+
+/** An assistant coordinator cannot pay themselves: a date they are on is off when this way of canceling pays. */
+function withOwnPay(items: CancelItem[], vendorWay: boolean): CancelItem[] {
+  return items.map((i) => {
+    const pays = vendorWay ? i.latePay.vendor : i.latePay.agency;
+    return i.ownSignup && !i.blocked && pays ? { ...i, blocked: OWN_PAY } : i;
+  });
+}
+
 /**
  * Cancel this and the later dates of a series (owner answers 2026-12-10): every date ticked to start, untick the ones to
  * keep; one reason for all; each ticked date says whether its people are owed late cancellation pay. Coordinators may
@@ -23,10 +33,11 @@ export function CancelSeries({
   closeHref,
 }: Readonly<{ jobId: string; items: CancelItem[]; canRecordVendor: boolean; closeHref: string }>) {
   const router = useRouter();
-  const [chosen, setPicked] = useState<Set<string>>(() => new Set(items.filter((i) => !i.blocked).map((i) => i.id)));
-  const picked = stillPicked(chosen, items);
-  const [reason, setReason] = useState("");
   const [forVendor, setForVendor] = useState(false);
+  const shown = withOwnPay(items, canRecordVendor && forVendor);
+  const [chosen, setPicked] = useState<Set<string>>(() => new Set(withOwnPay(items, false).filter((i) => !i.blocked).map((i) => i.id)));
+  const picked = stillPicked(chosen, shown);
+  const [reason, setReason] = useState("");
   const [cancelInvoices, setCancelInvoices] = useState(false);
   const { run, busy } = useCoordAction();
   const close = () => router.replace(closeHref, { scroll: false });
@@ -47,7 +58,7 @@ export function CancelSeries({
       <FormField label="Reason" hint="One reason for every date. Everyone on them is told.">
         <Input value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
       </FormField>
-      <CancelChecklist legend="Dates to cancel: this one and the later ones. Untick any to keep." items={items} picked={picked} onChange={setPicked} forVendor={forVendor} />
+      <CancelChecklist legend="Dates to cancel: this one and the later ones. Untick any to keep." items={shown} picked={picked} onChange={setPicked} forVendor={forVendor} />
       {canRecordVendor ? (
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={forVendor} onChange={(e) => setForVendor(e.target.checked)} className={check} />

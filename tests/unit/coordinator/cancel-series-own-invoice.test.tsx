@@ -18,6 +18,7 @@ const target = (id: string, ownInvoice: boolean): SeriesCancelTarget => ({
   latePay: { agency: false, vendor: false },
   cancellableInvoices: 1,
   ownInvoice,
+  ownSignup: false,
   blocked: null,
   request: false,
 });
@@ -41,5 +42,22 @@ describe("the series cancel invoice choice for an assistant coordinator's own in
     expect(invoiceBox(html)).toContain("disabled");
     expect(html).toContain("One of these is your own invoice, so you cannot send these back. To cancel with them sent back, ask a coordinator or another assistant coordinator to cancel.");
     expect(html).toContain("Cancel 2 dates");
+  });
+});
+
+describe("a series date an assistant coordinator is signed up on", () => {
+  const own = (id: string, agencyPay: boolean): SeriesCancelTarget => ({ ...target(id, false), ownSignup: true, latePay: { agency: agencyPay, vendor: true } });
+  const disabledBoxes = (html: string) => (html.match(/<input type="checkbox"[^>]*disabled=""/g) ?? []).length;
+
+  test("is turned off with the reason when canceling it pays late cancellation", () => {
+    const html = render([own("a", true), target("b", false)]);
+    expect(html).toContain("You are signed up, and canceling it pays late cancellation.");
+    expect(disabledBoxes(html)).toBe(1);
+  });
+
+  test("stays open when canceling it pays nobody", () => {
+    const html = render([own("a", false), target("b", false)]);
+    expect(html).not.toContain("You are signed up, and canceling it pays late cancellation.");
+    expect(disabledBoxes(html)).toBe(0);
   });
 });

@@ -28,6 +28,11 @@ export type SeriesCancelTarget = {
    * vendor manager's cancel (and an approved request) always counts as the vendor's, so for them both are that rule.
    */
   latePay: { agency: boolean; vendor: boolean };
+  /**
+   * An assistant coordinator signed up on it: a cancel that keeps late cancellation pay would pay them, so that way
+   * of canceling is refused (owner decision 2026-12-11).
+   */
+  ownSignup: boolean;
   /** Office staff: billed invoices on it that a cancel can send back. */
   cancellableInvoices: number;
   /**
@@ -121,6 +126,10 @@ export async function seriesCancelTargets(actor: Actor, tx: Tx, jobId: string, n
     const blocked = blockedFor(actor, job, c);
     const pay = await latePayIfCanceled(actor, tx, job, now); // NOSONAR: reads in one transaction
     const billed = isStaff(actor.role) ? (await billedInvoicesOf(tx, job.id)).filter((b) => b.cancellable) : []; // NOSONAR: reads in one transaction
+    const mine =
+      actor.role === "assistant_coordinator"
+        ? await tx.select({ id: assignments.id }).from(assignments).where(and(eq(assignments.jobId, job.id), eq(assignments.userId, actor.userId), eq(assignments.status, "signed_up"))) // NOSONAR: reads in one transaction
+        : [];
     out.push({
       id: job.id,
       number: job.number,
@@ -131,6 +140,7 @@ export async function seriesCancelTargets(actor: Actor, tx: Tx, jobId: string, n
       latePay: isStaff(actor.role) ? pay : { agency: pay.vendor, vendor: pay.vendor },
       cancellableInvoices: billed.length,
       ownInvoice: actsAsDeputyOnOwnRecord(actor.role) && billed.some((b) => b.payeeUserId === actor.userId),
+      ownSignup: mine.length > 0,
       blocked,
       request: !blocked && asRequest(actor, job, c),
     });
