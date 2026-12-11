@@ -269,10 +269,16 @@ async function requestSet(tx: Tx, jobId: string): Promise<Job[]> {
     .for("update");
 }
 
+/** Refuses an assistant coordinator deciding a request they sent (owner decision 10). One with no sender is no one's own. */
+function assertNotOwnVendorRequest(actor: Actor, set: Job[]): void {
+  for (const j of set) if (j.requestedByUserId !== null) assertNotOwnRequest(actor, j.requestedByUserId);
+}
+
 /** Approves the whole request (every date). `edits` apply to each job; times can change only on a single-date request. */
 export async function approveRequest(actor: Actor, tx: Tx, jobId: string, edits?: Partial<JobInput>): Promise<Job[]> {
   assertCan(actor, "vendorRequest.decide", { vendorId: await jobVendorId(tx, jobId) });
   const set = await requestSet(tx, jobId);
+  assertNotOwnVendorRequest(actor, set);
   const hasEdits = !!edits && Object.keys(edits).length > 0;
   if (hasEdits && set.length > 1 && (edits.startAt !== undefined || edits.endAt !== undefined || edits.flex !== undefined)) {
     throw new ValidationError("Change times one detail at a time.");
@@ -301,6 +307,7 @@ export async function declineRequest(actor: Actor, tx: Tx, jobId: string, reason
   const why = reason?.trim();
   if (!why) throw new ValidationError("A reason is required to decline a request.");
   const set = await requestSet(tx, jobId);
+  assertNotOwnVendorRequest(actor, set);
   const out: Job[] = [];
   // Sequential: each detail is declined with its writes and audit in this transaction.
   for (const j of set) {

@@ -33,7 +33,7 @@ import { approveHireDateRequest, denyHireDateRequest, requestHireDate, setHireDa
 import { updateMailingAddressFor } from "@/domain/users/staff-access";
 import { liftSuspension, suspendUser } from "@/domain/users/suspension";
 import { updateUser } from "@/domain/users/users";
-import { approveJobChange, cancelOrRequest, declineJobChange, waiveLateCancelPay } from "@/domain/vendor-portal/requests";
+import { approveJobChange, approveRequest, cancelOrRequest, declineJobChange, declineRequest, waiveLateCancelPay } from "@/domain/vendor-portal/requests";
 import { recordW9Received } from "@/domain/w9/received";
 import { reviewW9 } from "@/domain/w9/w9";
 
@@ -613,6 +613,24 @@ describe("an assistant coordinator's own record", () => {
     await expect(f.run((tx) => declineJobChange(asst, tx, req.id, "Keep it", NOW))).rejects.toThrow(OWN_REQUEST);
     expect((await db.select({ s: jobChangeRequests.status }).from(jobChangeRequests).where(eq(jobChangeRequests.id, req.id)))[0].s).toBe("pending");
     await expect(f.run((tx) => approveJobChange(other, tx, req.id, NOW))).resolves.toMatchObject({ notes: "Bring a radio" });
+  });
+
+  test("cannot approve or decline a vendor request they sent; another assistant can, and one with no sender stays theirs to decide", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const requested = async (by: string | null) => {
+      const { job } = await f.mkJob();
+      await db.update(jobs).set({ state: "requested", requestedByUserId: by }).where(eq(jobs.id, job.id));
+      return job.id;
+    };
+    const stateOf = async (id: string) => (await db.select({ s: jobs.state }).from(jobs).where(eq(jobs.id, id)))[0].s;
+    const own = await requested(asst.userId);
+    await expect(f.run((tx) => approveRequest(asst, tx, own))).rejects.toThrow(OWN_REQUEST);
+    await expect(f.run((tx) => declineRequest(asst, tx, own, "Not needed"))).rejects.toThrow(OWN_REQUEST);
+    expect(await stateOf(own)).toBe("requested");
+    await expect(f.run((tx) => approveRequest(other, tx, own))).resolves.toMatchObject([{ state: "scheduled" }]);
+    const unsent = await requested(null);
+    await expect(f.run((tx) => declineRequest(asst, tx, unsent, "Not needed"))).resolves.toMatchObject([{ state: "declined" }]);
   });
 
   // Review Focus 2
