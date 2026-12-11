@@ -10,7 +10,7 @@ import { emit } from "../notifications/notify";
 import { getSettings } from "../settings/settings";
 import { agencyTimeZone } from "../time/agency-time";
 import { endSurplusOffers, openSpot } from "./backups";
-import { assertMayTakeOff, assignPerson } from "./coordinator";
+import { assignPerson } from "./coordinator";
 import { loadLocked, lockUser, signedUpCount, type Assignment, type Job, type SpotGiveaway } from "./signup";
 import { jobHref } from "@/domain/links";
 import { jobHrefById } from "@/domain/link-lookup";
@@ -118,9 +118,10 @@ export async function assignReplacement(
   if (!row) throw new NotFoundError("Assignment not found.");
   const g = row.status === "signed_up" ? await openOf(tx, assignmentId) : undefined;
   if (!g) throw new ValidationError("There is no open offer on this sign-up.");
-  // The replacement takes the person who offered off the detail, so the removal rule applies to them.
-  await assertMayTakeOff(actor, tx, row.userId);
-  return assignPerson(actor, tx, row.jobPositionId, userId, { overrideReason: opts.overrideReason, notify: true, now: opts.now, replaceGiveawayId: g.id });
+  // The replacement takes the person who offered off the detail, so the removal rule applies to them (checked in
+  // assignPerson's ordered locks, see offeredSpotGuard).
+  const replace = { giveawayId: g.id, giverId: row.userId };
+  return assignPerson(actor, tx, row.jobPositionId, userId, { overrideReason: opts.overrideReason, notify: true, now: opts.now, replace });
 }
 
 export type OfferedNotTaken = { assignmentId: string; jobId: string; number: number; title: string; startAt: Date; name: string; offeredAt: Date };

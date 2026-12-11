@@ -37,32 +37,51 @@ export async function assertMayTakeOff(actor: Actor, tx: Tx, userId: string): Pr
 /** The person's role under a share lock, taken after their advisory lock as everywhere (see lockUser). */
 async function lockedRole(tx: Tx, userId: string): Promise<Role | undefined> {
   await lockUser(tx, userId);
+  return sharedRole(tx, userId);
+}
+
+/** The person's role under a share lock; the caller holds their advisory lock. */
+async function sharedRole(tx: Tx, userId: string): Promise<Role | undefined> {
   const [person] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("share");
   return person?.role;
 }
 
 /**
- * A plain assign can push the person of an open offer off the position (takeOverOffered), and who that is is known
- * only under the job lock, where no person lock may be waited for. So when the removal rule applies, every person
- * offering a spot on the position is locked first, givers before the person assigned as assignReplacement does, and
- * the returned check refuses the one replaced if the rule forbids it. An offer opened after this read has no lock
- * here; replacing it is refused for a retry.
+ * The person locks taking a spot needs before the job lock. A plain assign or an approval can push the person of an
+ * open offer off the position (takeOverOffered), and who that is is known only under the job lock, where no person
+ * lock may be waited for. So when the removal rule applies, every person offering a spot on the position is locked
+ * with the person taking it, all in one id order so two of these never wait on each other, then the givers' roles are
+ * read. `replaceGiverId`, the giver a replacement names, is checked here, before anything else. The returned check
+ * refuses the one replaced if the rule forbids it. An offer opened after this read has no lock here; replacing it is
+ * refused for a retry.
  */
-async function offeredSpotGuard(actor: Actor, tx: Tx, jobPositionId: string): Promise<((giverId: string) => void) | undefined> {
-  if (isAgencyStaff(actor.role)) return undefined;
-  const givers = await tx
+export async function offeredSpotGuard(
+  actor: Actor,
+  tx: Tx,
+  jobPositionId: string,
+  userId: string,
+  replaceGiverId?: string,
+): Promise<((giverId: string) => void) | undefined> {
+  if (isAgencyStaff(actor.role)) {
+    await lockUser(tx, userId);
+    return undefined;
+  }
+  const open = await tx
     .selectDistinct({ userId: assignments.userId })
     .from(spotGiveaways)
     .innerJoin(assignments, eq(assignments.id, spotGiveaways.assignmentId))
-    .where(and(eq(spotGiveaways.jobPositionId, jobPositionId), eq(spotGiveaways.status, "open")))
-    .orderBy(asc(assignments.userId));
+    .where(and(eq(spotGiveaways.jobPositionId, jobPositionId), eq(spotGiveaways.status, "open")));
+  const givers = [...new Set([...open.map((g) => g.userId), ...(replaceGiverId ? [replaceGiverId] : [])])].sort();
+  // Sequential and in id order, so two of these lock the same people in the same order; every person before any row.
+  for (const id of [...new Set([...givers, userId])].sort()) await lockUser(tx, id);
   const roles = new Map<string, Role | undefined>();
-  // Sequential and in id order, so two assigns lock the same people in the same order.
-  for (const g of givers) roles.set(g.userId, await lockedRole(tx, g.userId));
-  return (giverId) => {
+  for (const id of givers) roles.set(id, await sharedRole(tx, id));
+  const mayReplace = (giverId: string) => {
     if (!roles.has(giverId)) throw new ValidationError(OFFERS_CHANGED);
     if (roles.get(giverId) === "assistant_coordinator") throw new ForbiddenError(ASSISTANT_OFF_DETAIL);
   };
+  if (replaceGiverId) mayReplace(replaceGiverId);
+  return mayReplace;
 }
 
 /**
@@ -75,13 +94,12 @@ export async function assignPerson(
   tx: Tx,
   jobPositionId: string,
   userId: string,
-  opts: { overrideReason?: string; notify: boolean; now?: Date; replaceGiveawayId?: string },
+  opts: { overrideReason?: string; notify: boolean; now?: Date; replace?: { giveawayId: string; giverId: string } },
 ): Promise<Assignment> {
   assertCan(actor, "assignment.assign", { vendorId: await positionVendorId(tx, jobPositionId) });
   const now = opts.now ?? new Date();
   const override = opts.overrideReason?.trim() || undefined;
-  const mayReplace = await offeredSpotGuard(actor, tx, jobPositionId);
-  await lockUser(tx, userId);
+  const mayReplace = await offeredSpotGuard(actor, tx, jobPositionId, userId, opts.replace?.giverId);
   const { position, job } = await loadLocked(tx, jobPositionId);
   const settings = await getSettings(tx);
   await settlePending(tx, job, settings, now);
@@ -125,7 +143,7 @@ export async function assignPerson(
   // Offers beyond the remaining free spots end, newest first; their backups are told.
   await endSurplusOffers(tx, job, position, free - 1, `The spot for ${position.name} was filled by a coordinator.`);
   // A plain assign fills an empty spot whatever the agency rule; staff replace a given-away spot on purpose.
-  await takeOverOffered(actor, tx, job, position, row, now, { giveawayId: opts.replaceGiveawayId, rule: "fill_empty_first", mayReplace });
+  await takeOverOffered(actor, tx, job, position, row, now, { giveawayId: opts.replace?.giveawayId, rule: "fill_empty_first", mayReplace });
   if (opts.notify) {
     await emit(tx, { recipients: [userId],
       type: "assignment.assigned",
