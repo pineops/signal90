@@ -1,16 +1,19 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { assignments, jobs, jobTypes, notifications } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
-import { ForbiddenError } from "@/domain/errors";
+import { lockUser } from "@/domain/assignments/signup";
+import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { setConfidential } from "@/domain/jobs/confidential";
 import { createJob, listJobs, type JobInput } from "@/domain/jobs/jobs";
 import { emit } from "@/domain/notifications/notify";
 import { agencyInstant } from "@/domain/time/agency-time";
+import { updateUser } from "@/domain/users/users";
 
 const RANGE = { from: new Date("2035-01-01T00:00:00Z"), to: new Date("2035-12-31T00:00:00Z") };
 
@@ -112,6 +115,57 @@ describe("an assistant coordinator and confidential details", () => {
       const job = await withBackups([await another()]);
       await f.run((tx) => setConfidential(f.coord, tx, job.id, true, "Dignitary protection"));
       expect(await statuses(job.id)).toEqual(["removed"]);
+    });
+
+    test("a backup's promotion during an assistant's toggle waits for it, so the backup ends as a deputy's", async () => {
+      const { db } = get();
+      const admin = (await makeUser(db, "admin", `asc-admin${seq++}@example.test`)).actor;
+      const backer = await f.person();
+      const job = await withBackups([backer]);
+      const [row] = await db.select({ id: assignments.id }).from(assignments).where(eq(assignments.jobId, job.id));
+      const settle = (p: Promise<unknown>) => p.then(() => "done", (e: unknown) => e);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let taken!: () => void;
+      const rowHeld = new Promise<void>((resolve) => (taken = resolve));
+      // Another transaction holds the backup row, so the toggle waits there after its role check.
+      const holder = db.transaction(async (tx) => {
+        await tx.select().from(assignments).where(eq(assignments.id, row.id)).for("update");
+        taken();
+        await gate;
+      });
+      let toggle: Promise<unknown> | undefined;
+      let promotion: Promise<unknown> | undefined;
+      let first: unknown;
+      try {
+        await rowHeld;
+        toggle = settle(f.run((tx) => setConfidential(asst, tx, job.id, true, "Dignitary protection")));
+        await waitForLockWaits(db, 1);
+        promotion = settle(db.transaction((tx) => updateUser(admin, tx, backer.userId, { role: "assistant_coordinator" })));
+        first = await Promise.race([promotion.then(() => "promoted"), waitForLockWaits(db, 2, 3000).then(() => "waited")]);
+      } finally {
+        release();
+        await Promise.allSettled([holder, toggle, promotion]);
+      }
+      expect(first).toBe("waited");
+      expect(await Promise.all([toggle, promotion])).toEqual(["done", "done"]);
+      expect(await statuses(job.id)).toEqual(["removed"]);
+    });
+
+    test("an assistant's toggle while a backup is being changed asks for a retry", async () => {
+      const { db } = get();
+      const backer = await f.person();
+      const job = await withBackups([backer]);
+      let refused: unknown;
+      await db.transaction(async (tx) => {
+        // A role change in progress holds the person's lock until it commits.
+        await lockUser(tx, backer.userId);
+        refused = await f.run((t) => setConfidential(asst, t, job.id, true, "Dignitary protection")).catch((e: unknown) => e);
+      });
+      expect(refused).toBeInstanceOf(ValidationError);
+      expect((refused as Error).message).toBe("A backup on this detail is being changed. Try again.");
+      expect(await isConfidential(job.id)).toBe(false);
+      expect(await statuses(job.id)).toEqual(["backup"]);
     });
   });
 });

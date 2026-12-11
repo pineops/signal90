@@ -119,7 +119,7 @@ export async function lockUser(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
 }
 
-async function tryLockUser(tx: Tx, userId: string): Promise<boolean> {
+export async function tryLockUser(tx: Tx, userId: string): Promise<boolean> {
   const res = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${userId})) as ok`);
   return (res.rows[0] as { ok: boolean }).ok;
 }
