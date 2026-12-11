@@ -40,8 +40,11 @@ describe("staff groups on Management, Notifications", () => {
 describe("locked alerts on Management, Notifications", () => {
   /** The phone and tablet list item for one alert. */
   const item = (html: string, label: string) => {
-    const at = html.indexOf(`<span class="font-semibold">${label}</span>`, html.indexOf("lg:hidden"));
-    return html.slice(at, html.indexOf("</li>", at));
+    // Each phone list item on its own, so a neighbour's text cannot satisfy the check.
+    const lists = html.split('lg:hidden">').slice(1).map((l) => l.slice(0, l.indexOf("</ul>")));
+    const found = lists.flatMap((l) => l.split("<li").slice(1)).find((li) => li.includes(`<span class="font-semibold">${label}</span>`));
+    if (!found) throw new Error(`No phone list item for ${label}`);
+    return found.slice(0, found.indexOf("</li>"));
   };
 
   test("the phone and tablet list names each locked channel, as the table does", () => {
