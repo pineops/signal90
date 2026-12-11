@@ -110,16 +110,20 @@ describe("training mode for assistant coordinators", () => {
     expect(ctx.actor.userId).toBe(coord.userId);
   });
 
-  test("a practice account whose role no longer matches the practice role is refused, and a session on it is live", async () => {
+  test("a practice account whose role no longer matches the practice role cannot be started, and a session on it stays in training", async () => {
     const tdb = dbFor("training");
     const deputyEmail = PRACTICE_USER_EMAILS.deputy;
     const session = await newSession(asst.userId);
     await liveDb.transaction((tx) => switchMode(asst, tx, session.id, "training", "deputy"));
     expect((await contextForSession(session))!.actor.role).toBe("personnel");
-    // Someone practicing as Admin promotes the shared deputy account.
+    // Someone practicing as Admin promotes the shared deputy account: a change made only in the training database.
     await tdb.update(users).set({ role: "admin" }).where(eq(users.email, deputyEmail));
     try {
-      expect(await contextForSession(session)).toMatchObject({ mode: "live", practiceRole: null, actor: asst });
+      // Never live data: the session keeps practicing on the account as it is now.
+      const ctx = (await contextForSession(session))!;
+      expect(ctx).toMatchObject({ mode: "training", practiceRole: "deputy" });
+      expect(ctx.actor.userId).not.toBe(asst.userId);
+      expect(ctx.actor.role).toBe("admin");
       const other = await newSession(asst.userId);
       await expect(liveDb.transaction((tx) => switchMode(asst, tx, other.id, "training", "deputy"))).rejects.toBeInstanceOf(ValidationError);
       expect((await liveDb.select({ mode: sessions.mode }).from(sessions).where(eq(sessions.id, other.id)))[0].mode).toBe("live");
