@@ -10,6 +10,7 @@ import { PayLabel } from "@/ui/components/PayLabel";
 import { Icon } from "@/ui/icons";
 import { clock, dateLabel, dateTime, hoursText, localInput, timeRange, dayLabel } from "../../_personnel/format";
 import { StatusProvider } from "../../coordinate/_coordinator/status";
+import { OwnRequestNote } from "../../coordinate/_coordinator/ui";
 import { eventLabel } from "./invoice-events";
 import { InvoicePdfLink } from "./InvoicePdfLink";
 import { StaffInvoiceActions } from "./StaffInvoiceActions";
@@ -125,8 +126,11 @@ export function turnChip(status: string, party: string | null, overdue: boolean,
   return { tone: overdue ? "danger" : turn.tone, text: overdue ? `${turn.text}, overdue` : turn.text };
 }
 
-/** Coordinators and admins: the whole timeline (names included), the issue's notes and every action. */
-export function StaffInvoice({ inv, issue, payeeActions }: Readonly<{ inv: Invoice; issue: PaymentIssueView | null; /** The actor's own invoice: their payee actions (mark received, report non-payment). */ payeeActions?: React.ReactNode }>) {
+/**
+ * Staff: the whole timeline (names included), the issue's notes and every action. An assistant coordinator's own
+ * invoice leaves out the staff actions, which the server refuses there (owner decision 10).
+ */
+export function StaffInvoice({ inv, issue, payeeActions, ownRecord = false }: Readonly<{ inv: Invoice; issue: PaymentIssueView | null; /** The actor's own invoice: their payee actions (mark received, report non-payment). */ payeeActions?: React.ReactNode; ownRecord?: boolean }>) {
   const chip = turnChip(inv.status, inv.party, inv.overdue, inv.paidText);
   return (
     <StatusProvider>
@@ -149,30 +153,33 @@ export function StaffInvoice({ inv, issue, payeeActions }: Readonly<{ inv: Invoi
           <InvoiceFacts inv={inv} />
           <InvoiceNotices inv={inv} />
           {issue ? <IssueNotice issue={issue} waitingOn={inv.issueWaitingOn} /> : null}
-          <StaffInvoiceActions
-            invoiceId={inv.id}
-            status={inv.status}
-            payeeName={inv.payeeName}
-            issueId={inv.issueId}
-            waitingOn={inv.issueWaitingOn}
-            start={inv.worked ? localInput(inv.worked.startAt) : localInput(inv.scheduled.startAt)}
-            end={inv.worked ? localInput(inv.worked.endAt) : localInput(inv.scheduled.endAt)}
-            lateCancel={inv.kind === "late_cancel"}
-            batched={inv.sendSchedule !== "immediate"}
-            sendByDefault={inv.sendByDefault}
-            canSendNow={inv.canSendNow}
-            canSendPaid={inv.canSendPaid}
-            canResend={inv.sentAt !== null && inv.status !== "returned"}
-            billingEmails={inv.vendorBillingEmails}
-            vendorName={inv.vendorName}
-            attachW9={inv.attachW9}
-            w9s={inv.w9s}
-            payeeHasW9={inv.payeeHasW9}
-            approveLine={inv.approveLine}
-          />
-          {payeeActions ? (
+          {ownRecord ? null : (
+            <StaffInvoiceActions
+              invoiceId={inv.id}
+              status={inv.status}
+              payeeName={inv.payeeName}
+              issueId={inv.issueId}
+              waitingOn={inv.issueWaitingOn}
+              start={inv.worked ? localInput(inv.worked.startAt) : localInput(inv.scheduled.startAt)}
+              end={inv.worked ? localInput(inv.worked.endAt) : localInput(inv.scheduled.endAt)}
+              lateCancel={inv.kind === "late_cancel"}
+              batched={inv.sendSchedule !== "immediate"}
+              sendByDefault={inv.sendByDefault}
+              canSendNow={inv.canSendNow}
+              canSendPaid={inv.canSendPaid}
+              canResend={inv.sentAt !== null && inv.status !== "returned"}
+              billingEmails={inv.vendorBillingEmails}
+              vendorName={inv.vendorName}
+              attachW9={inv.attachW9}
+              w9s={inv.w9s}
+              payeeHasW9={inv.payeeHasW9}
+              approveLine={inv.approveLine}
+            />
+          )}
+          {payeeActions || ownRecord ? (
             <div className="flex flex-col gap-2 border-t border-divider pt-3">
               <p className="m-0 text-sm text-muted">This is your own invoice.</p>
+              {ownRecord ? <OwnRequestNote text="Another coordinator or assistant coordinator reviews your invoice." /> : null}
               {payeeActions}
             </div>
           ) : null}

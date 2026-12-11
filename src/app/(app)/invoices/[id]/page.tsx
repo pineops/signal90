@@ -24,7 +24,7 @@ import { formatInvoiceNumber, parseInvoiceRef } from "@/domain/links";
 import { PERSONNEL_PAGE, recordTitle } from "@/ui/shell/record-title";
 import { InvoicePdfLink } from "./InvoicePdfLink";
 import { getSettings } from "@/domain/settings/settings";
-import { isStaff } from "@/domain/auth/roles";
+import { actsAsDeputyOnOwnRecord, isStaff } from "@/domain/auth/roles";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -74,7 +74,7 @@ function statusChip(inv: MyInvoice): { tone: "success" | "danger" | "attention" 
   return { tone, text };
 }
 
-/** The staff view of any invoice, with the payee's own actions when it is their own. */
+/** The staff view of any invoice, with the payee's own actions when it is their own (an assistant's without the staff actions). */
 async function staffView(actor: Actor, id: string, now: Date) {
   const view = await withTx(async (tx) => {
     try {
@@ -92,6 +92,7 @@ async function staffView(actor: Actor, id: string, now: Date) {
     <StaffInvoice
       inv={view.inv}
       issue={view.issue}
+      ownRecord={actsAsDeputyOnOwnRecord(actor.role) && view.inv.payeeUserId === actor.userId}
       payeeActions={
         view.own ? (
           <InvoiceActions
