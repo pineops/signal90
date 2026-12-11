@@ -14,7 +14,7 @@ import { buildEmail } from "../email-messages/store";
 import { NotFoundError, ValidationError } from "../errors";
 import { getSettings, getSettingsLocked } from "../settings/settings";
 import { cleanMailingAddress } from "./contact";
-import { assertCanTouchRole, getUserOrThrow, mayTouchRole } from "./users";
+import { assertCanTouchRole, getUserOrThrow, lockActiveAdmins, mayTouchRole } from "./users";
 
 /** Ties each person's audit entry to one bulk change (src/domain/users/bulk.ts). */
 export type BulkTag = { bulkId?: string };
@@ -103,7 +103,8 @@ export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: stri
  * The accounts "Set ... to the agency address" covers: every active staff account (suspended ones included) the actor
  * may change, not vendors or deactivated accounts. Admin accounts only when an admin presses it; coordinator accounts
  * not when an assistant coordinator does, nor their own while staff address self-edit is off. In id order; locked
- * when about to change them, not for the preview.
+ * when about to change them, not for the preview: the active admins first, as every role change takes them before
+ * the person's row (see lockActiveAdmins), then every account in id order.
  */
 async function agencyAddressAccounts(actor: Actor, tx: Tx, lock: boolean) {
   const q = tx
@@ -111,6 +112,7 @@ async function agencyAddressAccounts(actor: Actor, tx: Tx, lock: boolean) {
     .from(users)
     .where(and(ne(users.role, "vendor"), eq(users.active, true)))
     .orderBy(asc(users.id));
+  if (lock) await lockActiveAdmins(tx);
   const rows = lock ? await q.for("update") : await q;
   // An assistant coordinator's own address stays locked while the agency keeps mailing addresses (owner decision 10).
   const skipOwn = actsAsDeputyOnOwnRecord(actor.role) && !(await getSettings(tx)).staffAddressSelfEdit;
