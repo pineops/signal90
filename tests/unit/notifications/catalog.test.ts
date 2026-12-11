@@ -171,6 +171,10 @@ describe("notification catalog", () => {
     });
     // Sent next to a named staff group it is the read-only value from a read, so it is ignored.
     expect(expandLegacyStaff(legacy({ "invoice.batch_due": { staff: { email: false }, admin: { push: false } } }))).toEqual({ "invoice.batch_due": { admin: { push: false } } });
+    // An empty staff group (0.18.0 stored one as sent) holds no switch, so `staff` still applies.
+    expect(expandLegacyStaff(legacy({ "invoice.review_waiting": { staff: { email: false }, assistant: {} } }))).toEqual({
+      "invoice.review_waiting": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } },
+    });
     // A type with no staff group drops it; anything else is left for the checks to refuse.
     expect(expandLegacyStaff(legacy({ "job.changed": { staff: { email: false } } }))).toEqual({ "job.changed": {} });
     expect(expandLegacyStaff(legacy({ "job.nope": { staff: { email: false } } }))).toEqual({ "job.nope": { staff: { email: false } } });

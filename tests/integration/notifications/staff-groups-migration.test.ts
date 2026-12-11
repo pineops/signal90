@@ -81,6 +81,12 @@ describe("migration 0069: stored staff notification switches move to the staff g
     expect(read).toEqual(raw);
   });
 
+  test("an empty staff group stored next to a staff switch does not drop it", async () => {
+    const { raw, read } = await upgrade("staff_groups_empty_group", { notificationChannels: { "invoice.review_waiting": { staff: { email: false }, assistant: {} } } });
+    expect(raw).toEqual({ "invoice.review_waiting": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } });
+    expect(read).toEqual(raw);
+  });
+
   test("an install with no stored switches is unchanged", async () => {
     const { raw, read } = await upgrade("staff_groups_empty", { notificationChannels: {} });
     expect(raw).toEqual({});

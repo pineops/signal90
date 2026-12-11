@@ -7,7 +7,7 @@ WHERE "value" #> '{security,signInCodes,coordinator}' IS NOT NULL;
 UPDATE "settings" s SET "value" = jsonb_set(s."value", '{notificationChannels}', (
   SELECT COALESCE(jsonb_object_agg(t.k, CASE
     WHEN jsonb_typeof(t.g -> 'staff') IS DISTINCT FROM 'object' THEN t.g
-    WHEN t.g ?| ARRAY['assistant', 'coordinator', 'admin'] THEN t.g - 'staff'
+    WHEN EXISTS (SELECT 1 FROM jsonb_each(t.g) AS n(grp, sw) WHERE n.grp IN ('assistant', 'coordinator', 'admin') AND n.sw <> '{}'::jsonb) THEN t.g - 'staff'
     ELSE (t.g - 'staff') || COALESCE((SELECT jsonb_object_agg(grp, t.g -> 'staff') FROM unnest(CASE
       WHEN t.k IN ('server.backup_overdue', 'server.disk_low', 'settings.email_replaced', 'settings.test_email') THEN ARRAY['admin']
       WHEN t.k IN ('access_review.reminder') THEN ARRAY['coordinator', 'admin']

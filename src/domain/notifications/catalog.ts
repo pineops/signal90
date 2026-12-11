@@ -304,7 +304,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 /**
  * Switches stored under the old single staff group (0.18.0), moved to the staff groups as they are read: `staff`
  * applies to each staff group the type lists, and is dropped where the type lists none. Next to a staff group named
- * for the same type, `staff` is ignored. Anything else is left as it is, for the checks to refuse. A save checks a
+ * for the same type, `staff` is ignored; an empty one (0.18.0 stored it as sent) holds no switch and does not count. Anything else is left as it is, for the checks to refuse. A save checks a
  * sent `staff` against what is stored first (`legacyStaffOnSave`).
  */
 export function expandLegacyStaff(patch: AgencyChannels): AgencyChannels {
@@ -314,7 +314,7 @@ export function expandLegacyStaff(patch: AgencyChannels): AgencyChannels {
       const entry = (CATALOG as Record<string, CatalogEntry | undefined>)[key];
       if (!entry || !isObject(groups) || !isObject(groups[LEGACY_STAFF])) return [key, groups];
       const { [LEGACY_STAFF]: staff, ...rest } = groups;
-      if (Object.keys(rest).some(isStaffGroup)) return [key, rest];
+      if (Object.entries(rest).some(([g, v]) => isStaffGroup(g) && !(isObject(v) && !Object.keys(v).length))) return [key, rest];
       return [key, { ...rest, ...Object.fromEntries(entry.groups.filter(isStaffGroup).map((g) => [g, { ...staff }])) }];
     }),
   ) as AgencyChannels;
