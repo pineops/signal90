@@ -207,24 +207,30 @@ async function checkedRole(actor: Actor, tx: Tx, before: User, role: Role): Prom
   return role;
 }
 
+/**
+ * updateUser's mailing address. The same address sent back, however it was stored, is no change and keeps the stored
+ * text. A vendor login's change goes into `patch`, saved and audited with the rest; a staff account's follows the Users
+ * page's rules (the own-address lock, cleaning, its own audit entry and the address review). Returns the row as it now
+ * is.
+ */
+async function saveAddressOnUpdate(actor: Actor, tx: Tx, before: User, address: string | null, patch: Partial<typeof users.$inferInsert>): Promise<User> {
+  const mailingAddress = cleanMailingAddress(address);
+  if (mailingAddress === cleanMailingAddress(before.mailingAddress)) return before;
+  if (before.role === "vendor") {
+    patch.mailingAddress = mailingAddress;
+    return before;
+  }
+  await updateMailingAddressFor(actor, tx, before.id, address);
+  return getUserOrThrow(tx, before.id);
+}
+
 /** `audit` ties the entry to a bulk change and carries its reason (rank and role changes from Users and the access review). */
 export async function updateUser(actor: Actor, tx: Tx, id: string, input: UpdateUserInput, audit: { bulkId?: string; reason?: string } = {}): Promise<User> {
   assertCan(actor, "user.manage");
   let before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   const patch: Partial<typeof users.$inferInsert> = {};
-  // The same address sent back, however it was stored, is no change and keeps the stored text.
-  const mailingAddress = input.mailingAddress === undefined ? undefined : cleanMailingAddress(input.mailingAddress);
-  if (mailingAddress !== undefined && mailingAddress !== cleanMailingAddress(before.mailingAddress)) {
-    if (before.role === "vendor") {
-      // A vendor login has no address review or own-address lock: the change is saved and audited with the rest.
-      patch.mailingAddress = mailingAddress;
-    } else {
-      // The Users page's rules: the own-address lock, cleaning, its own audit entry and the address review.
-      await updateMailingAddressFor(actor, tx, id, input.mailingAddress ?? null);
-      before = await getUserOrThrow(tx, id);
-    }
-  }
+  if (input.mailingAddress !== undefined) before = await saveAddressOnUpdate(actor, tx, before, input.mailingAddress, patch);
   if (input.name !== undefined) {
     const name = input.name.trim();
     if (!name) throw new ValidationError("Name is required.");
