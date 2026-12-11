@@ -36,6 +36,7 @@ For their own record, an assistant coordinator is treated as a deputy:
 - They cannot decide their own requests, and they cannot set their own rank or flags.
 - They cannot lift or override their own billing lock, approve or close their own invoice, review their own W-9, waive their own pay rules or lift their own suspension. A coordinator or another assistant coordinator does it.
 - They cannot send or resend their own invoice. A batch they send leaves it out, and it stays queued. A coordinator or another assistant coordinator sends it.
+- They cannot pay themselves late cancellation pay. On a detail they are signed up for, they can cancel only when the cancel pays nobody: not with the pay box on a held detail, not as the vendor's cancellation, and not once the detail has started. A coordinator or another assistant coordinator cancels it.
 
 A billing lock applies to them like any deputy who works details.
 

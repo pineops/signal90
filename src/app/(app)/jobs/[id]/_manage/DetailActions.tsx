@@ -726,6 +726,7 @@ export function CancelDetail({
   started = false,
   startedPay = false,
   canRecordVendor = true,
+  ownSignup = false,
   billed = [],
 }: Readonly<{
   jobId: string;
@@ -734,6 +735,11 @@ export function CancelDetail({
   started?: boolean;
   startedPay?: boolean;
   canRecordVendor?: boolean;
+  /**
+   * An assistant coordinator signed up on the detail: they cannot pay themselves late cancellation pay (owner
+   * decision 2026-12-11), so the pay choices are left out and a cancel that pays anyway is someone else's.
+   */
+  ownSignup?: boolean;
   /** Coordinators and admins: the detail's billed invoices, which may be canceled with it. */
   billed?: Array<{ id: string; label: string; cancellable: boolean; status: string; own?: boolean }>;
 }>) {
@@ -744,9 +750,13 @@ export function CancelDetail({
   const [applyPay, setApplyPay] = useState(false);
   const [cancelInvoices, setCancelInvoices] = useState(false);
   const { run, busy } = useCoordAction();
+  const paysAnyway = (started && startedPay) || (locked && latePayDefault);
+  const ownBlocked = ownSignup && paysAnyway;
   // Late cancellation pay: fixed by a hold inside the window, chosen on a hold outside it, or "the vendor canceled".
   // A render function, so the choice keeps its place in the form.
   const payChoice = () => {
+    if (ownBlocked) return <Notice tone="warning">You are signed up on this detail, and canceling it now pays late cancellation. A coordinator or another assistant coordinator cancels it.</Notice>;
+    if (ownSignup && !started && !locked) return null;
     if (started) {
       return (
         <Notice tone="warning">
@@ -755,6 +765,7 @@ export function CancelDetail({
       );
     }
     if (locked && latePayDefault) return <Notice tone="warning">The hold came inside the late cancellation window, so the people signed up are paid the minimum.</Notice>;
+    if (locked && ownSignup) return null;
     if (locked)
       return (
         <label className="flex min-h-11 items-center gap-2">
@@ -781,7 +792,7 @@ export function CancelDetail({
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => cancelDetailAction({ jobId, reason, forVendor: !locked && !started && forVendor, applyLateCancelPay: locked ? latePayDefault || applyPay : undefined, cancelInvoices: cancelInvoices && !ownBilled(billed) }), () => {
+        run(() => cancelDetailAction({ jobId, reason, forVendor: !ownSignup && !locked && !started && forVendor, applyLateCancelPay: locked ? latePayDefault || (!ownSignup && applyPay) : undefined, cancelInvoices: cancelInvoices && !ownBilled(billed) }), () => {
           setOpen(false);
           setReason(locked ? "Vendor on payment hold" : "");
         });
@@ -793,7 +804,7 @@ export function CancelDetail({
       {payChoice()}
       {billed.length ? <BilledInvoices billed={billed} checked={cancelInvoices} onChange={setCancelInvoices} /> : null}
       <div className="flex gap-2">
-        <Button type="submit" variant="danger" busy={busy}>
+        <Button type="submit" variant="danger" busy={busy} disabled={ownBlocked}>
           Cancel detail
         </Button>
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>

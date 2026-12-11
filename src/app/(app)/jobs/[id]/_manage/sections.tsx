@@ -200,6 +200,7 @@ function CancelPart({ c }: Readonly<{ c: DetailContext }>) {
         started={c.started}
         startedPay={c.d.options.minimumBillableMinutes > 0}
         canRecordVendor={c.coordinator}
+        ownSignup={c.coordinator && admin.roster.some((r) => r.userId === c.d.ownId && r.status === "signed_up")}
         billed={billedRows(admin)}
       />
       {admin.laterInSeries > 1 ? (

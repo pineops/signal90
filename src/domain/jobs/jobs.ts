@@ -10,7 +10,7 @@ import { isStaff } from "../auth/roles";
 import { assertMaySeeJob, auditConfidential, CONFIDENTIAL_FIELDS, confidentialReason, confidentialVisible, isAssigned, recordConfidentialView, setConfidential } from "./confidential";
 import { jobVendorId, rowVendorId } from "../auth/scope";
 import { hiddenByRestriction } from "../assignments/restrictions";
-import { NotFoundError, RuleViolation, ValidationError } from "../errors";
+import { ForbiddenError, NotFoundError, RuleViolation, ValidationError } from "../errors";
 import { cleanChangedContactName, cleanContactName } from "../contact-name";
 import { cleanChangedPhone, cleanPhone } from "../phone";
 import { fitsSchedule, loadDuty } from "../planning/schedule";
@@ -798,6 +798,23 @@ export async function latePayIfCanceled(actor: Actor, tx: Tx, job: Job, now: Dat
   return { agency: await keepsLateCancelPay(actor, tx, job, {}, settings, now), vendor: await keepsLateCancelPay(actor, tx, job, { byVendor: true }, settings, now) };
 }
 
+/** The refusal when an assistant coordinator's cancel would pay them late cancellation pay (owner decision 2026-12-11). */
+export const OWN_LATE_PAY = "A coordinator or another assistant coordinator cancels a detail you are on when it pays late cancellation.";
+
+/**
+ * An assistant coordinator cannot pay themselves: a cancel that keeps late cancellation pay is refused while they are
+ * signed up on the detail, however the pay comes about (their choice on a held detail, a vendor cancellation they
+ * record, or a detail that has started). A deputy who manages the vendor keeps the vendor's own cancel rules.
+ */
+async function assertNotPayingThemselves(actor: Actor, tx: Tx, jobId: string): Promise<void> {
+  if (actor.role !== "assistant_coordinator") return;
+  const [mine] = await tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(and(eq(assignments.jobId, jobId), eq(assignments.userId, actor.userId), eq(assignments.status, "signed_up")));
+  if (mine) throw new ForbiddenError(OWN_LATE_PAY);
+}
+
 /**
  * cancelJob without the policy check. A late cancellation (see keepsLateCancelPay) turns every signed_up assignment
  * into late_canceled, which bills after the scheduled end. Any other cancel moves signed_up, pending_short and backup
@@ -814,6 +831,7 @@ export async function cancelJobUnchecked(actor: Actor, tx: Tx, id: string, reaso
   if (before.state === "canceled" || before.state === "declined") throw new ValidationError("This job is already closed.");
   const settings = await getSettings(tx);
   const late = await keepsLateCancelPay(actor, tx, before, opts, settings, now);
+  if (late) await assertNotPayingThemselves(actor, tx, id);
   const audience = await jobAudience(tx, before);
   const [after] = await tx
     .update(jobs)
