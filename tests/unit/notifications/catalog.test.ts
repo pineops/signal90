@@ -210,7 +210,7 @@ describe("notification catalog", () => {
 
     test("staff sent alone applies to every staff group, even when it equals the read-only value", () => {
       const stored: AgencyChannels = { "invoice.review_waiting": { assistant: { email: true }, coordinator: { email: true }, admin: { email: false } } };
-      expect(withLegacyStaff(stored)["invoice.review_waiting"]?.staff).toEqual({ email: false });
+      expect(legacy(withLegacyStaff(stored))).toMatchObject({ "invoice.review_waiting": { staff: { email: false } } });
       expect(legacyStaffOnSave(legacy({ "invoice.review_waiting": { staff: { email: false } } }), stored)).toEqual({
         patch: { "invoice.review_waiting": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } },
       });
