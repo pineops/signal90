@@ -250,7 +250,7 @@ async function runOne(actor: Actor, runTx: <T>(fn: (tx: Tx) => Promise<T>) => Pr
     const change = await runTx(async (tx) => {
       // A role change takes the active admins before the person's row, as updateUser does.
       if (action.kind === "role") await lockActiveAdmins(tx);
-      const [u] = await tx.select().from(users).where(eq(users.id, id)).for("update");
+      const [u] = await tx.select().from(users).where(eq(users.id, id)).for("no key update");
       if (!u) throw new NotFoundError("User not found.");
       who = person(u);
       const reason = await skipReason(actor, tx, u, action, ctx);
@@ -298,7 +298,7 @@ export async function applyUserChange(actor: Actor, tx: Tx, userId: string, acti
   const ctx = await checkAction(actor, tx, action);
   // A role change takes the active admins before the person's row, as updateUser does.
   if (action.kind === "role") await lockActiveAdmins(tx);
-  const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+  const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("no key update");
   if (!u || u.role === "vendor") throw new NotFoundError("User not found.");
   const reason = await skipReason(actor, tx, u, action, ctx);
   if (reason?.startsWith("Already") || reason?.startsWith("Does not have")) return false;

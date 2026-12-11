@@ -18,10 +18,11 @@ const OWN_FLAGS = "You cannot give or remove your own special flags.";
 /** Flags on an account are changed only by those who may change the account (mayTouchRole). */
 /**
  * Also locks the person's row until commit, the lock an access review's change takes, so a grant or revoke never
- * lands between that review's before and after snapshots.
+ * lands between that review's before and after snapshots. "No key update", so the grant and audit rows that refer to
+ * the actor still pass their foreign-key checks while someone changes the actor's own flags.
  */
 async function assertCanTouchUser(actor: Actor, tx: Tx, userId: string): Promise<void> {
-  const [user] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("update");
+  const [user] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("no key update");
   if (!user) throw new NotFoundError("User not found.");
   assertCanTouchRole(actor, user.role);
 }
