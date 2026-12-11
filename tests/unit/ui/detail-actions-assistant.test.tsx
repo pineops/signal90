@@ -33,3 +33,19 @@ describe("No-show on a started detail's roster", () => {
     expect(renderToStaticMarkup(<RosterRowActions {...row} own />)).not.toContain("No-show");
   });
 });
+
+describe("an offered spot on a roster row", () => {
+  const row = { assignmentId: "a1", jobId: "j1", userId: "u1", name: "Pat Lee", status: "signed_up", started: false, canNameIc: false, offered: true };
+
+  test("offers Assign a replacement and Cancel the offer on a row the viewer may take off", () => {
+    const html = renderToStaticMarkup(<RosterRowActions {...row} />);
+    expect(html).toContain("Assign a replacement");
+    expect(html).toContain("Cancel the offer");
+  });
+
+  test("hides Assign a replacement on a row the viewer may not take off, and keeps Cancel the offer", () => {
+    const html = renderToStaticMarkup(<RosterRowActions {...row} removable={false} />);
+    expect(html).not.toContain("Assign a replacement");
+    expect(html).toContain("Cancel the offer");
+  });
+});

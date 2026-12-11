@@ -520,7 +520,10 @@ type RosterRowProps = {
   coordinator?: boolean;
   /** The viewer's own row: an assistant coordinator never marks themselves a no-show. */
   own?: boolean;
-  /** False on an assistant coordinator's row unless the viewer is a coordinator or admin (owner decision 2026-12-11). */
+  /**
+   * False on an assistant coordinator's row unless the viewer is a coordinator or admin (owner decision 2026-12-11).
+   * Hides Remove and Assign a replacement, which takes them off; Cancel the offer keeps them on and stays.
+   */
   removable?: boolean;
   /** The deputy offers this spot to someone else: staff may cancel the offer or assign a replacement. */
   offered?: boolean;
@@ -587,9 +590,11 @@ export function RosterRowActions({ assignmentId, jobId, userId, name, status, st
     <div className="flex flex-wrap gap-1.5">
       {offered && !started ? (
         <>
-          <Button ref={replaceTrigger} size="sm" variant="secondary" onClick={() => setMode("replace")} aria-label={`Assign a replacement, ${name}`}>
-            Assign a replacement
-          </Button>
+          {removable ? (
+            <Button ref={replaceTrigger} size="sm" variant="secondary" onClick={() => setMode("replace")} aria-label={`Assign a replacement, ${name}`}>
+              Assign a replacement
+            </Button>
+          ) : null}
           <Button size="sm" variant="secondary" busy={busy} onClick={() => run(() => cancelOfferAction({ assignmentId }))} aria-label={`Cancel the offer, ${name}`}>
             Cancel the offer
           </Button>
