@@ -7,7 +7,7 @@ import { isStaff } from "../auth/roles";
 import type { Actor } from "../actor";
 import { buildContext, loadPosition } from "../assignments/signup";
 import { evaluateSignup } from "../eligibility/eligibility";
-import { RuleViolation, ValidationError, type CheckResult } from "../errors";
+import { ForbiddenError, RuleViolation, ValidationError, type CheckResult } from "../errors";
 import type { AgencySettings } from "../settings/settings";
 import type { Job } from "./jobs";
 import { byText } from "@/lib/sort";
@@ -41,6 +41,7 @@ const CLOCK = agencyFormatter({ hour: "numeric", minute: "2-digit" });
 const canOverrideConflicts = (actor: Actor, vendorId: string) => isStaff(actor.role) || managesVendor(actor, vendorId);
 
 const MAX_CONFLICT_REASON = 500;
+const OWN_CONFLICT_OVERRIDE = "A coordinator or another assistant coordinator overrides a conflict on your own sign-up.";
 
 const DAY = agencyFormatter({ weekday: "short", month: "short", day: "numeric" });
 
@@ -118,11 +119,13 @@ export async function conflictsAt(tx: Tx, job: Job, settings: AgencySettings, no
 
 /**
  * The override reason to use, or null when the actor may not override, gave no reason, or the fingerprint does not
- * match the conflicts now found (the coordinator was shown a different set).
+ * match the conflicts now found (the coordinator was shown a different set). An assistant coordinator never overrides
+ * a conflict on their own sign-up (owner decision 10, as for assigning themselves past a rule).
  */
 export function overrideReason(actor: Actor, vendorId: string, conflicts: ScheduleConflict[], override: ConflictOverride | null | undefined): string | null {
   const why = override?.reason?.trim();
   if (!why || !canOverrideConflicts(actor, vendorId)) return null;
   if (why.length > MAX_CONFLICT_REASON) throw new ValidationError(`Keep the reason to ${MAX_CONFLICT_REASON} characters.`);
+  if (actor.role === "assistant_coordinator" && conflicts.some((c) => c.userId === actor.userId)) throw new ForbiddenError(OWN_CONFLICT_OVERRIDE);
   return override!.fingerprint === conflictFingerprint(conflicts) ? why : null;
 }
