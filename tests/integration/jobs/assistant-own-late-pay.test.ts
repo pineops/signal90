@@ -35,7 +35,7 @@ describe("an assistant coordinator canceling a detail they are signed up for", (
     }
     await db.update(users).set({ role: "assistant_coordinator" }).where(eq(users.id, mine.userId));
     const asst: Actor = { ...mine, role: "assistant_coordinator" };
-    const statuses = async () => (await db.select({ s: assignments.status }).from(assignments).where(eq(assignments.jobId, job.id))).map((r) => r.s).sort();
+    const statuses = async () => (await db.select({ s: assignments.status }).from(assignments).where(eq(assignments.jobId, job.id))).map((r) => r.s).sort((a, b) => a.localeCompare(b));
     const state = async () => (await db.select({ s: jobs.state }).from(jobs).where(eq(jobs.id, job.id)))[0].s;
     return { job, before, asst, statuses, state };
   }
