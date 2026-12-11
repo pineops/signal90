@@ -8,7 +8,8 @@ import { APP_VERSION, compareVersions } from "./notes";
 
 /**
  * Who sees the update banner and What's new, and which updates are new to them (owner decisions 2026-12-02).
- * Coordinators and admins always; deputies while the agency switch is on; vendors never; nobody in training.
+ * Coordinators, admins and assistant coordinators always; deputies while the agency switch is on; vendors never; nobody
+ * in training.
  */
 export function canSeeWhatsNew(role: Role, settings: AgencySettings, mode: DataMode): boolean {
   if (role === "vendor" || mode !== "live") return false;

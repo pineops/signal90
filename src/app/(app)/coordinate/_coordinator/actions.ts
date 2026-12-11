@@ -238,7 +238,7 @@ export async function setConfidentialAction(input: { jobId: string; on: boolean;
     return {
       ok: true,
       message: input.on
-        ? "Marked confidential. Only coordinators, admins and the people assigned can see it."
+        ? "Marked confidential. Only assistant coordinators, coordinators, admins and the people assigned can see it."
         : "No longer confidential. It releases on the normal schedule.",
     };
   });

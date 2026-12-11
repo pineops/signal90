@@ -874,7 +874,7 @@ export function ConfidentialControl({ jobId, on }: Readonly<{ jobId: string; on:
   return (
     <div className="flex flex-col gap-2.5 border-t border-divider pt-3">
       <p className="m-0 text-sm text-muted">
-        {on ? "Confidential: only coordinators, admins and the people assigned can see it." : "Confidential hides it from everyone but coordinators, admins and the people you assign. For example VIP or dignitary protection."}
+        {on ? "Confidential: only assistant coordinators, coordinators, admins and the people assigned can see it." : "Confidential hides it from everyone but assistant coordinators, coordinators, admins and the people you assign. For example VIP or dignitary protection."}
       </p>
       {open ? (
         <form

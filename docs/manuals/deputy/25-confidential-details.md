@@ -1,6 +1,6 @@
 # Confidential details
 
-Some details, such as VIP or dignitary protection, are **Confidential**. Only coordinators, admins and the people assigned can see them. Nobody signs up for one: a coordinator assigns you.
+Some details, such as VIP or dignitary protection, are **Confidential**. Only assistant coordinators, coordinators, admins and the people assigned can see them. Nobody signs up for one: a coordinator assigns you.
 
 1. When you are assigned, you get an alert. Emails and phone alerts say only "You were assigned to a confidential detail on" and the date.
 2. Open Signal 90. The detail is under **My Schedule** on **Home**, and on **Details** and **Calendar** (tick **My details only** to see just yours), marked **Confidential** with a lock. It shows in full in the app.
