@@ -8,7 +8,7 @@ import { closeDb, dbFor, liveDb, runInMode } from "@/db/client";
 import { ensurePracticeUsers, seedDemo } from "@/db/demo-seed";
 import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
-import { files, sessions, users, w9s } from "@/db/schema";
+import { files, sessions, users, vendorUsers, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { contextForSession, PRACTICE_USER_EMAILS, practiceRolesFor, switchMode } from "@/domain/training/mode";
@@ -145,6 +145,25 @@ describe("training mode for assistant coordinators", () => {
       await expect(ctx.run((ttx) => resetTrainingData(ctx.actor, ttx))).rejects.toThrow(ForbiddenError);
     } finally {
       await tdb.update(users).set({ role: "assistant_coordinator" }).where(eq(users.email, email));
+    }
+  });
+
+  test("practicing as a vendor keeps the practice account's vendor when a trainer changes the account's role", async () => {
+    const tdb = dbFor("training");
+    const email = PRACTICE_USER_EMAILS.vendor;
+    const [practice] = await tdb.select({ id: users.id }).from(users).where(eq(users.email, email));
+    const [link] = await tdb.select({ vendorId: vendorUsers.vendorId }).from(vendorUsers).where(eq(vendorUsers.userId, practice.id));
+    const session = await newSession(asst.userId);
+    await liveDb.transaction((tx) => switchMode(asst, tx, session.id, "training", "vendor"));
+    expect((await contextForSession(session))!.actor).toMatchObject({ role: "vendor", vendorId: link.vendorId });
+    // Someone practicing as Admin makes the shared vendor account a deputy: a change made only in the training database.
+    await tdb.update(users).set({ role: "personnel" }).where(eq(users.email, email));
+    try {
+      const ctx = (await contextForSession(session))!;
+      expect(ctx).toMatchObject({ mode: "training", practiceRole: "vendor" });
+      expect(ctx.actor).toMatchObject({ userId: practice.id, role: "vendor", vendorId: link.vendorId });
+    } finally {
+      await tdb.update(users).set({ role: "vendor" }).where(eq(users.email, email));
     }
   });
 

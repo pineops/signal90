@@ -136,7 +136,7 @@ async function passwordSetAt(tx: Tx, userId: string): Promise<Date | null> {
 }
 
 /** A vendor login's vendor (its first, as the actor uses) and whether that vendor is turned on. */
-async function loginVendor(tx: Tx, userId: string): Promise<{ vendorId: string; active: boolean } | null> {
+export async function loginVendor(tx: Tx, userId: string): Promise<{ vendorId: string; active: boolean } | null> {
   const [row] = await tx
     .select({ vendorId: vendorUsers.vendorId, active: vendors.active })
     .from(vendorUsers)

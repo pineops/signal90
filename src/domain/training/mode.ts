@@ -5,7 +5,7 @@ import type { Actor, Role } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan, can } from "@/domain/auth/policy";
 import { isAgencyStaff } from "@/domain/auth/roles";
-import { loadActiveActor } from "@/domain/auth/sign-in-policy";
+import { loadActiveActor, loginVendor } from "@/domain/auth/sign-in-policy";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 
 export { type DataMode } from "@/db/client";
@@ -96,7 +96,12 @@ export async function contextForSession(session: { id: string; userId: string })
   const practice = row.practiceRole;
   if (row.mode === "training" && practice && can(user, "training.switch") && practiceRolesFor(user.role).includes(practice) && trainingConfigured()) {
     const run = runnerFor("training");
-    const demo = await run((tx) => demoAccount(tx, practice));
+    const demo = await run(async (tx) => {
+      const account = await demoAccount(tx, practice);
+      // The account's vendor is loaded only while it is a vendor login; a practice vendor acts for it whatever the
+      // account's role was changed to.
+      return account && practice === "vendor" ? { ...account, vendorId: (await loginVendor(tx, account.userId))?.vendorId ?? null } : account;
+    });
     const actor = demo ? { ...demo, role: PRACTICE_ACCOUNT_ROLE[practice] } : null;
     if (actor) return { sessionId: session.id, user, actor, mode: "training", practiceRole: practice, run };
   }
