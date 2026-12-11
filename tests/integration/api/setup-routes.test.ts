@@ -49,7 +49,9 @@ describe("setup and migration routes", () => {
     // A missing time or a reminder note that is not text is refused plainly, not answered with a server error.
     const base = { vendorId: f.vendorId, typeId, title: "Bad", startAt: "2035-08-01T23:00:00Z", endAt: "2035-08-02T03:00:00Z", positions: [{ positionTypeId: f.pos["Deputy Sheriff"], count: 1 }], dates: ["2035-08-01"] };
     const without = (key: string) => Object.fromEntries(Object.entries(base).filter(([k]) => k !== key));
-    for (const body of [without("startAt"), without("endAt"), { ...base, reminderNote: 123 }]) {
+    // Seconds too: each date takes the times to the minute, so 23:00:05 to 23:00:45 would become a 24-hour detail.
+    const seconds = { ...base, startAt: "2035-08-01T23:00:05Z", endAt: "2035-08-01T23:00:45Z" };
+    for (const body of [without("startAt"), without("endAt"), { ...base, reminderNote: 123 }, seconds]) {
       const bad = await send(seriesRoute, "/api/v1/jobs/series", "POST", body);
       expect(bad.status, await bad.clone().text()).toBe(400);
     }

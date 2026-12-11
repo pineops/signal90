@@ -100,9 +100,13 @@ async function getVendorRow(tx: Tx, id: string): Promise<Vendor> {
   return row;
 }
 
-/** The vendor row, locked until the transaction ends. */
-async function lockVendorRow(tx: Tx, id: string): Promise<Vendor> {
-  const [row] = await tx.select().from(vendors).where(eq(vendors.id, id)).for("update");
+/**
+ * The vendor row, locked until the transaction ends. "no key update" still makes a second save wait, but lets rows
+ * that point at the vendor (a first invoice, a contact) be added meanwhile, so a save waiting on a detail a bill holds
+ * cannot deadlock with that bill's invoice insert.
+ */
+async function lockVendorRow(tx: Tx, id: string, strength: "update" | "no key update" = "update"): Promise<Vendor> {
+  const [row] = await tx.select().from(vendors).where(eq(vendors.id, id)).for(strength);
   if (!row) throw new NotFoundError("Vendor not found.");
   return row;
 }
@@ -217,7 +221,7 @@ export async function updateVendor(actor: Actor, tx: Tx, id: string, input: Part
   assertCan(actor, "vendor.manage");
   // Locked until commit: a second save waits, then keeps the earlier minimum and records `before` from what the first
   // saved, never from a row read before it committed.
-  const before = await lockVendorRow(tx, id);
+  const before = await lockVendorRow(tx, id, "no key update");
   const patch: Partial<typeof vendors.$inferInsert> = {};
   if (input.name !== undefined) patch.name = requiredName(input.name);
   if (input.typeId !== undefined) {

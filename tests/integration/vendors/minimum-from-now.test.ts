@@ -4,7 +4,7 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { HOUR, setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
-import { assignments, auditLog, invoices, jobs, users } from "@/db/schema";
+import { assignments, auditLog, invoices, jobs, users, vendorContacts } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { signUp } from "@/domain/assignments/signup";
 import { auditWhere } from "@/domain/audit/search";
@@ -169,6 +169,29 @@ describe("a vendor minimum applies only from now on", () => {
     const [last] = await db.select().from(auditLog).where(and(eq(auditLog.action, "vendor.update"), eq(auditLog.entityId, fx.vendorId))).orderBy(desc(auditLog.at), desc(auditLog.id)).limit(1);
     expect((last.before as { minimumBillableMinutes: number | null }).minimumBillableMinutes).toBeNull();
     expect((last.after as { minimumBillableMinutes: number | null }).minimumBillableMinutes).toBe(360);
+  });
+
+  test("a save in progress does not hold up a new row that points at the vendor, such as a first invoice", async () => {
+    const { db } = get();
+    let reached!: () => void;
+    const holding = new Promise<void>((resolve) => (reached = resolve));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const saving = db.transaction(async (tx) => {
+      await updateVendor(fx.coord, tx, fx.vendorId, { minimumBillableMinutes: 300 });
+      reached();
+      await gate;
+    });
+    await holding;
+    try {
+      // A referencing insert takes a key-share lock on the vendor: it must not wait for the save to commit.
+      const inserted = db.insert(vendorContacts).values({ vendorId: fx.vendorId, name: "Gate desk", phone: "555-0100" }).returning({ id: vendorContacts.id });
+      const first = await Promise.race([inserted.then(() => "inserted"), new Promise((resolve) => setTimeout(() => resolve("waited"), 1_500))]);
+      expect(first).toBe("inserted");
+    } finally {
+      release();
+      await saving;
+    }
   });
 
   test("a canceled detail whose late cancellation is billed but not paid or closed keeps its minimum, and bills again at it", async () => {

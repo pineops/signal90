@@ -129,12 +129,15 @@ describe("billing lock: a sign-up racing a change that locks the deputy", () => 
       attempt = outcome(signUpAt(p, target.positionId));
       await waitForLockWaits(db, 2);
     } finally {
-      // Opened in this order on success; on a timeout too, so no transaction keeps its connection and locks.
+      // Opened in this order on success; on a timeout or a failed send-back too, so no transaction keeps its
+      // connection and locks, and a started sign-up is settled before the test ends.
       back.open();
-      await sending;
+      await Promise.allSettled([sending]);
       releaseTable.open();
-      await table;
+      await Promise.allSettled([table, attempt]);
     }
+    await sending;
+    await table;
     expect(await attempt).toBe("billing_lock");
     expect(await signedUp(p.userId, target.job.id)).toBe(0);
     expect(await lock(p.userId)).toMatchObject({ locked: true, unbilledCount: 1, unacknowledgedCount: 0 });

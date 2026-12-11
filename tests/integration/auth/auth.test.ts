@@ -580,7 +580,11 @@ describe("authentication", () => {
       await resetRequestSent(email);
       const [older, newer] = await resetLinks(email);
       expect(older && newer && older !== newer).toBe(true);
+      // The newer request already ended the older link; this one stays live until the reset completes.
+      const { db } = get();
+      await db.insert(verifications).values({ identifier: "reset-password:still-live-other-link", value: id, expiresAt: new Date(Date.now() + 60 * 60 * 1000) });
       await auth.api.resetPassword({ body: { newPassword: "a brand new password", token: newer } });
+      expect(await db.select().from(verifications).where(and(eq(verifications.value, id), like(verifications.identifier, "reset-password:%")))).toHaveLength(0);
       expect((await authError(auth.api.resetPassword({ body: { newPassword: "someone else's password", token: older } }))).code).toBe("INVALID_TOKEN");
       await expect(acceptInvite(inviteToken, "someone else's password")).rejects.toBeInstanceOf(ValidationError);
       expect(await get().db.select().from(invites).where(eq(invites.userId, id))).toHaveLength(0);
