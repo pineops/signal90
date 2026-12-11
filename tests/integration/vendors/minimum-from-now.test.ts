@@ -144,4 +144,36 @@ describe("a vendor minimum applies only from now on", () => {
     expect(invoice.id).toBe(open.invoice.id);
     expect(invoice.minutes).toBe(120);
   });
+
+  test("a canceled detail whose late cancellation is billed but not paid or closed keeps its minimum, and bills again at it", async () => {
+    const { db } = get();
+    await setMin(null);
+    await db.transaction((t) => updateSettings(admin, t, { lateCancelPayBasis: "minimum" }));
+    /** A one-hour detail canceled late, its late cancellation pay billed by the person (the agency minimum, 120). */
+    const billedLateCancel = async () => {
+      const { job, positionId } = await fx.mkJob({ hours: [17, 18] });
+      const p = await fx.person();
+      await db.update(users).set({ mailingAddress: "1 Main St, Town, TX 75001" }).where(eq(users.id, p.userId));
+      const [a] = await db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: p.userId, status: "late_canceled" }).returning();
+      await db.update(jobs).set({ state: "canceled", canceledAt: new Date(), cancelReason: "Rain" }).where(eq(jobs.id, job.id));
+      const at = new Date(job.endAt.getTime() + HOUR);
+      const { invoice } = await db.transaction((tx) => billAssignment(p, tx, a.id, { startAt: job.startAt, endAt: job.endAt, attachW9: false }, at));
+      expect(invoice).toMatchObject({ kind: "late_cancel", minutes: 120 });
+      return { job, p, a, at, invoice };
+    };
+    const open = await billedLateCancel();
+    const paid = await billedLateCancel();
+    await db.update(invoices).set({ status: "paid" }).where(eq(invoices.id, paid.invoice.id));
+    await db.update(assignments).set({ status: "paid" }).where(eq(assignments.id, paid.a.id));
+
+    await setMin(240);
+    expect(await minOf(open.job.id)).toBe(120);
+    expect(await minOf(paid.job.id)).toBeNull();
+
+    // Sent back and billed again, the late cancellation pay is still the minimum that applied when it was first billed.
+    await fx.run((tx) => sendBackInvoice(fx.coord, tx, open.invoice.id, "Check the pay", open.at));
+    const { invoice } = await db.transaction((tx) => billAssignment(open.p, tx, open.a.id, { startAt: open.job.startAt, endAt: open.job.endAt, attachW9: false }, open.at));
+    expect(invoice.id).toBe(open.invoice.id);
+    expect(invoice.minutes).toBe(120);
+  });
 });
