@@ -32,6 +32,8 @@ export function CancelSeries({
   const close = () => router.replace(closeHref, { scroll: false });
   // One invoice choice for every ticked date (owner answer 2026-12-10).
   const invoices = items.reduce((n, i) => n + (picked.has(i.id) ? (i.invoices ?? 0) : 0), 0);
+  // An assistant coordinator's own invoice is sent back by someone else, so the choice is off while one is ticked.
+  const ownInvoice = items.some((i) => picked.has(i.id) && i.ownInvoice);
   const dates = picked.size === 1 ? "1 date" : `${picked.size} dates`;
   return (
     <form
@@ -39,7 +41,7 @@ export function CancelSeries({
       className="flex scroll-mt-24 flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => cancelSeriesAction({ jobId, jobIds: [...picked], reason, forVendor: canRecordVendor && forVendor, cancelInvoices: invoices > 0 && cancelInvoices }), close, { refresh: false });
+        run(() => cancelSeriesAction({ jobId, jobIds: [...picked], reason, forVendor: canRecordVendor && forVendor, cancelInvoices: invoices > 0 && !ownInvoice && cancelInvoices }), close, { refresh: false });
       }}
     >
       <FormField label="Reason" hint="One reason for every date. Everyone on them is told.">
@@ -53,10 +55,19 @@ export function CancelSeries({
         </label>
       ) : null}
       {invoices > 0 ? (
-        <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input type="checkbox" checked={cancelInvoices} onChange={(e) => setCancelInvoices(e.target.checked)} className={check} />
-          Cancel the {plural(invoices, "billed invoice")} not yet paid on the ticked dates. Each person bills again at the late cancellation hours.
-        </label>
+        <div className="flex flex-col gap-1">
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={cancelInvoices && !ownInvoice}
+              disabled={ownInvoice}
+              onChange={(e) => setCancelInvoices(e.target.checked)}
+              className={check}
+            />
+            Cancel the {plural(invoices, "billed invoice")} not yet paid on the ticked dates. Each person bills again at the late cancellation hours.
+          </label>
+          {ownInvoice ? <p className="m-0 text-sm text-muted">One of these is your own invoice. A coordinator or another assistant coordinator sends it back.</p> : null}
+        </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="danger" busy={busy} disabled={picked.size === 0}>

@@ -11,7 +11,7 @@ import { cancelOrRequest, vendorCancelJob } from "../vendor-portal/requests";
 import { cancelRequestReason, vendorEditAllowed } from "../vendor-portal/rules";
 import { confidentialVisible } from "./confidential";
 import { cancelJob, latePayIfCanceled } from "./jobs";
-import { isStaff } from "../auth/roles";
+import { actsAsDeputyOnOwnRecord, isStaff } from "../auth/roles";
 
 type Job = typeof jobs.$inferSelect;
 
@@ -30,6 +30,11 @@ export type SeriesCancelTarget = {
   latePay: { agency: boolean; vendor: boolean };
   /** Office staff: billed invoices on it that a cancel can send back. */
   cancellableInvoices: number;
+  /**
+   * An assistant coordinator: one of those invoices is their own, which a coordinator or another assistant coordinator
+   * sends back, so this person cannot cancel it with its invoices.
+   */
+  ownInvoice: boolean;
   /** Why this person cannot cancel it (shown, not tickable); null when they can. */
   blocked: string | null;
   /** A vendor manager inside the vendor cutoff: canceling sends a request to the coordinators instead. */
@@ -115,6 +120,7 @@ export async function seriesCancelTargets(actor: Actor, tx: Tx, jobId: string, n
     const [{ n }] = await tx.select({ n: count() }).from(assignments).where(and(eq(assignments.jobId, job.id), eq(assignments.status, "signed_up"))); // NOSONAR: reads in one transaction
     const blocked = blockedFor(actor, job, c);
     const pay = await latePayIfCanceled(actor, tx, job, now); // NOSONAR: reads in one transaction
+    const billed = isStaff(actor.role) ? (await billedInvoicesOf(tx, job.id)).filter((b) => b.cancellable) : []; // NOSONAR: reads in one transaction
     out.push({
       id: job.id,
       number: job.number,
@@ -123,7 +129,8 @@ export async function seriesCancelTargets(actor: Actor, tx: Tx, jobId: string, n
       endAt: job.endAt,
       signedUp: n,
       latePay: isStaff(actor.role) ? pay : { agency: pay.vendor, vendor: pay.vendor },
-      cancellableInvoices: isStaff(actor.role) ? (await billedInvoicesOf(tx, job.id)).filter((b) => b.cancellable).length : 0, // NOSONAR: reads in one transaction
+      cancellableInvoices: billed.length,
+      ownInvoice: actsAsDeputyOnOwnRecord(actor.role) && billed.some((b) => b.payeeUserId === actor.userId),
       blocked,
       request: !blocked && asRequest(actor, job, c),
     });

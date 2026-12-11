@@ -395,16 +395,19 @@ const cancellable = (inv: { status: Invoice["status"]; deputyPaidAt: Date | null
   CANCELLABLE.has(inv.status) && inv.deputyPaidAt === null && inv.vendorPaidAt === null;
 
 /** The billed invoices of a detail, for the coordinator's Cancel detail dialog. */
-export async function billedInvoicesOf(tx: Tx, jobId: string): Promise<Array<{ invoiceId: string; number: string; payee: string; status: Invoice["status"]; cancellable: boolean }>> {
+export async function billedInvoicesOf(
+  tx: Tx,
+  jobId: string,
+): Promise<Array<{ invoiceId: string; number: string; payee: string; payeeUserId: string; status: Invoice["status"]; cancellable: boolean }>> {
   const rows = await tx
-    .select({ id: invoices.id, number: invoices.number, status: invoices.status, deputyPaidAt: invoices.deputyPaidAt, vendorPaidAt: invoices.vendorPaidAt, payee: users.name })
+    .select({ id: invoices.id, number: invoices.number, status: invoices.status, deputyPaidAt: invoices.deputyPaidAt, vendorPaidAt: invoices.vendorPaidAt, payee: users.name, payeeUserId: invoices.payeeUserId })
     .from(invoices)
     .innerJoin(assignments, eq(assignments.id, invoices.assignmentId))
     .innerJoin(users, eq(users.id, invoices.payeeUserId))
     .where(and(eq(assignments.jobId, jobId), ne(invoices.status, "returned")))
     .orderBy(asc(invoices.number));
   const { invoiceNumberPrefix } = await getSettings(tx);
-  return rows.map((r) => ({ invoiceId: r.id, number: formatInvoiceNumber(invoiceNumberPrefix, r.number), payee: r.payee, status: r.status, cancellable: cancellable(r) }));
+  return rows.map((r) => ({ invoiceId: r.id, number: formatInvoiceNumber(invoiceNumberPrefix, r.number), payee: r.payee, payeeUserId: r.payeeUserId, status: r.status, cancellable: cancellable(r) }));
 }
 
 /**

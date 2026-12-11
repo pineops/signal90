@@ -8,6 +8,7 @@ import { assignments, jobChangeRequests, jobSeries, jobs, notifications, vendors
 import type { Actor } from "@/domain/actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
 import { signUp } from "@/domain/assignments/signup";
+import { createInvoice } from "@/domain/invoices/invoices";
 import { cancelSeries, seriesCancelTargets } from "@/domain/jobs/series-cancel";
 
 /**
@@ -140,6 +141,30 @@ describe("canceling a series from one detail on", () => {
     // A confidential detail the deputy may not see answers as a missing one does: nothing says it exists.
     await expect(f.run((tx) => seriesCancelTargets(deputy, tx, e.job.id, now))).rejects.toBeInstanceOf(NotFoundError);
     await expect(f.run((tx) => cancelSeries(deputy, tx, e.job.id, { jobIds: [e.job.id], reason: "Mine" }, now))).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  test("an assistant coordinator's preview marks a date whose invoices include their own, which only someone else sends back", async () => {
+    const { f, b, c } = await series("sc7");
+    const asst = (await makeUser(get().db, "assistant_coordinator", "sc7-asst@example.test")).actor;
+    const other = (await makeUser(get().db, "assistant_coordinator", "sc7-other@example.test")).actor;
+    const p = await f.person();
+    const bill = async (jobId: string, positionId: string, userId: string) => {
+      const [a] = await get().db.insert(assignments).values({ jobId, jobPositionId: positionId, userId, status: "billed" }).returning();
+      await f.run((tx) => createInvoice(tx, { assignmentId: a.id, minutes: 360, rateCents: 7000, status: "pending_review" }));
+    };
+    await bill(b.job.id, b.positionId, asst.userId);
+    await bill(c.job.id, c.positionId, p.userId);
+    const now = new Date(b.job.startAt.getTime() - 72 * HOUR);
+
+    const own = await f.run((tx) => seriesCancelTargets(asst, tx, b.job.id, now));
+    expect(own.map((x) => [x.cancellableInvoices, x.ownInvoice])).toEqual([
+      [1, true],
+      [1, false],
+    ]);
+    // Coordinators and other assistant coordinators send it back as any other.
+    for (const who of [f.coord, other]) {
+      expect((await f.run((tx) => seriesCancelTargets(who, tx, b.job.id, now))).map((x) => x.ownInvoice)).toEqual([false, false]);
+    }
   });
 
   /** Holds the detail's row lock in another transaction until `release` is called. */
