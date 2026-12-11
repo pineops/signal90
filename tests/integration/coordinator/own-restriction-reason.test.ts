@@ -6,6 +6,7 @@ import { assignments, users } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { restrictFromVendor } from "@/domain/assignments/coordinator";
 import { jobAdmin, vendorRecord } from "@/domain/coordinator/views";
+import { myDetails } from "@/domain/personnel/views";
 
 /** An assistant coordinator is treated as a deputy on their own record, and a deputy is not told a restriction's reason. */
 describe("the reason on an assistant coordinator's own vendor restriction", () => {
@@ -52,9 +53,28 @@ describe("the reason on an assistant coordinator's own vendor restriction", () =
     }
   });
 
+  test("is kept from a deputy and an assistant coordinator on their own details list, the detail page's source", async () => {
+    const { db } = get();
+    const deputy = await f.person();
+    const a2 = await f.person();
+    await db.update(users).set({ role: "assistant_coordinator" }).where(eq(users.id, a2.userId));
+    const asst2: Actor = { ...a2, role: "assistant_coordinator" };
+    const { job, positionId } = await f.mkJob();
+    for (const p of [deputy, asst2]) {
+      await db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: p.userId, status: "signed_up" });
+      await f.run((tx) => restrictFromVendor(f.coord, tx, p.userId, f.vendorId, { reason: "Private vendor note", removeFromFutureDetails: true }));
+    }
+    for (const viewer of [deputy, asst2]) {
+      const row = (await f.run((tx) => myDetails(viewer, tx))).find((d) => d.job.id === job.id)!;
+      expect(row.status).toBe("removed");
+      expect(row.reason).toBe("Removed by a coordinator");
+      expect(JSON.stringify(row)).not.toContain("Private vendor note");
+    }
+  });
+
   test("a coordinator sees every reason", async () => {
     const rec = await f.run((tx) => vendorRecord(f.coord, tx, f.vendorId));
-    expect(rec.restrictions.map((r) => r.reason).sort((a, b) => (a ?? "").localeCompare(b ?? ""))).toEqual(["Asked by the vendor", "Billing dispute"]);
+    expect(rec.restrictions.map((r) => r.reason)).toEqual(expect.arrayContaining(["Asked by the vendor", "Billing dispute"]));
     expect(rec.restrictions.every((r) => !r.own)).toBe(true);
   });
 });

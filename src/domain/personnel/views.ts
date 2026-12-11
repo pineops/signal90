@@ -30,7 +30,7 @@ import { responsibleDueAt, type Party } from "../billing/payments";
 import { loadUnbilled } from "../billing/lock";
 import { seasonFor } from "../caps/seasons";
 import type { AssignmentStatus } from "../eligibility/eligibility";
-import { canceledWithJob, departureRemovals, suspensionRemovals, type DetailEvent } from "../assignments/history";
+import { canceledWithJob, departureRemovals, isRestrictionRemoval, suspensionRemovals, type DetailEvent } from "../assignments/history";
 import { openOffersOf } from "../assignments/giveaway";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { maySeeDetail } from "../jobs/visibility";
@@ -288,12 +288,16 @@ function canceledVisibleUntil(jobStartAt: Date): Date {
   return agencyInstant(p.year, p.month, p.day + 1 + CANCELED_VISIBLE_DAYS, 0, 0);
 }
 
-/** Why a canceled or removed sign-up ended, as its owner reads it; null while it is live. */
+/**
+ * Why a canceled or removed sign-up ended, as its owner reads it; null while it is live. A vendor restriction's
+ * reason is not told to the restricted person, so its removal reads as a plain removal.
+ */
 function goneReason(a: typeof assignments.$inferSelect, job: Job, backOn: boolean): string | null {
   if (a.status !== "canceled" && a.status !== "removed") return null;
   if (backOn) return BACK_ON_TEXT;
-  if (job.state === "canceled") return job.cancelReason ?? a.removalReason ?? "Detail canceled";
-  return a.removalReason ?? (a.status === "canceled" ? "You canceled this sign-up" : "Removed by a coordinator");
+  const removal = isRestrictionRemoval(a.removalReason) ? null : a.removalReason;
+  if (job.state === "canceled") return job.cancelReason ?? removal ?? "Detail canceled";
+  return removal ?? (a.status === "canceled" ? "You canceled this sign-up" : "Removed by a coordinator");
 }
 
 /**
