@@ -220,7 +220,7 @@ export const routes = define({
     tag: "Agency",
     summary: "The agency's notification switches",
     description:
-      "Coordinators and admins. `channels` maps a notification type to a recipient group (vendor, personnel, assistant, coordinator, admin) to `{ email, push }`; anything missing is on. Kept for older callers: a read-only `staff` value per type, listed where a staff group has a stored switch, is on only when every staff group that gets the type has it on.",
+      "Coordinators and admins. `channels` maps a notification type to a recipient group (vendor, personnel, assistant, coordinator, admin) to `{ email, push }`; anything missing is on. Kept for older callers: a read-only `staff` value per type, for each channel a staff group has a stored switch for. It is on only when every staff group that gets that channel for the type has it on, and off when any one of them is off. Off does not mean staff alerts are stopped: each staff group whose own switch is on still gets them. The staff group switches (assistant, coordinator, admin) are what the agency uses; read those, not `staff`.",
     response: z.object({ channels: anything("Type, then group, then channel.") }),
   },
   "PATCH /agency/notifications": {
