@@ -212,12 +212,19 @@ export async function updateUser(actor: Actor, tx: Tx, id: string, input: Update
   assertCan(actor, "user.manage");
   let before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
-  if (input.mailingAddress !== undefined && cleanMailingAddress(input.mailingAddress) !== before.mailingAddress) {
-    // The Users page's rules: the own-address lock, cleaning, its own audit entry and the address review.
-    await updateMailingAddressFor(actor, tx, id, input.mailingAddress);
-    before = await getUserOrThrow(tx, id);
-  }
   const patch: Partial<typeof users.$inferInsert> = {};
+  // The same address sent back, however it was stored, is no change and keeps the stored text.
+  const mailingAddress = input.mailingAddress === undefined ? undefined : cleanMailingAddress(input.mailingAddress);
+  if (mailingAddress !== undefined && mailingAddress !== cleanMailingAddress(before.mailingAddress)) {
+    if (before.role === "vendor") {
+      // A vendor login has no address review or own-address lock: the change is saved and audited with the rest.
+      patch.mailingAddress = mailingAddress;
+    } else {
+      // The Users page's rules: the own-address lock, cleaning, its own audit entry and the address review.
+      await updateMailingAddressFor(actor, tx, id, input.mailingAddress ?? null);
+      before = await getUserOrThrow(tx, id);
+    }
+  }
   if (input.name !== undefined) {
     const name = input.name.trim();
     if (!name) throw new ValidationError("Name is required.");
@@ -318,6 +325,8 @@ export async function deactivateUser(actor: Actor, tx: Tx, id: string, input: De
 
   await lockUser(tx, id);
   const removed = await signupsAfter(tx, id, last.after, now);
+  // Not assertMayTakeOff (owner decision 2026-12-11): deactivation by an assistant coordinator still ends an assistant
+  // coordinator's future sign-ups.
   // Sequential: each sign-up is ended in this transaction, in order.
   for (const a of removed) {
     await leaveAssignment(actor, tx, a.assignmentId, {

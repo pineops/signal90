@@ -127,6 +127,15 @@ describe("users", () => {
     expect(audit.some((a) => a.action === "user.update")).toBe(true);
   });
 
+  test("updateUser changes a vendor login's mailing address, cleaned and audited", async () => {
+    const { db } = get();
+    const { actor: vendor } = await makeUser(db, "vendor", "vendor-address@example.test");
+    const u = await db.transaction((tx) => updateUser(admin, tx, vendor.userId, { mailingAddress: "  9 bay rd, miami, FL 33100 " }));
+    expect(u.mailingAddress).toBe("9 Bay Rd, Miami, FL 33100");
+    const audit = await db.transaction((tx) => listAudit(admin, tx, { entityId: vendor.userId }, 1));
+    expect(audit.some((a) => a.action === "user.update")).toBe(true);
+  });
+
   test("deactivateUser keeps the row and history and audits", async () => {
     const { db } = get();
     const { row } = await makeUser(db, "personnel", "gone@example.test");

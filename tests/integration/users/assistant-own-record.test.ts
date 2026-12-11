@@ -156,6 +156,25 @@ describe("an assistant coordinator's own record", () => {
     }
   });
 
+  test("with their address locked, sending back the stored address unchanged still saves their name", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const stored = "7 right sample st, miami, FL 33100";
+    await db.update(users).set({ mailingAddress: stored }).where(eq(users.id, asst.userId));
+    await f.run((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: false }));
+    try {
+      await expect(f.run((tx) => updateUser(asst, tx, asst.userId, { name: "Renamed Assistant", mailingAddress: stored }))).resolves.toMatchObject({
+        name: "Renamed Assistant",
+        mailingAddress: stored,
+      });
+      await expect(f.run((tx) => updateUser(asst, tx, asst.userId, { name: "Renamed Again", mailingAddress: "8 Right Sample St, Miami, FL 33100" }))).rejects.toThrow(
+        "Your coordinator manages your mailing address.",
+      );
+    } finally {
+      await f.run((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: true }));
+    }
+  });
+
   test("their address locks like a deputy's when staff address self-edit is off", async () => {
     const asst = await assistant();
     await f.run((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: false }));
