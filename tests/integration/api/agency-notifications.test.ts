@@ -58,6 +58,36 @@ describe("/api/v1/agency/notifications", () => {
     expect(await channels()).toEqual(before);
   });
 
+  // Final review, notifications 1 and 2: a 0.18.0 script reads, changes staff and sends the whole type back.
+  test("a read with only staff changed, sent back whole, applies; a clash or staff on a type with no staff group is refused", async () => {
+    const all = { assistant: { email: true }, coordinator: { email: true }, admin: { email: true } };
+    expect((await patch(coord, { channels: { "deputyNote.submitted": all } })).status).toBe(200);
+    const read = async () => (await (await call(GET, "/api/v1/agency/notifications", { headers: bearer(coord) })).json()).data.channels;
+    const type = (await read())["deputyNote.submitted"];
+    const res = await patch(coord, { channels: { "deputyNote.submitted": { ...type, staff: { email: false } } } });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await channels())["deputyNote.submitted"]).toEqual({ assistant: { email: false }, coordinator: { email: false }, admin: { email: false } });
+    expect((await res.json()).data.channels["deputyNote.submitted"].staff).toEqual({ email: false });
+
+    // A staff group sent unchanged from storage takes the staff value.
+    const echo = await patch(coord, { channels: { "deputyNote.submitted": { coordinator: { email: true }, staff: { email: true }, admin: { email: false } } } });
+    expect(echo.status, await echo.clone().text()).toBe(200);
+    expect((await channels())["deputyNote.submitted"]).toEqual(all);
+
+    // Changed to neither what is stored nor the staff value: refused, and nothing in the request is saved.
+    const mixed = { assistant: { email: false }, coordinator: { email: true }, admin: { email: true } };
+    expect((await patch(coord, { channels: { "deputyNote.submitted": mixed } })).status).toBe(200);
+    const conflict = await patch(coord, { channels: { "deputyNote.submitted": { coordinator: { email: false }, staff: { email: true } } } });
+    expect(conflict.status).toBe(400);
+    expect((await conflict.json()).error.message).toBe(
+      "Deputy note submitted: the email switch sent for Coordinators does not match the one sent for Coordinators and admins. Send one of them.",
+    );
+    const refused = await patch(coord, { channels: { "deputyNote.submitted": { staff: { email: true } }, "job.changed": { staff: { push: false } } } });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error.message).toBe("Detail changed has no push for Coordinators and admins.");
+    expect((await channels())["deputyNote.submitted"]).toEqual(mixed);
+  });
+
   test("a locked type cannot be turned off: 400 and nothing changes", async () => {
     const before = await channels();
     const res = await patch(coord, { channels: { "auth.sign_in_code": { personnel: { email: false } } } });

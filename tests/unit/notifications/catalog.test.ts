@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
-import { agencyChannelOn, agencyChannelsProblem, CATALOG, channelsFor, expandLegacyStaff, GROUP_LABEL, groupFor, groupOfRole, listedTypes, RECIPIENT_GROUPS, STAFF_GROUPS, withLegacyStaff, withoutW9Alerts, type AgencyChannels, type CatalogKey } from "@/domain/notifications/catalog";
+import { agencyChannelOn, agencyChannelsProblem, CATALOG, channelsFor, expandLegacyStaff, GROUP_LABEL, groupFor, groupOfRole, legacyStaffOnSave, listedTypes, RECIPIENT_GROUPS, STAFF_GROUPS, withLegacyStaff, withoutW9Alerts, type AgencyChannels, type CatalogKey } from "@/domain/notifications/catalog";
 import { NOTIFICATION_TYPES } from "@/domain/notifications/types";
 import { isMessageKey } from "@/domain/email-messages/catalog";
 import { byText } from "@/lib/sort";
@@ -177,6 +177,50 @@ describe("notification catalog", () => {
     expect(expandLegacyStaff(legacy({ "job.changed": "off" }))).toEqual({ "job.changed": "off" });
     const stored = { "job.changed": { personnel: { push: false } } };
     expect(expandLegacyStaff(stored)).toEqual(stored);
+  });
+
+  describe("a staff switch sent on save (0.18.0 callers)", () => {
+    const legacy = (v: unknown) => v as AgencyChannels;
+    const ALL_ON = { assistant: { email: true }, coordinator: { email: true }, admin: { email: true } };
+
+    test("a read with only staff changed, sent back whole, applies staff to every staff group", () => {
+      const stored: AgencyChannels = { "deputyNote.submitted": ALL_ON };
+      const read = withLegacyStaff(stored)["deputyNote.submitted"]!;
+      expect(legacyStaffOnSave(legacy({ "deputyNote.submitted": { ...read, staff: { email: false } } }), stored)).toEqual({
+        patch: { "deputyNote.submitted": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } },
+      });
+      // Nothing stored is on, the same as a read.
+      expect(legacyStaffOnSave(legacy({ "deputyNote.submitted": { coordinator: { email: true }, staff: { email: false } } }), {})).toEqual({
+        patch: { "deputyNote.submitted": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } },
+      });
+    });
+
+    test("a read sent back unchanged changes nothing, even with the staff groups mixed", () => {
+      const stored: AgencyChannels = { "invoice.review_waiting": { assistant: { push: true }, coordinator: { push: true }, admin: { push: false } } };
+      const read = withLegacyStaff(stored);
+      expect(legacyStaffOnSave(read, stored)).toEqual({ patch: stored });
+      // A staff group changed next to the unchanged read-only value is the change.
+      const changed = legacy({ "invoice.review_waiting": { ...read["invoice.review_waiting"], admin: { push: true } } });
+      expect(legacyStaffOnSave(changed, stored)).toEqual({ patch: { "invoice.review_waiting": { assistant: { push: true }, coordinator: { push: true }, admin: { push: true } } } });
+    });
+
+    test("a staff group sent changed to a value other than staff is refused, naming the type", () => {
+      const stored: AgencyChannels = { "deputyNote.submitted": ALL_ON };
+      const both = legacy({ "deputyNote.submitted": { ...ALL_ON, admin: { email: false }, staff: { email: false } } });
+      expect(legacyStaffOnSave(both, stored)).toEqual({ patch: { "deputyNote.submitted": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } } });
+      const clash = legacy({ "deputyNote.submitted": { coordinator: { email: false }, staff: { email: true } } });
+      expect(legacyStaffOnSave(clash, { "deputyNote.submitted": { assistant: { email: false }, coordinator: { email: true }, admin: { email: true } } })).toEqual({
+        problem: "Deputy note submitted: the email switch sent for Coordinators does not match the one sent for Coordinators and admins. Send one of them.",
+      });
+    });
+
+    test("staff on a type no staff group gets, or on a channel none has, is refused as in 0.18.0", () => {
+      expect(legacyStaffOnSave(legacy({ "job.changed": { staff: { push: false } } }), {})).toEqual({ problem: "Detail changed has no push for Coordinators and admins." });
+      expect(legacyStaffOnSave(legacy({ "job.changed": { staff: {} } }), {})).toEqual({ patch: { "job.changed": {} } });
+      // Anything else is left as it is, for the checks to refuse.
+      const other = legacy({ "job.nope": { staff: { email: false } }, "job.changed": { personnel: { push: false } } });
+      expect(legacyStaffOnSave(other, {})).toEqual({ patch: other });
+    });
   });
 
   test("the read-only staff value is on only when every staff group that has the type is on, and sending it back changes nothing", () => {

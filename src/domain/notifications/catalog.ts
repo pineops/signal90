@@ -302,10 +302,10 @@ const LEGACY_STAFF = "staff";
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * Switches sent or stored under the old single staff group (0.18.0), moved to the staff groups: `staff` applies to
- * each staff group the type lists, and is dropped where the type lists none. Sent next to a staff group named for the
- * same type, `staff` is the read-only value from a read (see `withLegacyStaff`) and is ignored. Anything else is left
- * as it is, for the checks to refuse.
+ * Switches stored under the old single staff group (0.18.0), moved to the staff groups as they are read: `staff`
+ * applies to each staff group the type lists, and is dropped where the type lists none. Next to a staff group named
+ * for the same type, `staff` is ignored. Anything else is left as it is, for the checks to refuse. A save checks a
+ * sent `staff` against what is stored first (`legacyStaffOnSave`).
  */
 export function expandLegacyStaff(patch: AgencyChannels): AgencyChannels {
   if (!isObject(patch)) return patch;
@@ -318,6 +318,57 @@ export function expandLegacyStaff(patch: AgencyChannels): AgencyChannels {
       return [key, { ...rest, ...Object.fromEntries(entry.groups.filter(isStaffGroup).map((g) => [g, { ...staff }])) }];
     }),
   ) as AgencyChannels;
+}
+
+/** What 0.18.0 called the staff group, for its messages. */
+const LEGACY_STAFF_LABEL = "Coordinators and admins";
+
+type GroupSwitches = Record<string, Record<string, unknown>>;
+
+/**
+ * One channel of a sent `staff` value, applied to the staff groups in `out` that have the channel. Equal to the value
+ * a read gives (on only when every such group is stored on), it is that read-only value sent back and is ignored. A
+ * staff group sent with it keeps `staff` when unchanged from storage; changed to the other value, it is refused.
+ */
+function applyStaffChannel(entry: CatalogEntry, stored: GroupSwitches, out: GroupSwitches, channel: string, on: unknown): string | null {
+  const having = entry.groups.filter(isStaffGroup).filter((g) => (channelsFor(entry, g) as readonly string[]).includes(channel));
+  if (!having.length) return `${entry.label} has no ${channel} for ${LEGACY_STAFF_LABEL}.`;
+  const storedOn = (g: StaffGroup) => stored[g]?.[channel] ?? true;
+  if (on === having.every((g) => storedOn(g) !== false)) return null;
+  for (const g of having) {
+    const sent = out[g]?.[channel];
+    if (sent !== undefined && sent !== storedOn(g) && sent !== on) {
+      return `${entry.label}: the ${channel} switch sent for ${GROUP_LABEL[g]} does not match the one sent for ${LEGACY_STAFF_LABEL}. Send one of them.`;
+    }
+    out[g] = { ...out[g], [channel]: on };
+  }
+  return null;
+}
+
+/**
+ * A save's switches with the old single staff group (0.18.0) moved to the staff groups, checked against what is
+ * stored: per channel, `staff` sets every staff group the type lists with that channel (see `applyStaffChannel`), and
+ * is refused where no staff group has the channel, as 0.18.0 refused it. Anything else is left as it is, for the
+ * checks to refuse. The patch to save, or why it cannot be saved.
+ */
+export function legacyStaffOnSave(sent: AgencyChannels, stored: AgencyChannels): { patch: AgencyChannels } | { problem: string } {
+  if (!isObject(sent)) return { patch: sent };
+  const patch: Record<string, unknown> = {};
+  for (const [key, groups] of Object.entries(sent as Record<string, unknown>)) {
+    const entry = (CATALOG as Record<string, CatalogEntry | undefined>)[key];
+    if (!entry || !isObject(groups) || !isObject(groups[LEGACY_STAFF])) {
+      patch[key] = groups;
+      continue;
+    }
+    const { [LEGACY_STAFF]: staff, ...rest } = groups as GroupSwitches;
+    const out: GroupSwitches = { ...rest };
+    for (const [channel, on] of Object.entries(staff)) {
+      const problem = applyStaffChannel(entry, (stored[key] ?? {}) as GroupSwitches, out, channel, on);
+      if (problem) return { problem };
+    }
+    patch[key] = out;
+  }
+  return { patch: patch as AgencyChannels };
 }
 
 /**

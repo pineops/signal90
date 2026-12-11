@@ -2,9 +2,9 @@ import type { Tx } from "@/db/client";
 import type { Actor, Role } from "../actor";
 import { assertCan } from "../auth/policy";
 import { ValidationError } from "../errors";
-import { getSettings, saveNotificationChannels } from "../settings/settings";
+import { getSettings, getSettingsLocked, saveNotificationChannels } from "../settings/settings";
 import { W9S_OFF } from "../w9/in-use";
-import { agencyChannelOn, CATALOG, channelsFor, expandLegacyStaff, groupFor, isW9Alert, STAFF_GROUPS, withoutW9Alerts, type AgencyChannels } from "./catalog";
+import { agencyChannelOn, CATALOG, channelsFor, groupFor, isW9Alert, legacyStaffOnSave, STAFF_GROUPS, withoutW9Alerts, type AgencyChannels } from "./catalog";
 import { SENT_AS_OWN_WORK } from "./personal";
 import { NOTIFICATION_TYPES, type NotificationType } from "./types";
 
@@ -22,12 +22,15 @@ export async function agencyNotificationSettings(actor: Actor, tx: Tx): Promise<
 /**
  * Changes the switches in `patch` (type, then group, then channel) and returns them as listed. Switches not sent,
  * hidden W-9 ones included, stay as stored. The old single staff group, from a page or script older than the split,
- * is still accepted and sets each staff group the type lists. While the agency does not use W-9s, a patch that sets
- * a W-9 switch is refused and nothing is saved. Coordinators and admins; audited.
+ * is still accepted and sets each staff group the type lists (`legacyStaffOnSave`). While the agency does not use
+ * W-9s, a patch that sets a W-9 switch is refused and nothing is saved. Coordinators and admins; audited.
  */
 export async function saveAgencyNotifications(actor: Actor, tx: Tx, sent: AgencyChannels): Promise<AgencyChannels> {
   assertCan(actor, "settings.notifications");
-  const patch = expandLegacyStaff(sent);
+  // Checked against the locked stored switches, the same ones the save below merges into.
+  const moved = legacyStaffOnSave(sent, (await getSettingsLocked(tx)).notificationChannels as AgencyChannels);
+  if ("problem" in moved) throw new ValidationError(moved.problem);
+  const { patch } = moved;
   // Settled on the locked settings row, so a save turning W-9s off that commits first governs this one.
   let w9Enabled = true;
   const saved = await saveNotificationChannels(actor, tx, patch, (locked) => {
