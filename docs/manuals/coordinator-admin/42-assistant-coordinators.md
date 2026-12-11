@@ -4,7 +4,7 @@ An assistant coordinator is a role between a deputy and a coordinator. It suits 
 
 ## What they can do
 
-- Create, change, cancel and reactivate details, and assign and remove deputies. They can use the same rule overrides a coordinator can, and each one is audited the same way.
+- Create, change, cancel and reactivate details, and assign and remove deputies. They can use the same rule overrides a coordinator can, and each one is audited the same way. Not for themselves: they cannot assign themselves past a rule, or override a schedule conflict on their own sign-up when they change a detail. A coordinator or another assistant coordinator does it.
 - Manage deputy accounts: invite deputies, edit them, send a password reset, sign them out everywhere, suspend and deactivate them. They can also edit, suspend and deactivate other assistant coordinators, and change the rank of a deputy or another assistant coordinator.
 - Manage vendors, locations, contacts, contracts, requests and restrictions, and place and lift vendor payment holds.
 - Do all the billing work: invoice review and approval, payments, sending invoices, payment issues and billing locks (**Lift lock**).
