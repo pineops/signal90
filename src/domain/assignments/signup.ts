@@ -155,6 +155,16 @@ export async function openGiveaways(tx: Tx, positionId: string): Promise<SpotGiv
   return rows.map((r) => r.g);
 }
 
+/** The people whose open offers on the position still hold the spot. */
+async function openGiverIds(tx: Tx, positionId: string): Promise<string[]> {
+  const rows = await tx
+    .select({ userId: assignments.userId })
+    .from(spotGiveaways)
+    .innerJoin(assignments, eq(assignments.id, spotGiveaways.assignmentId))
+    .where(and(eq(spotGiveaways.jobPositionId, positionId), eq(spotGiveaways.status, "open"), eq(assignments.status, "signed_up")));
+  return rows.map((r) => r.userId);
+}
+
 const dayText = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: agencyTimeZone(), dateStyle: "medium" }).format(d);
 
 /**
@@ -495,6 +505,9 @@ async function signUpBody(actor: Actor, tx: Tx, req: SignUpForInput & { jobId?: 
 
   const windowOpensAt = job.startAt.getTime() - settings.shortShiftWindowHours * HOUR_MS;
   const status = shorter && now.getTime() < windowOpensAt ? "pending_short" : "signed_up";
+  // A pending shorter shift takes over an open offer only when the system confirms it, which does not know who
+  // approved it. So the approver's removal rule is applied now to every offer open on the position.
+  if (status === "pending_short" && mayReplace) for (const giverId of await openGiverIds(tx, position.id)) mayReplace(giverId);
   const row = await insertAssignment(tx, {
       jobId: job.id,
       jobPositionId: position.id,

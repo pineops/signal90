@@ -12,7 +12,7 @@ import { approveAddressReview } from "@/domain/addresses/review";
 import { assignPerson, liftVendorRestriction, markNoShow, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
 import { cancelSignup } from "@/domain/assignments/cancel";
 import { assignReplacement, offerSpot } from "@/domain/assignments/giveaway";
-import { eligibilityFor, joinBackup, lockUser, signUp } from "@/domain/assignments/signup";
+import { confirmPendingShortTick, eligibilityFor, joinBackup, lockUser, signUp } from "@/domain/assignments/signup";
 import { OWN_REQUEST } from "@/domain/auth/roles";
 import { overrideBillingLock } from "@/domain/billing/lock";
 import { applyResponsibility, coordinatorCloseInvoice } from "@/domain/billing/payments";
@@ -374,6 +374,38 @@ describe("an assistant coordinator's own record", () => {
     expect(await status(peers.held)).toBe("canceled");
     const deputys = await offeredAndRequested(await f.person());
     await expect(f.run((tx) => approveSignupRequest(asst, tx, deputys.req, {}, deputys.now))).resolves.toMatchObject({ outcome: "approved" });
+    expect(await status(deputys.held)).toBe("canceled");
+  });
+
+  test("a shorter sign-up an assistant approves cannot push an assistant's offered spot off when it is confirmed", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const OFF = "A coordinator or admin takes an assistant coordinator off a detail.";
+    const status = async (id: string) => (await db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, id)))[0].s;
+    /** A full one-spot detail whose holder offers it, and a deputy's request for a shorter shift on it. */
+    const offeredAndRequestedShort = async (holder: Actor) => {
+      const d = await detail();
+      await db.update(jobs).set({ flexEarliestStartAt: d.job.startAt, flexLatestEndAt: d.job.endAt, flexAllowShorter: true }).where(eq(jobs.id, d.job.id));
+      const [a] = await db.insert(assignments).values({ jobId: d.job.id, jobPositionId: d.positionId, userId: holder.userId, status: "signed_up" }).returning();
+      await f.run((tx) => offerSpot(holder, tx, a.id, "Family event", d.now));
+      const deputy = await f.person();
+      await onWorkShift(deputy);
+      const plannedEndAt = new Date(d.job.startAt.getTime() + 2 * HOUR);
+      const req = await f.run(async (tx) => requestSignup(deputy, tx, d.positionId, { warningVersion: await wv(), now: d.now, plannedStartAt: d.job.startAt, plannedEndAt }));
+      return { held: a.id, req: req.id, now: d.now, confirmAt: new Date(d.job.startAt.getTime() - HOUR) };
+    };
+    const peers = await offeredAndRequestedShort(await assistant());
+    await expect(f.run((tx) => approveSignupRequest(asst, tx, peers.req, {}, peers.now))).rejects.toThrow(OFF);
+    expect(await status(peers.held)).toBe("signed_up");
+    const byCoord = await f.run((tx) => approveSignupRequest(f.coord, tx, peers.req, {}, peers.now));
+    expect(byCoord.outcome === "approved" && byCoord.assignment.status).toBe("pending_short");
+    await f.run((tx) => confirmPendingShortTick(peers.confirmAt, tx));
+    expect(await status(peers.held)).toBe("canceled");
+
+    const deputys = await offeredAndRequestedShort(await f.person());
+    const byAsst = await f.run((tx) => approveSignupRequest(asst, tx, deputys.req, {}, deputys.now));
+    expect(byAsst.outcome === "approved" && byAsst.assignment.status).toBe("pending_short");
+    await f.run((tx) => confirmPendingShortTick(deputys.confirmAt, tx));
     expect(await status(deputys.held)).toBe("canceled");
   });
 
