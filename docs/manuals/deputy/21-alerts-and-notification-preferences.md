@@ -23,4 +23,5 @@ Your **Alerts** list on **Profile** has an **Email** and a **Push** box for ever
 - Alerts that always go out, such as the server alerts to admins, are not on the list.
 - The W-9 alerts are listed only while your agency uses W-9s.
 - Your agency's switch is the limit. When it turns a channel off for your group, that box is greyed out with **Turned off by your agency**, whatever you chose.
+- For an alert both your group and deputies get (ops plans, messages, an invoice email that failed), one about your own work (your ops plan as Incident Commander, your invoice, a message to you) stays open if either your group's switch or the **Deputies and personnel** switch is on. Both must be off to turn that channel off.
 - Your in-app inbox keeps every alert, whatever you choose.
