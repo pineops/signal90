@@ -20,6 +20,12 @@ Signal 90 decides late cancellation pay itself, from who cancels and when:
 
 A deputy who manages a vendor and cancels one of its details inside the vendor cutoff (24 hours before the start by default) sends you a cancellation request instead. It is on your **To-do** and on the detail with the reason: choose **Approve cancellation** to cancel it, or choose **Decline**, type a **Reason for the deputy** and choose **Keep the detail**. An approved request counts as the vendor's cancellation at the time the deputy asked: inside the late window the people on it are paid the late cancellation hours. Reactivating a detail closes any cancellation request still waiting on it, and the deputy is told.
 
+### Canceling a series from one date on
+
+On a detail that is part of a series, **Cancel this and later dates** (under **Cancel detail**) cancels this date and the later ones together. Every date is ticked to start; untick the ones to keep. Type one **Reason** for all of them. Each ticked date says whether its people are paid late cancellation pay, judged by that date's own start, and the line under the list counts the dates that owe it. **The vendor canceled** and the choice to cancel billed invoices apply to every ticked date. On a date locked by a payment hold, pay follows the hold rule; to choose to pay anyway, cancel that date by itself. Choose **Cancel** to confirm. Each date alerts its own people, as when you cancel it by hand. Reactivating stays one date at a time.
+
+Vendor managers and the vendor's own logins can do the same for the dates they could cancel one by one. A vendor manager's dates inside the vendor cutoff go to you as cancellation requests.
+
 Canceled details are under **Details**, **Canceled**.
 
 ![Canceled details](../images/coordinator-admin/11-canceling-and-reactivating-1-desktop.webp)

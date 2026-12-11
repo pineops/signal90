@@ -11,6 +11,10 @@ export type CancelItem = {
   latePay: { agency: boolean; vendor: boolean };
   /** Set when this person cannot cancel the detail; it is shown and cannot be ticked. */
   blocked?: string;
+  /** A word on what canceling it does instead, such as going to the coordinators as a request. */
+  note?: string;
+  /** Coordinators and admins: billed invoices on it that the cancel could send back. */
+  invoices?: number;
 };
 
 const check = "size-4.5 shrink-0 accent-accent";
@@ -61,6 +65,7 @@ export function CancelChecklist({
                 <span className="flex flex-col">
                   <span>{i.label}</span>
                   {i.blocked ? <span className="text-muted">{i.blocked}</span> : null}
+                  {i.note && !i.blocked ? <span className="text-muted">{i.note}</span> : null}
                   {note ? <span className="text-muted">{note}</span> : null}
                 </span>
               </label>

@@ -5,6 +5,7 @@
 - To-do: a new Lifted sign-up locks list shows each lifted billing lock, and End or shorten ends a lift now or gives it an earlier end, with a reason kept in the audit log.
 - New details: choosing the vendor fills Notes for deputies with the vendor's notes, ready to edit. Notes you typed stay if you change the vendor.
 - Vendors: coordinators can set a vendor's minimum billable time on the vendor form, and the vendor's request form shows it; left blank, the agency minimum applies. A change applies from now on: the vendor's open details, billed ones not yet paid or closed included, keep the minimum they had.
+- Details: Cancel this and later dates cancels a date of a series and the later ones together, with every date ticked to start, one reason, and each date's late cancellation pay shown. Coordinators, vendor managers and vendor logins can use it.
 - Details, Calendar and Map: deputies no longer see canceled details; the alert still opens the detail and says why it was canceled. A vendor manager still sees their own vendors' canceled details.
 - Vendors: the vendor form has a required Vendor type, the Vendors list shows each vendor's type and can show one type at a time.
 - Vendors: Deactivate vendor and Reactivate vendor on the vendor page, each with a reason. Deactivating lists the upcoming details to cancel, with the late cancellation pay each would owe; the vendor's logins cannot sign in until it is reactivated.

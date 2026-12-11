@@ -1,0 +1,109 @@
+import { describe, expect, test } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { useTestDb } from "../../setup/test-db";
+import { useEmailQueue } from "../../setup/email-queue";
+import { setupFixture, HOUR } from "../assignments/helpers";
+import { makeUser } from "../users/helpers";
+import { assignments, jobChangeRequests, jobSeries, jobs, notifications } from "@/db/schema";
+import type { Actor } from "@/domain/actor";
+import { NotFoundError, ValidationError } from "@/domain/errors";
+import { signUp } from "@/domain/assignments/signup";
+import { cancelSeries, seriesCancelTargets } from "@/domain/jobs/series-cancel";
+
+/**
+ * Owner answers 2026-12-10: cancel this and the later details of a series, as the same people who cancel one detail
+ * (vendor logins included). It defaults to this and later details, with a checklist to untick dates; one reason for
+ * all; late cancellation pay judged per detail by its own start; one invoice choice for all; one alert per detail.
+ */
+describe("canceling a series from one detail on", () => {
+  const get = useTestDb();
+  useEmailQueue(get);
+
+  /** Four details on following days in one series; the last is already canceled. */
+  async function series(prefix: string) {
+    const f = await setupFixture(get().db, prefix);
+    const made = [await f.mkJob(), await f.mkJob(), await f.mkJob(), await f.mkJob()];
+    const [s] = await get().db.insert(jobSeries).values({ name: prefix }).returning();
+    for (const m of made) await get().db.update(jobs).set({ seriesId: s.id }).where(eq(jobs.id, m.job.id));
+    await get().db.update(jobs).set({ state: "canceled", cancelReason: "Earlier" }).where(eq(jobs.id, made[3].job.id));
+    const [a, b, c, d] = made;
+    return { f, a, b, c, d };
+  }
+  const stateOf = async (id: string) => (await get().db.select({ s: jobs.state, r: jobs.cancelReason }).from(jobs).where(eq(jobs.id, id)))[0];
+
+  test("the targets are this detail and the later open ones, each with its own late pay", async () => {
+    const { f, a, b, c, d } = await series("sc1");
+    const p = await f.person();
+    await f.run((tx) => signUp(p, tx, b.positionId, { warningVersion: 1 }));
+    // Inside the late window for b only.
+    const now = new Date(b.job.startAt.getTime() - 2 * HOUR);
+    const t = await f.run((tx) => seriesCancelTargets(f.coord, tx, b.job.id, now));
+    expect(t.map((x) => x.id)).toEqual([b.job.id, c.job.id]);
+    expect(t[0]).toMatchObject({ signedUp: 1, latePay: { agency: false, vendor: true }, blocked: null, request: false });
+    expect(t[1]).toMatchObject({ signedUp: 0, latePay: { agency: false, vendor: false } });
+    expect(t.map((x) => x.id)).not.toContain(a.job.id);
+    expect(t.map((x) => x.id)).not.toContain(d.job.id);
+    // A detail outside any series is its own only target.
+    const lone = await f.mkJob();
+    expect((await f.run((tx) => seriesCancelTargets(f.coord, tx, lone.job.id, now))).map((x) => x.id)).toEqual([lone.job.id]);
+  });
+
+  test("a coordinator cancels only the ticked dates with one reason, each paid by its own start and alerted once", async () => {
+    const { f, a, b, c } = await series("sc2");
+    const p = await f.person();
+    await f.run((tx) => signUp(p, tx, b.positionId, { warningVersion: 1 }));
+    await f.run((tx) => signUp(p, tx, c.positionId, { warningVersion: 1 }));
+    const now = new Date(b.job.startAt.getTime() - 2 * HOUR);
+
+    await expect(f.run((tx) => cancelSeries(f.coord, tx, b.job.id, { jobIds: [], reason: "Rain" }, now))).rejects.toBeInstanceOf(ValidationError);
+    await expect(f.run((tx) => cancelSeries(f.coord, tx, b.job.id, { jobIds: [a.job.id], reason: "Rain" }, now))).rejects.toBeInstanceOf(ValidationError);
+    await expect(f.run((tx) => cancelSeries(f.coord, tx, b.job.id, { jobIds: [b.job.id], reason: " " }, now))).rejects.toBeInstanceOf(ValidationError);
+
+    const r = await f.run((tx) => cancelSeries(f.coord, tx, b.job.id, { jobIds: [b.job.id, c.job.id], reason: "Season over", forVendor: true }, now));
+    expect(r).toEqual({ canceled: 2, requested: 0 });
+    expect(await stateOf(b.job.id)).toEqual({ s: "canceled", r: "Season over" });
+    expect(await stateOf(c.job.id)).toEqual({ s: "canceled", r: "Season over" });
+    expect((await stateOf(a.job.id)).s).toBe("scheduled");
+    const status = async (jobId: string) => (await get().db.select({ s: assignments.status }).from(assignments).where(and(eq(assignments.jobId, jobId), eq(assignments.userId, p.userId))))[0].s;
+    // b starts inside the window (late pay); c is a day later, outside it (released, no pay).
+    expect(await status(b.job.id)).toBe("late_canceled");
+    expect(await status(c.job.id)).toBe("canceled");
+    const alerts = await get().db.select().from(notifications).where(and(eq(notifications.userId, p.userId), eq(notifications.type, "job.canceled")));
+    expect(alerts).toHaveLength(2);
+  });
+
+  test("a vendor login cancels its own series, but not dates inside its cutoff, nor another vendor's", async () => {
+    const { f, b, c } = await series("sc3");
+    const login: Actor = { ...(await makeUser(get().db, "vendor", "sc3-vendor@example.test")).actor, vendorId: f.vendorId };
+    const now = new Date(b.job.startAt.getTime() - 10 * HOUR);
+    const t = await f.run((tx) => seriesCancelTargets(login, tx, b.job.id, now));
+    expect(t[0].blocked).toMatch(/Cancellations close/);
+    expect(t[1].blocked).toBeNull();
+    await expect(f.run((tx) => cancelSeries(login, tx, b.job.id, { jobIds: [b.job.id, c.job.id], reason: "Closed" }, now))).rejects.toBeInstanceOf(ValidationError);
+    expect(await f.run((tx) => cancelSeries(login, tx, b.job.id, { jobIds: [c.job.id], reason: "Closed" }, now))).toEqual({ canceled: 1, requested: 0 });
+    expect((await stateOf(c.job.id)).s).toBe("canceled");
+
+    const stranger: Actor = { ...(await makeUser(get().db, "vendor", "sc3-other@example.test")).actor, vendorId: f.otherVendorId };
+    await expect(f.run((tx) => seriesCancelTargets(stranger, tx, b.job.id, now))).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  test("a vendor manager's dates inside the cutoff become requests; confidential dates are not theirs", async () => {
+    const { f, b, c } = await series("sc4");
+    const e = await f.mkJob();
+    const [{ seriesId }] = await get().db.select({ seriesId: jobs.seriesId }).from(jobs).where(eq(jobs.id, b.job.id));
+    await get().db.update(jobs).set({ seriesId, confidential: true }).where(eq(jobs.id, e.job.id));
+    const manager: Actor = { ...(await f.person()), managedVendorIds: [f.vendorId] };
+    const now = new Date(b.job.startAt.getTime() - 10 * HOUR);
+
+    const t = await f.run((tx) => seriesCancelTargets(manager, tx, b.job.id, now));
+    expect(t.find((x) => x.id === b.job.id)).toMatchObject({ request: true, blocked: null });
+    expect(t.find((x) => x.id === c.job.id)).toMatchObject({ request: false, blocked: null });
+    expect(t.find((x) => x.id === e.job.id)?.blocked).toMatch(/confidential/i);
+
+    const r = await f.run((tx) => cancelSeries(manager, tx, b.job.id, { jobIds: [b.job.id, c.job.id], reason: "Team folded" }, now));
+    expect(r).toEqual({ canceled: 1, requested: 1 });
+    expect((await stateOf(b.job.id)).s).toBe("scheduled");
+    expect((await stateOf(c.job.id)).s).toBe("canceled");
+    expect(await get().db.select().from(jobChangeRequests).where(and(eq(jobChangeRequests.jobId, b.job.id), eq(jobChangeRequests.status, "pending")))).toHaveLength(1);
+  });
+});
