@@ -176,7 +176,7 @@ const SPECIAL = {
   "confidential.update": {
     group: "Confidential details",
     label: "Update about a confidential detail",
-    who: "Coordinators, admins and the people assigned",
+    who: "Assistant coordinators, coordinators, admins and the people assigned",
     when: "Any other alert about a confidential detail. Says only the date.",
     subject: "Confidential detail on {{detail.date}}",
     body: "There is an update about a confidential detail on {{detail.date}}. Open Signal 90 for the details.\n\nOpen in Signal 90: {{link}}",

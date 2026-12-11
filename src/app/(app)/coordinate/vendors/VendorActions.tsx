@@ -454,7 +454,7 @@ export function Restrict({ vendorId, people }: Readonly<{ vendorId: string; peop
           ))}
         </Select>
       </FormField>
-      <FormField label="Reason" hint="Coordinators only. The vendor and the deputy are not told the reason.">
+      <FormField label="Reason" hint="Staff only. The vendor and the deputy are not told the reason.">
         <Input value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
       </FormField>
       <label className="flex min-h-11 items-center gap-2">

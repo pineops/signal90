@@ -20,7 +20,7 @@ An assistant coordinator is a role between a deputy and a coordinator. It suits 
 - Open **Ranks**, **Access review**, **Seasons and caps**, **Release**, **Sign-up**, **Vendor limits**, **Ops plan review settings**, **Billing and invoices**, **Reminders and locks** (including email messages), **Position types**, **Shift teams**, **Job types**, **Vendor types**, **Payment methods**, **Agency profile**, agency **Notifications**, **Map**, **What's new**, **Audit log**, **Files** or anything under **System**.
 - Create or remove special flag types. They can grant a flag and decide a flag request.
 - Open the **Audit log** report.
-- Agree to or deny an ops plan. They can read the ops plan library.
+- Agree to or deny an ops plan, unless they are on the reviewer list, like any deputy. They can read the ops plan library.
 
 Their **Management** page shows only **Users**, **Special flags**, **W-9s** (while the agency uses W-9s), **Note presets** and **Ops plans**. A page they cannot use says "Coordinators and admins only", or tells them to ask a coordinator or admin.
 
@@ -34,7 +34,7 @@ For their own record, an assistant coordinator is treated as a deputy:
 - Vendor restrictions and the shift-required check apply to them. A restricted vendor's details stay visible to them for office work, but they cannot sign up for or work them.
 - Their mailing address locks the way a deputy's does.
 - They cannot decide their own requests, and they cannot set their own rank or flags.
-- They cannot lift or override their own billing lock, approve or close their own invoice, review their own W-9, waive their own pay rules or lift their own suspension. A coordinator does it.
+- They cannot lift or override their own billing lock, approve or close their own invoice, review their own W-9, waive their own pay rules or lift their own suspension. A coordinator or another assistant coordinator does it.
 
 A billing lock applies to them like any deputy who works details.
 

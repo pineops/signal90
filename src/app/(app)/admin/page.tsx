@@ -234,7 +234,7 @@ export default async function ManagementPage() {
               { title: "Agency profile", href: "/admin/agency", meta: `${s.agency.name}${s.agency.logoFileId ? ", with logo" : ", no logo yet"}` },
               { title: "Notifications", href: "/admin/settings/notifications", meta: offSwitches ? `${plural(offSwitches, "switch", "switches")} turned off` : "Every email and push is on" },
               { title: "Map", href: "/admin/settings/map", meta: `Opens at ${s.mapDefaultCenter.lat}, ${s.mapDefaultCenter.lng}` },
-              { title: "What's new", href: "/admin/settings/updates", meta: s.deputiesSeeWhatsNew ? "Deputies see the update banner and What's new" : "Only coordinators and admins see What's new" },
+              { title: "What's new", href: "/admin/settings/updates", meta: s.deputiesSeeWhatsNew ? "Deputies see the update banner and What's new" : "Deputies do not see the update banner or What's new" },
               { title: "Audit log", href: "/admin/audit", meta: "Every change, newest first" },
               OPS_PLANS,
               { title: "Files", href: "/admin/files", meta: "Stored documents, contracts and ops plans. Delete those no longer needed" },

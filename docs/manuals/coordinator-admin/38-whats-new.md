@@ -6,7 +6,7 @@ What's new lists every update, newest first, with its version number and date. U
 
 ## Who sees it
 
-Coordinators and admins always see the bar and What's new. Vendors never do. For deputies it is your choice:
+Assistant coordinators, coordinators and admins always see the bar and What's new. Vendors never do. For deputies it is your choice:
 
 1. Open **Management** and choose **What's new**.
 2. Turn **Show deputies the update banner and What's new** on or off.
