@@ -31,6 +31,7 @@ const invoiceBox = (html: string) => /<input[^>]*>(?=Cancel the)/.exec(html)?.[0
 describe("the series cancel invoice choice for an assistant coordinator's own invoice", () => {
   test("is offered when no ticked date holds their own invoice", () => {
     const html = render([target("a", false), target("b", false)]);
+    expect(invoiceBox(html)).not.toBe("");
     expect(invoiceBox(html)).not.toContain("disabled");
     expect(html).not.toContain("your own invoice");
   });
