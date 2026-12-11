@@ -737,7 +737,7 @@ export type AlertSettings = {
   agencyOff: Partial<Record<NotificationType, { email: boolean; push: boolean }>>;
 };
 
-/** The person's own alert choices (types without a row default to email and push on) and quiet hours. */
+/** The person's own alert choices (a type without a row uses its delivery defaults) and quiet hours. */
 export async function alertSettings(actor: Actor, tx: Tx): Promise<AlertSettings> {
   assertCan(actor, "profile.updateOwn", { ownerUserId: actor.userId });
   const rows = await tx.select().from(notificationPrefs).where(eq(notificationPrefs.userId, actor.userId));

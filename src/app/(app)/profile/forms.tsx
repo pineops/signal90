@@ -29,6 +29,7 @@ import type { ActionResult } from "../_personnel/result";
 import { ActionStatus, uploadResult, useAction } from "../_personnel/use-action";
 import { byNumber } from "@/lib/sort";
 import { CATEGORIES } from "@/domain/notifications/catalog";
+import { DEFAULT_CHANNELS, isNotificationType } from "@/domain/notifications/types";
 
 /** A chip that holds a hidden native radio: the pointer and the focus ring work as on a button. */
 const radioChip = "relative cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus";
@@ -402,6 +403,11 @@ function offText(o: { email: boolean; push: boolean } | undefined): string {
   return [o.email ? "email" : "", o.push ? "push" : ""].filter(Boolean).join(" and ");
 }
 
+/** The person's saved choice for an alert, or the alert's delivery defaults when they have not chosen. */
+export function alertChoice(prefs: Record<string, { email: boolean; push: boolean }>, type: string): { email: boolean; push: boolean } {
+  return prefs[type] ?? (isNotificationType(type) ? DEFAULT_CHANNELS[type] : { email: true, push: true });
+}
+
 export function AlertPrefs({
   types,
   prefs,
@@ -416,7 +422,7 @@ export function AlertPrefs({
   const [state, setState] = useState(prefs);
   const [saving, setSaving] = useState<string | null>(null);
   const [result, setResult] = useState<ActionResult | null>(null);
-  const get = (t: string) => state[t] ?? { email: true, push: true };
+  const get = (t: string) => alertChoice(state, t);
   // One save at a time; a failed save puts the box back and says so.
   const toggle = async (t: string, k: "email" | "push") => {
     if (saving) return;
