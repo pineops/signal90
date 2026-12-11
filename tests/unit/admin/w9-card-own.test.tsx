@@ -6,6 +6,8 @@ vi.mock("@/app/(app)/admin/_admin/actions", () => ({}));
 vi.mock("@/app/(app)/profile/actions", () => ({}));
 vi.mock("@/app/(app)/_personnel/actions", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+// Earlier W-9s sit in a closed disclosure; render it open so the earlier records' controls can be checked.
+vi.mock("@/ui/components/Disclosure", () => ({ Disclosure: ({ children }: { children: React.ReactNode }) => <div data-open="">{children}</div> }));
 
 const { W9Card } = await import("@/app/(app)/admin/users/W9Card");
 
@@ -59,6 +61,14 @@ describe("the W-9 card on an assistant coordinator's own page", () => {
   test("a received W-9 has Remove record on someone else's card, not on their own, latest or earlier", () => {
     const received: W9HistoryRow = { ...pending, id: "w9-2", fileId: null, source: "received", status: "approved", signedOn: "2026-02-01" };
     const history = [received, { ...received, id: "w9-3", current: false }];
+    expect(card(false, "outside", history)).toContain("Remove record");
+    expect(card(true, "outside", history)).not.toContain("Remove record");
+  });
+
+  test("an earlier received W-9 alone has Remove record on someone else's card, not on their own", () => {
+    // The latest is an uploaded W-9 waiting for review, so only the earlier received record can offer Remove record.
+    const earlier: W9HistoryRow = { ...pending, id: "w9-4", fileId: null, source: "received", status: "approved", signedOn: "2026-02-01", current: false };
+    const history = [pending, earlier];
     expect(card(false, "outside", history)).toContain("Remove record");
     expect(card(true, "outside", history)).not.toContain("Remove record");
   });
