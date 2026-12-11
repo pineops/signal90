@@ -33,8 +33,9 @@ async function staffTarget(actor: Actor, tx: Tx, userId: string, lock = false) {
   return u;
 }
 
+/** "No key update", so an audit entry that refers to this person at the same moment still passes its foreign-key check. */
 async function lockedUser(tx: Tx, userId: string) {
-  const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+  const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("no key update");
   if (!u) throw new NotFoundError("User not found.");
   return u;
 }

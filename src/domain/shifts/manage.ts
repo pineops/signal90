@@ -197,7 +197,8 @@ export async function setUserShift(actor: Actor, tx: Tx, userId: string, s: Shif
 /** setUserShift without the permission check, for an approved shift request (whoever may decide it sets the shift). */
 export async function writeUserShift(actor: Actor, tx: Tx, userId: string, s: ShiftChoice, tag: { bulkId?: string } = {}): Promise<void> {
   await shiftChoiceText(tx, s);
-  const [before] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+  // "No key update", the lock the update below takes, so the actor's own foreign-key checks never wait on it.
+  const [before] = await tx.select().from(users).where(eq(users.id, userId)).for("no key update");
   if (!before || before.role === "vendor") throw new NotFoundError("User not found.");
   if (!before.active) throw new ValidationError("The account is turned off.");
   assertCanTouchRole(actor, before.role);

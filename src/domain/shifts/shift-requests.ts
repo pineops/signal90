@@ -42,15 +42,21 @@ export async function requestShift(
   if (!actsAsDeputyOnOwnRecord(actor.role)) throw new ForbiddenError("Only deputies and assistant coordinators ask for a shift. Set your own on your user page.");
   const note = cleanNote(input.note);
   if (typeof input.wantedOn !== "string" || !agencyDateOnly(input.wantedOn)) throw new ValidationError("Enter the date the shift should start.");
-  // The person first, so two requests at once queue up.
-  const [me] = await tx.select().from(users).where(eq(users.id, actor.userId)).for("update");
+  // The person first, so two requests at once queue up. "No key update", so an alert to another person's row at the
+  // same moment still passes its foreign-key check.
+  const [me] = await tx.select().from(users).where(eq(users.id, actor.userId)).for("no key update");
   if (!me?.active) throw new ForbiddenError();
   const [team] = await tx.select().from(shiftTeams).where(eq(shiftTeams.id, input.shiftTeamId ?? "")).for("share");
   const [time] = await tx.select().from(shiftTimes).where(eq(shiftTimes.id, input.shiftTimeId ?? "")).for("share");
   if (!team || !time) throw new ValidationError("Choose a team and a shift time from the lists.");
   if (me.shiftTeamId === team.id && me.shiftTimeId === time.id) throw new ValidationError("You are already on that shift.");
 
-  const open = await ownOpenShiftRequest(tx, actor.userId);
+  // Locked, so a decision on it at the same moment lands first (and it is no longer open) before it is withdrawn.
+  const [open] = await tx
+    .select()
+    .from(shiftRequests)
+    .where(and(eq(shiftRequests.userId, actor.userId), eq(shiftRequests.status, "open")))
+    .for("update");
   if (open) await markWithdrawn(actor, tx, open, now);
   const [row] = await tx
     .insert(shiftRequests)
