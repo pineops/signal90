@@ -49,6 +49,7 @@ export type UserInvoiceRow = {
   vendorId: string;
   vendorName: string;
   /** The vendor's type; null when it has none. */
+  vendorTypeId: string | null;
   vendorTypeName: string | null;
   deputyPaidAt: Date | null;
   vendorPaidAt: Date | null;
@@ -61,7 +62,7 @@ export async function loadUserInvoices(actor: Actor, tx: Tx, userId: string, ext
   const [user] = await tx.select().from(users).where(eq(users.id, userId));
   if (!user) throw new NotFoundError("Person not found.");
   const rows = await tx
-    .select({ inv: invoices, job: jobs, vendorName: vendors.name, vendorTypeName: vendorTypes.name, closedPaidAt: closedPaidAtMs.mapWith(fromMs) })
+    .select({ inv: invoices, job: jobs, vendorName: vendors.name, vendorTypeId: vendors.typeId, vendorTypeName: vendorTypes.name, closedPaidAt: closedPaidAtMs.mapWith(fromMs) })
     .from(invoices)
     .innerJoin(assignments, eq(assignments.id, invoices.assignmentId))
     .innerJoin(jobs, eq(jobs.id, assignments.jobId))
@@ -71,7 +72,7 @@ export async function loadUserInvoices(actor: Actor, tx: Tx, userId: string, ext
     .orderBy(asc(jobs.startAt), asc(invoices.number));
   return {
     user,
-    rows: rows.map(({ inv, job, vendorName, vendorTypeName, closedPaidAt }) => ({
+    rows: rows.map(({ inv, job, vendorName, vendorTypeId, vendorTypeName, closedPaidAt }) => ({
       invoiceId: inv.id,
       number: inv.number,
       status: inv.status,
@@ -83,6 +84,7 @@ export async function loadUserInvoices(actor: Actor, tx: Tx, userId: string, ext
       jobStartAt: job.startAt,
       vendorId: inv.vendorId,
       vendorName,
+      vendorTypeId,
       vendorTypeName,
       deputyPaidAt: inv.deputyPaidAt,
       vendorPaidAt: inv.vendorPaidAt,

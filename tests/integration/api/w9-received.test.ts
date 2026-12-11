@@ -37,6 +37,12 @@ describe("POST /users/{id}/w9/received", () => {
     expect(onFile?.signedOn).toBe("2026-12-01");
   });
 
+  test("answers with the date as stored, without the spaces sent", async () => {
+    const res = await post(deputyId, { signedOn: " 2026-11-30 " });
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect((await res.json()).data.signedOn).toBe("2026-11-30");
+  });
+
   test("refuses a future date, an unknown person and a deputy's own call", async () => {
     expect((await post(deputyId, { signedOn: "2999-01-01" })).status).toBe(400);
     expect((await post("01a00000-0000-7000-8000-000000000000", { signedOn: "2026-12-01" })).status).toBe(404);

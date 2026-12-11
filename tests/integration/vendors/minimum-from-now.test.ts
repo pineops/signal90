@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { HOUR, setupFixture } from "../assignments/helpers";
@@ -143,6 +143,32 @@ describe("a vendor minimum applies only from now on", () => {
     const { invoice } = await db.transaction((tx) => billAssignment(open.p, tx, open.a.id, { startAt: open.job.startAt, endAt: open.job.endAt, attachW9: false }, open.at));
     expect(invoice.id).toBe(open.invoice.id);
     expect(invoice.minutes).toBe(120);
+  });
+
+  test("a second save waits for the first and starts from what it saved, not from the row it read before", async () => {
+    const { db } = get();
+    await setMin(240);
+    let reached!: () => void;
+    const holding = new Promise<void>((resolve) => (reached = resolve));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const first = db.transaction(async (tx) => {
+      await updateVendor(fx.coord, tx, fx.vendorId, { minimumBillableMinutes: null });
+      reached();
+      await gate;
+    });
+    await holding;
+    const second = db.transaction((tx) => updateVendor(fx.coord, tx, fx.vendorId, { minimumBillableMinutes: 360 }));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    } finally {
+      release();
+      await first;
+    }
+    await second;
+    const [last] = await db.select().from(auditLog).where(and(eq(auditLog.action, "vendor.update"), eq(auditLog.entityId, fx.vendorId))).orderBy(desc(auditLog.at), desc(auditLog.id)).limit(1);
+    expect((last.before as { minimumBillableMinutes: number | null }).minimumBillableMinutes).toBeNull();
+    expect((last.after as { minimumBillableMinutes: number | null }).minimumBillableMinutes).toBe(360);
   });
 
   test("a canceled detail whose late cancellation is billed but not paid or closed keeps its minimum, and bills again at it", async () => {

@@ -93,7 +93,7 @@ export async function EarningsView({ actor, userId, asked, path, back }: Readonl
               <p className="m-0 text-sm font-semibold">Received by vendor type</p>
               <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-4 gap-y-2" data-numeric>
                 {tax.byVendorType.map((t) => (
-                  <div key={t.typeName} className="contents">
+                  <div key={t.typeId ?? "none"} className="contents">
                     <dt>{t.typeName}</dt>
                     <dd className="m-0 text-right">{dollars(t.paidCents)}</dd>
                   </div>

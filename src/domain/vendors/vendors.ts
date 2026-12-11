@@ -215,7 +215,9 @@ async function keepEarlierMinimum(actor: Actor, tx: Tx, before: Vendor): Promise
 
 export async function updateVendor(actor: Actor, tx: Tx, id: string, input: Partial<VendorInput>): Promise<Vendor> {
   assertCan(actor, "vendor.manage");
-  const before = await getVendorRow(tx, id);
+  // Locked until commit: a second save waits, then keeps the earlier minimum and records `before` from what the first
+  // saved, never from a row read before it committed.
+  const before = await lockVendorRow(tx, id);
   const patch: Partial<typeof vendors.$inferInsert> = {};
   if (input.name !== undefined) patch.name = requiredName(input.name);
   if (input.typeId !== undefined) {

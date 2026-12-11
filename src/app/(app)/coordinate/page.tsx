@@ -89,10 +89,11 @@ function Capped<T>({ items, render }: Readonly<{ items: T[]; render: (item: T) =
 type Todo = Awaited<ReturnType<typeof coordinatorTodo>>;
 
 /** The ends a lift can move to: now, or midnight after 1 to 30 days, when that is earlier than its current end. */
-function liftChoices(until: Date, now: Date): Array<{ days: number; label: string }> {
+/** The ends offered for a lift: now (""), or the start of a later agency day before its current end. */
+function liftChoices(until: Date, now: Date): Array<{ until: string; label: string }> {
   const today = agencyDayKey(now);
-  const later = [1, 3, 7, 14, 30].filter((d) => agencyDateOnly(addDays(today, d), "start")!.getTime() < until.getTime());
-  return [{ days: 0, label: "Now" }, ...later.map((d) => ({ days: d, label: `Midnight after ${dayLabel(agencyDateOnly(addDays(today, d - 1), "start")!)}` }))];
+  const later = [1, 3, 7, 14, 30].map((d) => addDays(today, d)).filter((day) => agencyDateOnly(day, "start")!.getTime() < until.getTime());
+  return [{ until: "", label: "Now" }, ...later.map((day) => ({ until: day, label: `Midnight after ${dayLabel(agencyDateOnly(addDays(day, -1), "start")!)}` }))];
 }
 
 /** Lifted sign-up locks: information, not counted in the to-do total. Each lift can be ended now or given an earlier end. */

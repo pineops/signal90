@@ -122,7 +122,8 @@ const DIMS: Record<GroupBy, Dim> = {
   year: (f) => same(String(agencyDateParts(f.at).year)),
   deputy: (f) => ({ key: f.userId ?? "", label: nameOf(f.userName, "None") }),
   vendor: (f) => ({ key: f.vendorId ?? "", label: nameOf(f.vendorName, "None") }),
-  vendor_type: (f) => same(nameOf(f.vendorTypeName, "None")),
+  // Keyed apart from any type's name, so a type named "None" and vendors without a type stay two rows.
+  vendor_type: (f) => ({ key: f.vendorTypeName === null ? "" : `type:${f.vendorTypeName}`, label: nameOf(f.vendorTypeName, "None") }),
   job_type: (f) => ({ key: f.typeId ?? "", label: nameOf(f.typeName, "None") }),
   location: (f) => ({ key: f.locationId ?? "", label: nameOf(f.locationName, "No location") }),
   status: (f) => same(f.status),

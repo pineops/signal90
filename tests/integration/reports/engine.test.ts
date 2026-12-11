@@ -67,6 +67,19 @@ describe("report engine", () => {
     }
   });
 
+  test("a vendor type named None groups apart from vendors without a type", async () => {
+    const { db } = get();
+    const [named] = await db.insert(vendorTypes).values({ name: "None" }).returning();
+    await db.update(vendors).set({ typeId: named!.id }).where(eq(vendors.id, fx.vendorId));
+    try {
+      const r = await run((tx) => runReport(fx.coord, tx, base({ groupBy: ["vendor_type"], measures: ["billed_cents"] }), NOW));
+      expect(r.rows.map((row) => [row[0], row[1]])).toEqual(expect.arrayContaining([["None", 126000], ["None", 42000]]));
+      expect(r.rows).toHaveLength(2);
+    } finally {
+      await db.update(vendors).set({ typeId: null }).where(eq(vendors.id, fx.vendorId));
+    }
+  });
+
   test("agency time: a 11:30 PM Central detail on Nov 30 groups in November and on Nov 30", async () => {
     const m = await run((tx) => runReport(fx.coord, tx, base({ groupBy: ["month"], measures: ["billed_cents"] }), NOW));
     expect(m.rows.find((row) => row[0] === "2026-11")?.[1]).toBe(14000);

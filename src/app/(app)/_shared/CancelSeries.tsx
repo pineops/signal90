@@ -6,7 +6,7 @@ import { Button } from "@/ui/components/Button";
 import { FormField, Input } from "@/ui/components/FormField";
 import { useCoordAction } from "../coordinate/_coordinator/status";
 import { plural } from "../_personnel/format";
-import { CancelChecklist, type CancelItem } from "./CancelChecklist";
+import { CancelChecklist, stillPicked, type CancelItem } from "./CancelChecklist";
 import { cancelSeriesAction } from "./series-actions";
 
 const check = "size-4.5 shrink-0 accent-accent";
@@ -23,7 +23,8 @@ export function CancelSeries({
   closeHref,
 }: Readonly<{ jobId: string; items: CancelItem[]; canRecordVendor: boolean; closeHref: string }>) {
   const router = useRouter();
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(items.filter((i) => !i.blocked).map((i) => i.id)));
+  const [chosen, setPicked] = useState<Set<string>>(() => new Set(items.filter((i) => !i.blocked).map((i) => i.id)));
+  const picked = stillPicked(chosen, items);
   const [reason, setReason] = useState("");
   const [forVendor, setForVendor] = useState(false);
   const [cancelInvoices, setCancelInvoices] = useState(false);

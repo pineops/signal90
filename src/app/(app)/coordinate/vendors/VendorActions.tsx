@@ -23,7 +23,7 @@ import {
   updateVendorAction,
 } from "../_coordinator/actions";
 import { useCoordAction } from "../_coordinator/status";
-import { CancelChecklist, type CancelItem } from "../../_shared/CancelChecklist";
+import { CancelChecklist, stillPicked, type CancelItem } from "../../_shared/CancelChecklist";
 
 type VendorFields = { name: string; typeId: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
 type VendorType = { id: string; name: string };
@@ -213,7 +213,9 @@ export function VendorActive({ vendorId, active, upcoming }: Readonly<{ vendorId
   const router = useRouter();
   const here = `/coordinate/vendors/${vendorId}`;
   const [reason, setReason] = useState("");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [chosen, setPicked] = useState<Set<string>>(new Set());
+  // Only details still listed: after a deactivation, the canceled ones are gone from the list the next time it opens.
+  const picked = stillPicked(chosen, upcoming ?? []);
   const [forVendor, setForVendor] = useState(false);
   const [reactivating, setReactivating] = useState(false);
   const { run, busy } = useCoordAction();

@@ -88,4 +88,35 @@ describe("deactivating and reactivating a vendor", () => {
     expect(entry.reason).toBe("Back in business");
     await expect(f.run((tx) => reactivateVendor(f.coord, tx, f.vendorId, "Twice"))).rejects.toBeInstanceOf(ValidationError);
   });
+
+  test("each picked detail's late pay is judged by the clock once its lock is held, not when the deactivation started", async () => {
+    const { db } = get();
+    const f = await setupFixture(db, "vdt");
+    const d = await f.mkJob({ count: 1 });
+    const p = await f.person();
+    await f.run((tx) => signUp(p, tx, d.positionId, { warningVersion: 1 }));
+    // The vendor's 24-hour late window opens while the cancel waits for another change to the detail.
+    const startAt = new Date(Date.now() + 24 * HOUR + 1_500);
+    await db.update(jobs).set({ startAt, endAt: new Date(startAt.getTime() + 4 * HOUR) }).where(eq(jobs.id, d.job.id));
+    let reached!: () => void;
+    const holding = new Promise<void>((resolve) => (reached = resolve));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const other = db.transaction(async (tx) => {
+      await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, d.job.id)).for("update");
+      reached();
+      await gate;
+    });
+    await holding;
+    const deactivating = db.transaction((tx) => deactivateVendor(f.coord, tx, f.vendorId, { reason: "Closed", cancelJobIds: [d.job.id], forVendor: true }));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 2_500));
+    } finally {
+      release();
+      await other;
+    }
+    await deactivating;
+    const [a] = await db.select({ s: assignments.status }).from(assignments).where(and(eq(assignments.jobId, d.job.id), eq(assignments.userId, p.userId)));
+    expect(a.s).toBe("late_canceled");
+  });
 });

@@ -46,6 +46,13 @@ describe("setup and migration routes", () => {
     expect(new Set(made.map((j) => j.seriesId)).size).toBe(1);
     expect(made.map((j) => j.startAt)).toEqual(["2035-08-01T23:00:00.000Z", "2035-08-02T23:00:00.000Z", "2035-08-03T23:00:00.000Z"]);
     expect((await send(seriesRoute, "/api/v1/jobs/series", "POST", { vendorId: f.vendorId, typeId, title: "No dates", startAt: "2035-08-01T23:00:00Z", endAt: "2035-08-02T03:00:00Z", positions: [{ positionTypeId: f.pos["Deputy Sheriff"], count: 1 }], dates: [] })).status).toBe(400);
+    // A missing time or a reminder note that is not text is refused plainly, not answered with a server error.
+    const base = { vendorId: f.vendorId, typeId, title: "Bad", startAt: "2035-08-01T23:00:00Z", endAt: "2035-08-02T03:00:00Z", positions: [{ positionTypeId: f.pos["Deputy Sheriff"], count: 1 }], dates: ["2035-08-01"] };
+    const without = (key: string) => Object.fromEntries(Object.entries(base).filter(([k]) => k !== key));
+    for (const body of [without("startAt"), without("endAt"), { ...base, reminderNote: 123 }]) {
+      const bad = await send(seriesRoute, "/api/v1/jobs/series", "POST", body);
+      expect(bad.status, await bad.clone().text()).toBe(400);
+    }
   });
 
   test("POST /jobs/{id}/hold holds one detail, or this and the later ones of its series", async () => {

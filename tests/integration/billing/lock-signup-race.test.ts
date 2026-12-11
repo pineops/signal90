@@ -123,13 +123,18 @@ describe("billing lock: a sign-up racing a change that locks the deputy", () => 
       await t.execute(sql`lock table payment_issues in access exclusive mode`);
       await releaseTable.wait;
     });
-    await waitForLockWaits(db, 1);
-    const attempt = outcome(signUpAt(p, target.positionId));
-    await waitForLockWaits(db, 2);
-    back.open();
-    await sending;
-    releaseTable.open();
-    await table;
+    let attempt: Promise<string> | undefined;
+    try {
+      await waitForLockWaits(db, 1);
+      attempt = outcome(signUpAt(p, target.positionId));
+      await waitForLockWaits(db, 2);
+    } finally {
+      // Opened in this order on success; on a timeout too, so no transaction keeps its connection and locks.
+      back.open();
+      await sending;
+      releaseTable.open();
+      await table;
+    }
     expect(await attempt).toBe("billing_lock");
     expect(await signedUp(p.userId, target.job.id)).toBe(0);
     expect(await lock(p.userId)).toMatchObject({ locked: true, unbilledCount: 1, unacknowledgedCount: 0 });

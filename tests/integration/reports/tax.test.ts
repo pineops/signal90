@@ -46,6 +46,24 @@ describe("taxYearSummary", () => {
     }
   });
 
+  test("a vendor type named None stays apart from vendors without a type", async () => {
+    const { db } = get();
+    const [named] = await db.insert(vendorTypes).values({ name: "None" }).returning();
+    await db.update(vendors).set({ typeId: named!.id }).where(eq(vendors.id, fx.otherVendorId));
+    try {
+      const s = await run((tx) => taxYearSummary(fx.deputy, tx, fx.deputy.userId, 2026));
+      expect(s.byVendorType.map((t) => [t.typeId, t.typeName, t.paidCents])).toEqual(
+        expect.arrayContaining([
+          [null, "None", 21000],
+          [named!.id, "None", 35000],
+        ]),
+      );
+      expect(s.byVendorType).toHaveLength(2);
+    } finally {
+      await db.update(vendors).set({ typeId: null }).where(eq(vendors.id, fx.otherVendorId));
+    }
+  });
+
   test("yearMismatch when the vendor and deputy dates fall in different years", async () => {
     const s = await run((tx) => taxYearSummary(fx.deputy, tx, fx.deputy.userId, 2027));
     expect(s.rows.find((r) => r.invoiceId === fx.inv.A.id)!.yearMismatch).toBe(true);

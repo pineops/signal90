@@ -21,7 +21,7 @@ async function assertOutside(actor: Actor, tx: Tx): Promise<void> {
 }
 
 /** The person's new current W-9, approved at once with no file. The previous current row stops being current. */
-async function insertReceived(actor: Actor, tx: Tx, userId: string, signedOn: string, now: Date): Promise<{ w9Id: string }> {
+async function insertReceived(actor: Actor, tx: Tx, userId: string, signedOn: string, now: Date): Promise<{ w9Id: string; signedOn: string }> {
   await w9Person(tx, userId, true);
   const previous = await currentW9(tx, userId);
   if (previous) await tx.update(w9s).set({ current: false }).where(eq(w9s.id, previous.id));
@@ -38,11 +38,11 @@ async function insertReceived(actor: Actor, tx: Tx, userId: string, signedOn: st
     after: { userId, source: "received", status: "approved", signedOn, current: true, ...ownRecord(actor, userId) },
   });
   await emit(tx, { type: "w9.approved", recipients: [userId], title: "W-9 on file", body: `Your W-9 signed ${dayText(signedOn)} is on file.`, link: "/profile#w9" }, now);
-  return { w9Id: row.id };
+  return { w9Id: row.id, signedOn };
 }
 
 /** Records that a person's W-9 was received outside Signal 90, signed on `signedOn`. It counts as approved. */
-export async function recordW9Received(actor: Actor, tx: Tx, userId: string, signedOn: string, now: Date = new Date()): Promise<{ w9Id: string }> {
+export async function recordW9Received(actor: Actor, tx: Tx, userId: string, signedOn: string, now: Date = new Date()): Promise<{ w9Id: string; signedOn: string }> {
   await assertOutside(actor, tx);
   const day = checkSignedOn(signedOn, now);
   return insertReceived(actor, tx, userId, day, now);

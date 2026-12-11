@@ -17,6 +17,14 @@ export type CancelItem = {
   invoices?: number;
 };
 
+/**
+ * The ticked ids that are still listed and can be ticked: a page refreshed after an edit or a save can drop a row the
+ * form's own state still holds, and that row must not be counted or sent.
+ */
+export function stillPicked(picked: ReadonlySet<string>, items: readonly CancelItem[]): Set<string> {
+  return new Set(items.filter((i) => !i.blocked && picked.has(i.id)).map((i) => i.id));
+}
+
 const check = "size-4.5 shrink-0 accent-accent";
 
 /** What canceling the detail does for the people signed up, as the vendor's cancel or the agency's own. */

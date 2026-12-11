@@ -119,6 +119,7 @@ const jobBody = z
     safety,
     rateOverrideReason: optText,
     conflictOverride: z.object({ reason: text, fingerprint: text }).nullable(),
+    reminderNote: optText,
   })
   .partial()
   .loose();
@@ -256,7 +257,7 @@ export const routes = define({
     tag: "Jobs",
     summary: "Create a detail on several dates, as one series",
     description: "The detail fields of `POST /jobs`, plus `dates` (agency days, YYYY-MM-DD, at most the form's limit). `startAt` and `endAt` give the wall-clock times used on every date. One detail per date, all in one new series, in date order; any failing date creates nothing and the message names it.",
-    body: jobBody.extend({ dates: z.array(text) }),
+    body: jobBody.extend({ dates: z.array(text), startAt: text, endAt: text }),
     response: list("A detail."),
     status: 201,
   },

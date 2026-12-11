@@ -376,6 +376,21 @@ describe("stored W-9 files when kept outside", () => {
     expect(unzip(Buffer.from(await keyed.arrayBuffer())).size).toBe(entries.size);
   });
 
+  test("a download the browser cancels before reading the end of the zip is not recorded as finished", async () => {
+    await stored(await person("Casey Partial"), pdf("partial"), "2026-04-01");
+    await mode("outside");
+    const before = (await finishedDownloads()).length;
+    const res = await call(w9FilesGet, "/api/v1/w9/files", { headers: bearer(await sessionToken(get().db, coord.userId)) });
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+    // The zip is small enough to be written whole into the stream's buffers before the browser reads any of it.
+    await reader.read();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await reader.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await finishedDownloads()).toHaveLength(before);
+  });
+
   test("only coordinators and admins; refused unless kept outside", async () => {
     await stored(await person("Kept Stored"), pdf("kept"), "2026-02-01");
     await mode("outside");

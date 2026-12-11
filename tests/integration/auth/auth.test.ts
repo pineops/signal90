@@ -496,6 +496,16 @@ describe("authentication", () => {
         .map((m) => /\/api\/auth\/reset-password\/([A-Za-z0-9_-]+)\?callbackURL=/.exec(m.text)?.[1] ?? "");
     }
     const resetRequest = (email: string) => auth.api.requestPasswordReset({ body: { email, redirectTo: "/reset-password" } });
+    /**
+     * A reset request, then its email: the request answers before its email is sent, and a second request made before
+     * the first email went out rightly ends that link with no email. Waiting keeps two requests one after the other.
+     */
+    async function resetRequestSent(email: string): Promise<void> {
+      const sent = () => mailTo(email).filter((m) => m.subject === "Reset your password").length;
+      const before = sent();
+      await resetRequest(email);
+      await vi.waitFor(() => expect(sent()).toBe(before + 1), { timeout: 5_000 });
+    }
     const deactivate = (id: string) => get().db.transaction((tx) => deactivateUser(coordinator, tx, id, { reason: "Left the agency", lastDay: "2026-01-02" }));
 
     test("a deactivated account gets no reset email, the answer matches an unknown address, and the block is audited", async () => {
@@ -566,8 +576,8 @@ describe("authentication", () => {
     test("a completed reset ends the account's other reset links and its unused invite", async () => {
       const email = "reset-others@example.test";
       const { id, token: inviteToken } = await invite(email);
-      await resetRequest(email);
-      await resetRequest(email);
+      await resetRequestSent(email);
+      await resetRequestSent(email);
       const [older, newer] = await resetLinks(email);
       expect(older && newer && older !== newer).toBe(true);
       await auth.api.resetPassword({ body: { newPassword: "a brand new password", token: newer } });
@@ -581,8 +591,8 @@ describe("authentication", () => {
     test("a newer reset link ends the older one before either is used: the old link fails, the new one works", async () => {
       const email = "reset-newer@example.test";
       const id = await makeUser(email);
-      await resetRequest(email);
-      await resetRequest(email);
+      await resetRequestSent(email);
+      await resetRequestSent(email);
       const [older, newer] = await resetLinks(email);
       expect(older && newer && older !== newer).toBe(true);
       // The earlier link is removed before the newer email goes out.
@@ -597,8 +607,8 @@ describe("authentication", () => {
     test("a reset link already removed by a newer request is reported gone, so its email is not sent", async () => {
       const email = "reset-dead-link@example.test";
       const id = await makeUser(email);
-      await resetRequest(email);
-      await resetRequest(email);
+      await resetRequestSent(email);
+      await resetRequestSent(email);
       const [older, newer] = await resetLinks(email);
       // The older request's send ran late: a newer request already removed its link.
       expect(await revokeEarlierResetTokens(get().db, id, older)).toBe(false);

@@ -58,21 +58,22 @@ export async function vendorUpcomingDetails(actor: Actor, tx: Tx, vendorId: stri
 /**
  * Turns the vendor off with a reason (audited) and cancels the upcoming details picked, each as one cancel with that
  * reason and its own alerts. `forVendor` records them as the vendor's cancellations, so late cancellation pay applies
- * inside the window; otherwise they are the agency's own. Its logins cannot sign in until it is reactivated.
+ * inside the window; otherwise they are the agency's own. Its logins cannot sign in until it is reactivated. Without a
+ * fixed `now`, each cancel reads the clock once it holds its detail's lock.
  */
 export async function deactivateVendor(
   actor: Actor,
   tx: Tx,
   vendorId: string,
   input: { reason: string; cancelJobIds: string[]; forVendor: boolean },
-  now: Date = new Date(),
+  now?: Date,
 ): Promise<{ canceled: number }> {
   assertCan(actor, "vendor.manage");
   const why = reasonOf(input.reason);
   const v = await lockVendor(tx, vendorId);
   if (!v.active) throw new ValidationError("This vendor is already deactivated.");
   const picked = new Set(input.cancelJobIds);
-  const upcoming = picked.size ? await tx.select({ id: jobs.id }).from(jobs).where(and(inArray(jobs.id, [...picked]), eq(jobs.vendorId, vendorId), gt(jobs.startAt, now), notInArray(jobs.state, ["canceled", "declined"]))).orderBy(asc(jobs.startAt), asc(jobs.number)) : [];
+  const upcoming = picked.size ? await tx.select({ id: jobs.id }).from(jobs).where(and(inArray(jobs.id, [...picked]), eq(jobs.vendorId, vendorId), gt(jobs.startAt, now ?? new Date()), notInArray(jobs.state, ["canceled", "declined"]))).orderBy(asc(jobs.startAt), asc(jobs.number)) : [];
   if (upcoming.length !== picked.size) throw new ValidationError("Some of those details are not this vendor's upcoming details. Reload the page and try again.");
   await setVendorActive(actor, tx, vendorId, false, why);
   // Sequential: each cancel writes and alerts in this transaction.
