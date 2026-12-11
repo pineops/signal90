@@ -43,8 +43,11 @@ const ROLE_WORD: Record<string, string> = { personnel: "Personnel", coordinator:
 /** What the action needs to know once, for every person. */
 type Ctx = { flagName?: string; rankName?: string | null; shiftText?: string; ranks: Map<string, string> };
 
-/** Checks the action itself (not the people): known kind, a flag or rank that exists, a reason where one is required. */
-async function checkAction(tx: Tx, a: BulkUserAction): Promise<Ctx> {
+/**
+ * Checks the action itself (not the people): known kind, a flag or rank that exists, a reason where one is required,
+ * and for a shift the right to set one (coordinators and admins), so an assistant is refused once, not per person.
+ */
+async function checkAction(actor: Actor, tx: Tx, a: BulkUserAction): Promise<Ctx> {
   const ranksById = new Map((await tx.select({ id: ranks.id, name: ranks.name }).from(ranks)).map((r) => [r.id, r.name]));
   switch (a?.kind) {
     case "flag_add":
@@ -66,6 +69,7 @@ async function checkAction(tx: Tx, a: BulkUserAction): Promise<Ctx> {
     case "resend_invite":
       return { ranks: ranksById };
     case "shift":
+      assertCan(actor, "shiftTeams.manage");
       return { shiftText: await shiftChoiceText(tx, a), ranks: ranksById };
     default:
       throw new ValidationError("Choose what to change.");
@@ -194,7 +198,7 @@ async function shiftFacts(tx: Tx, a: BulkUserAction, people: User[]): Promise<{ 
 export async function planBulk(actor: Actor, tx: Tx, ids: unknown, action: BulkUserAction): Promise<BulkPlan> {
   assertCan(actor, "user.manage");
   const list = cleanIds(ids);
-  const ctx = await checkAction(tx, action);
+  const ctx = await checkAction(actor, tx, action);
   const plan: BulkPlan = { summary: actionSummary(action, ctx), apply: [], skip: [] };
   const applies: User[] = [];
   // Sequential: reads in this transaction.
@@ -275,7 +279,7 @@ export async function runBulk(
 ): Promise<BulkResult> {
   assertCan(actor, "user.manage");
   const list = cleanIds(ids);
-  const { ctx, people } = await runTx(async (tx) => ({ ctx: await checkAction(tx, action), people: (await staffAccounts(tx, list)).map(person) }));
+  const { ctx, people } = await runTx(async (tx) => ({ ctx: await checkAction(actor, tx, action), people: (await staffAccounts(tx, list)).map(person) }));
   const result: BulkResult = { bulkId: uuidv7(), summary: actionSummary(action, ctx), changed: [], skipped: [] };
   // Sequential: one transaction per person, in order, so each result is final before the next starts.
   for (const p of people) await runOne(actor, runTx, p, action, ctx, result, now); // NOSONAR: one transaction per person, in order
@@ -289,7 +293,7 @@ export async function runBulk(
  */
 export async function applyUserChange(actor: Actor, tx: Tx, userId: string, action: BulkUserAction, bulkId: string, now: Date = new Date()): Promise<boolean> {
   assertCan(actor, "user.manage");
-  const ctx = await checkAction(tx, action);
+  const ctx = await checkAction(actor, tx, action);
   const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
   if (!u || u.role === "vendor") throw new NotFoundError("User not found.");
   const reason = await skipReason(actor, tx, u, action, ctx);

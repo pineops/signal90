@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { makeUser } from "./helpers";
-import { accessReviewItems, qualifications, ranks, users } from "@/db/schema";
+import { accessReviewItems, qualifications, ranks, shiftTeams, shiftTimes, users } from "@/db/schema";
+import { ForbiddenError } from "@/domain/errors";
 import { seed } from "@/db/seed";
 import type { Db } from "@/db/client";
 import type { Actor, Role } from "@/domain/actor";
@@ -64,6 +65,14 @@ describe("what an assistant coordinator may do to accounts", () => {
   test("invites a deputy and is refused any other role", async () => {
     await expect(run((tx) => createUser(asst, tx, input({ role: "personnel" })))).resolves.toBeDefined();
     for (const role of ["assistant_coordinator", "coordinator", "admin"] as const) await expect(run((tx) => createUser(asst, tx, input({ role })))).rejects.toThrow(ROLES);
+  });
+
+  test("invites a deputy without a shift: setting one is refused, and the coordinator sets it", async () => {
+    const { db } = get();
+    const [team] = await db.insert(shiftTeams).values({ name: "Assistant Alpha", cycle: "1100", anchorDate: "2027-01-01" }).returning();
+    const [time] = await db.insert(shiftTimes).values({ label: "Assistant 6 AM to 6 PM", startTime: "06:00", endTime: "18:00" }).returning();
+    await expect(run((tx) => createUser(asst, tx, { ...input({ role: "personnel" }), shiftTeamId: team.id, shiftTimeId: time.id }))).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(run((tx) => createUser(coord, tx, { ...input({ role: "personnel" }), shiftTeamId: team.id, shiftTimeId: time.id }))).resolves.toMatchObject({ shiftTeamId: team.id });
   });
 
   test("edits, suspends, resets and deactivates a deputy and another assistant", async () => {

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { withTx } from "@/ui/shell/request";
+import type { Actor } from "@/domain/actor";
+import { can } from "@/domain/auth/policy";
 import { userDirectory } from "@/domain/admin/views";
 import { listQualifications } from "@/domain/jobs/qualifications";
 import { shiftChoices } from "@/domain/shifts/manage";
@@ -115,6 +117,12 @@ function Filters({ f, q, show, ranks, flags, remember, w9s }: Readonly<{ f: User
  * Staff accounts (vendor logins live on each vendor): active, suspended and turned off, with each account's health
  * (mailing address, W-9, sign-in), filters and sort in the address bar, and bulk changes; invite someone new.
  */
+/** The shift teams and times to pick from on invite and bulk Set shift: coordinators and admins only (assistants approve shift requests instead). */
+function shiftPicker(actor: Actor, shifts: Awaited<ReturnType<typeof shiftChoices>>): { teams: Array<{ id: string; name: string }>; times: Array<{ id: string; name: string }> } | null {
+  if (!can(actor, "shiftTeams.manage")) return null;
+  return { teams: shifts.teams.map((t) => ({ id: t.id, name: t.name })), times: shifts.times.map((t) => ({ id: t.id, name: t.label })) };
+}
+
 export default async function UsersPage({ searchParams }: Readonly<Props>) {
   const actor = await managementActor();
   const sp = await searchParams;
@@ -137,6 +145,7 @@ export default async function UsersPage({ searchParams }: Readonly<Props>) {
   const inShow = all.filter(IN_LIST[show]).filter((u) => !q || u.name.toLowerCase().includes(q) || u.email.includes(q));
   const pageNo = typeof sp.page === "string" ? Number(sp.page) : 1;
   const { matching, shown, pages, page } = applyUserFilters(inShow, f, pageNo);
+  const shiftOptions = shiftPicker(actor, shifts);
 
   const base = userFilterParams(f);
   if (show !== "active") base.set("show", show);
@@ -179,7 +188,7 @@ export default async function UsersPage({ searchParams }: Readonly<Props>) {
         roleChoices={roleChoices(actor.role)}
         ranks={ranks.map((r) => ({ id: r.id, name: r.name }))}
         flags={flags.map((x) => ({ id: x.id, name: x.name }))}
-        shifts={{ teams: shifts.teams.map((t) => ({ id: t.id, name: t.name })), times: shifts.times.map((t) => ({ id: t.id, name: t.label })) }}
+        shifts={shiftOptions ?? { teams: [], times: [] }}
         agencyAddress={settings.agency.address.trim()}
         addressLocked={!settings.staffAddressSelfEdit}
       />
@@ -223,7 +232,7 @@ export default async function UsersPage({ searchParams }: Readonly<Props>) {
           headers={headers}
           flags={flags.map((x) => ({ id: x.id, name: x.name }))}
           ranks={ranks.map((r) => ({ id: r.id, name: r.name }))}
-          shifts={{ teams: shifts.teams.map((t) => ({ id: t.id, name: t.name })), times: shifts.times.map((t) => ({ id: t.id, name: t.label })) }}
+          shifts={shiftOptions}
           roleChoices={roleChoices(actor.role)}
         />
       )}

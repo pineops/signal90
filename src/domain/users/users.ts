@@ -102,10 +102,14 @@ export async function listUsers(actor: Actor, tx: Tx): Promise<User[]> {
   return rows;
 }
 
-/** The shift a new account starts on: both a team and a time, or neither. Vendor accounts have none. */
-async function shiftOnCreate(tx: Tx, input: CreateUserInput): Promise<{ shiftTeamId: string | null; shiftTimeId: string | null }> {
+/**
+ * The shift a new account starts on: both a team and a time, or neither. Vendor accounts have none. Setting one needs
+ * a coordinator or admin, as on the person's page; an assistant invites without a shift.
+ */
+async function shiftOnCreate(actor: Actor, tx: Tx, input: CreateUserInput): Promise<{ shiftTeamId: string | null; shiftTimeId: string | null }> {
   const shift = { shiftTeamId: input.shiftTeamId ?? null, shiftTimeId: input.shiftTimeId ?? null };
   if (shift.shiftTeamId === null && shift.shiftTimeId === null) return shift;
+  assertCan(actor, "shiftTeams.manage");
   if (input.role === "vendor") throw new ValidationError("Vendor accounts have no shift.");
   await shiftChoiceText(tx, shift);
   return shift;
@@ -132,7 +136,7 @@ export async function createUser(actor: Actor, tx: Tx, input: CreateUserInput): 
   const [dup] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
   if (dup) throw new ValidationError("An account with this email already exists.");
   await assertRankExists(tx, input.rankId);
-  const shift = await shiftOnCreate(tx, input);
+  const shift = await shiftOnCreate(actor, tx, input);
   const mailingAddress = input.useAgencyAddress ? await agencyAddressOnCreate(tx, input.role) : null;
 
   const qualificationIds = [...new Set(input.qualificationIds ?? [])];

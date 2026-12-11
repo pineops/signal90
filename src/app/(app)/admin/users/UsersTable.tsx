@@ -96,13 +96,13 @@ function ResultCard({ result, onDone }: Readonly<{ result: BulkResult; onDone: (
 }
 
 /** `roleChoices`: the roles Change role offers; none leaves Change role out (assistant coordinators give no role). */
-function ChangeFields({ d, set, flags, ranks, shifts, roleChoices, needsReason }: Readonly<{ d: Draft; set: (patch: Partial<Draft>) => void; flags: Option[]; ranks: Option[]; shifts: ShiftOptions; roleChoices: StaffRole[]; needsReason: boolean }>) {
+function ChangeFields({ d, set, flags, ranks, shifts, roleChoices, needsReason }: Readonly<{ d: Draft; set: (patch: Partial<Draft>) => void; flags: Option[]; ranks: Option[]; shifts: ShiftOptions | null; roleChoices: StaffRole[]; needsReason: boolean }>) {
   return (
     <div className="grid gap-3 md:grid-cols-3">
       <FormField label="Change">
         <Select value={d.kind} onChange={(e) => set({ kind: e.target.value as Kind })}>
           <option value="">Choose a change</option>
-          {KINDS.filter((k) => k.kind !== "role" || roleChoices.length > 0).map((k) => (
+          {KINDS.filter((k) => (k.kind !== "role" || roleChoices.length > 0) && (k.kind !== "shift" || shifts !== null)).map((k) => (
             <option key={k.kind} value={k.kind}>
               {k.label}
             </option>
@@ -144,7 +144,7 @@ function ChangeFields({ d, set, flags, ranks, shifts, roleChoices, needsReason }
           </Select>
         </FormField>
       ) : null}
-      {d.kind === "shift" ? (
+      {d.kind === "shift" && shifts ? (
         <>
           <FormField label="Team" hint="None for both takes people off their shift.">
             <Select value={d.teamId} onChange={(e) => set({ teamId: e.target.value })}>
@@ -213,7 +213,7 @@ function PlanView({ plan, busy, onRun, onBack }: Readonly<{ plan: BulkPlan; busy
 }
 
 /** The bulk bar: choose the change, then a confirm step that lists who changes and who is skipped, then the result. */
-function BulkBar({ ids, flags, ranks, shifts, roleChoices, onDone }: Readonly<{ ids: string[]; flags: Option[]; ranks: Option[]; shifts: ShiftOptions; roleChoices: StaffRole[]; onDone: () => void }>) {
+function BulkBar({ ids, flags, ranks, shifts, roleChoices, onDone }: Readonly<{ ids: string[]; flags: Option[]; ranks: Option[]; shifts: ShiftOptions | null; roleChoices: StaffRole[]; onDone: () => void }>) {
   const [d, setD] = useState<Draft>({ kind: "", flagId: "", rankId: "", role: "personnel", reason: "", teamId: "", timeId: "" });
   // The preview with the change and people it was asked for: Change runs exactly that, never a later draft.
   const [planned, setPlanned] = useState<{ plan: BulkPlan; ids: string[]; action: BulkUserAction } | null>(null);
@@ -297,7 +297,7 @@ export function UsersTable({
   ranks,
   shifts,
   roleChoices,
-}: Readonly<{ rows: UserRowView[]; matchingIds: string[]; headers: SortHeader[]; flags: Option[]; ranks: Option[]; shifts: ShiftOptions; roleChoices: StaffRole[] }>) {
+}: Readonly<{ rows: UserRowView[]; matchingIds: string[]; headers: SortHeader[]; flags: Option[]; ranks: Option[]; shifts: ShiftOptions | null; roleChoices: StaffRole[] }>) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState(false);
   const ids = [...picked];
