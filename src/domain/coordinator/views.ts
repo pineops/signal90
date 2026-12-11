@@ -30,7 +30,7 @@ import {
   vendorUsers,
 } from "@/db/schema";
 import type { Actor } from "../actor";
-import { detailEvents, isPersonnelRemoval, signupHistory, type DetailEvent, type HistoryEntry } from "../assignments/history";
+import { detailEvents, isPersonnelRemoval, isRestrictionRemoval, signupHistory, type DetailEvent, type HistoryEntry } from "../assignments/history";
 import { overdueAcknowledgements, type OverdueAck } from "../messages/acknowledgements";
 import { giveawayHistory, offeredNotTaken, openOffersOf, type GiveawayLine, type OfferedNotTaken } from "../assignments/giveaway";
 import { assertCan, isVendorManager } from "../auth/policy";
@@ -1027,6 +1027,13 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
   // A deputy who manages the vendor is not staff: suspensions and departures read as plain cancellations.
   const staff = isStaff(actor.role);
   const history = await signupHistory(tx, people.map(({ a }) => a), staff);
+  // An assistant coordinator is a deputy on their own record, and a deputy is not told why a restriction removed them.
+  const ownRestriction = (a: { userId: string; removalReason: string | null }) =>
+    a.userId === actor.userId && actsAsDeputyOnOwnRecord(actor.role) && isRestrictionRemoval(a.removalReason);
+  const historyOf = (a: { id: string; userId: string; removalReason: string | null }) => {
+    const h = history.get(a.id)!;
+    return ownRestriction(a) && h.ended ? { ...h, ended: { ...h.ended, reason: null } } : h;
+  };
   const offerLines = await giveawayHistory(tx, people.map(({ a }) => a.id));
   // An offer still open once the detail started has ended: the deputy works it.
   const offered = row.job.startAt.getTime() > Date.now() ? await openOffersOf(tx, people.filter(({ a }) => a.status === "signed_up").map(({ a }) => a.id)) : new Map<string, Date>();
@@ -1070,11 +1077,11 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
       // Only a coordinator or admin takes an assistant coordinator off a detail (owner decision 2026-12-11).
       removable: isAgencyStaff(actor.role) || role !== "assistant_coordinator",
       requestedAt: a.requestedAt,
-      ...history.get(a.id)!,
+      ...historyOf(a),
       backupPosition: a.backupPosition,
       isIncidentCommander: a.isIncidentCommander,
       overrideReason: a.overrideReason,
-      removalReason: staff || !isPersonnelRemoval(a.removalReason) ? a.removalReason : null,
+      removalReason: (staff || !isPersonnelRemoval(a.removalReason)) && !ownRestriction(a) ? a.removalReason : null,
       offeredAt: offered.get(a.id) ?? null,
       offerLines: offerLines.get(a.id) ?? [],
     })),

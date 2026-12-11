@@ -11,6 +11,7 @@ import { ForbiddenError, NotFoundError, RuleViolation, ValidationError, type Che
 import { getSettings } from "../settings/settings";
 import { endSurplusOffers, leaveAssignment } from "./backups";
 import { isRestricted } from "./restrictions";
+import { RESTRICTED_REMOVAL } from "./history";
 import { FULL_CHECK, buildContext, endOpenWatches, failing, insertAssignment, loadLocked, lockUser, settlePending, signedUpCount, takeOverOffered, type Assignment } from "./signup";
 import { emit } from "../notifications/notify";
 import { jobHref } from "@/domain/links";
@@ -230,8 +231,8 @@ export async function restrictFromVendor(
       await leaveAssignment(actor, tx, a.id, {
         status: "removed",
         auditAction: "assignment.remove",
-        reason: `Restricted: ${why}`,
-        removalReason: `Restricted: ${why}`,
+        reason: `${RESTRICTED_REMOVAL}${why}`,
+        removalReason: `${RESTRICTED_REMOVAL}${why}`,
         notifyBody: "A coordinator removed you from this detail.",
         now,
       });
