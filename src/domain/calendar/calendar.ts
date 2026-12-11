@@ -112,6 +112,9 @@ const FILLING = new Set(["signed_up", "pending_short", "billed", "paid", "no_sho
 
 const isStaff = (a: Actor) => a.role === "coordinator" || a.role === "admin";
 
+/** Staff see every canceled detail; of personnel, only a vendor manager, for their own vendors (owner decisions 2026-12-10). */
+const seesCanceled = (a: Actor, vendorId: string) => isStaff(a) || (a.managedVendorIds ?? []).includes(vendorId);
+
 /** A deputy sees their own opening times (earlier with years of service); staff see the agency release time (null). */
 async function ownOpening(actor: Actor, tx: Tx): Promise<{ hireDate: string | null } | null> {
   return isStaff(actor) ? null : { hireDate: await hireDateOf(tx, actor.userId) };
@@ -303,8 +306,9 @@ export async function detailCards(
   now: Date = new Date(),
   opts: { keepStarted?: boolean } = {},
 ): Promise<{ cards: JobCard[]; truncated: boolean; hiddenBySchedule: number; gone: MyDetail[] }> {
-  // With My details only, the person's canceled or removed sign-ups stay listed (30 days) with the reason.
-  const gone = f.mine ? (await myDetails(actor, tx, now, range)).filter((d) => d.reason !== null) : [];
+  // With My details only, the person's canceled or removed sign-ups stay listed (30 days) with the reason. A canceled
+  // detail does not, apart from a vendor manager's own vendors' (owner decisions 2026-12-10).
+  const gone = f.mine ? (await myDetails(actor, tx, now, range)).filter((d) => d.reason !== null && (d.job.state !== "canceled" || seesCanceled(actor, d.job.vendorId))) : [];
   let to = range.to;
   if (f.week) {
     const s = await getSettings(tx);
@@ -375,7 +379,8 @@ export async function filterOptions(actor: Actor, tx: Tx, range: DetailRange): P
     types,
     locations: locIds.length ? await tx.select({ id: vendorLocations.id, name: vendorLocations.name }).from(vendorLocations).where(inArray(vendorLocations.id, locIds)).orderBy(asc(vendorLocations.name)) : [],
     people: roster,
-    statuses: CAL_STATUSES.filter((s) => s !== "requested"),
+    // Only a vendor manager has canceled details to filter for (their own vendors').
+    statuses: CAL_STATUSES.filter((s) => s !== "requested" && (s !== "canceled" || !!actor.managedVendorIds?.length)),
   };
 }
 

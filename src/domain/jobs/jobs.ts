@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNull, lt, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, auditLog, hiddenVendors, invoices, jobAttachments, jobChangeRequests, jobPositions, jobs, jobTypes, positionTypes, qualifications, ranks, signupRequests, spotGiveaways, spotOffers, vendorLocations, users, vendorRestrictions, vendors } from "@/db/schema";
 import type { Actor } from "../actor";
@@ -1259,7 +1259,13 @@ function filterConds(actor: Actor, tx: Tx, filter: JobFilter): SQL[] {
   const managed = actor.role === "personnel" ? [...(actor.managedVendorIds ?? [])] : [];
   // A vendor manager also sees their vendors' held details in the lists (owner decision 2026-11-27); requests stay on Manage.
   const theirVendors = managed.length ? inArray(jobs.vendorId, managed) : undefined;
-  if (actor.role === "personnel") conds.push(notInArray(jobs.state, HIDDEN_FROM_PERSONNEL));
+  if (actor.role === "personnel") {
+    conds.push(notInArray(jobs.state, HIDDEN_FROM_PERSONNEL));
+    // Canceled details stay off personnel lists, except a vendor manager's own vendors' (owner decisions 2026-12-10);
+    // the detail itself still opens from an alert or invoice link.
+    const live = ne(jobs.state, "canceled");
+    conds.push(theirVendors ? or(live, theirVendors)! : live);
+  }
   if (filter.typeIds?.length) conds.push(inArray(jobs.typeId, filter.typeIds));
   if (filter.vendorIds?.length) conds.push(inArray(jobs.vendorId, filter.vendorIds));
   const q = filter.text?.trim();

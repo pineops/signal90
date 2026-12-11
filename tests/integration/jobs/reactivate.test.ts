@@ -206,8 +206,10 @@ describe("reactivate a canceled detail", () => {
     const hidden = { cancelReason: null, canceledAt: null, canceledByVendor: false };
     const seen = async (actor: Actor) => {
       const one = pick(await s.f.run((tx) => getJob(actor, tx, s.job.id)));
-      const listed = (await s.f.run((tx) => listJobs(actor, tx, window, 1))).find((j) => j.id === s.job.id)!;
-      expect(pick(listed)).toEqual(one);
+      const listed = (await s.f.run((tx) => listJobs(actor, tx, window, 1))).find((j) => j.id === s.job.id);
+      // A canceled detail stays off deputies' lists (owner decision 2026-12-10); it still opens from an alert.
+      if (actor.role === "personnel" && one.cancelReason !== null) expect(listed).toBeUndefined();
+      else expect(pick(listed!)).toEqual(one);
       return one;
     };
     // Canceled now: everyone who can read it sees why.

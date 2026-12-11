@@ -5,6 +5,7 @@
 - To-do: a new Lifted sign-up locks list shows each lifted billing lock, and End or shorten ends a lift now or gives it an earlier end, with a reason kept in the audit log.
 - New details: choosing the vendor fills Notes for deputies with the vendor's notes, ready to edit. Notes you typed stay if you change the vendor.
 - Vendors: coordinators can set a vendor's minimum billable time on the vendor form, and the vendor's request form shows it; left blank, the agency minimum applies. A change applies from now on: the vendor's open details, billed ones not yet paid or closed included, keep the minimum they had.
+- Details, Calendar and Map: deputies no longer see canceled details; the alert still opens the detail and says why it was canceled. A vendor manager still sees their own vendors' canceled details.
 - Vendor requests: when vendors cannot set the rate, the request form says the agency sets the hourly rate, and a vendor's request that still carries a rate is refused with a plain message instead of losing the rate. A rate a coordinator enters on a vendor request is kept.
 - Vendor requests: a requested detail whose rate differs from the vendor's default shows that rate on its Vendor request card.
 - Invoices: Send now and Resend are refused while outgoing email is paused, with a message that says so.
