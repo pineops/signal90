@@ -1,9 +1,14 @@
 import { beforeAll, describe, expect, test } from "vitest";
+import { eq } from "drizzle-orm";
 import { bearer, call, sessionToken, useApiDb } from "./helpers";
 import { makeUser } from "../users/helpers";
+import { addressReviews, auditLog, users } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { createApiKey } from "@/domain/api-keys/api-keys";
+import { updateSettings } from "@/domain/settings/settings";
+import { cleanMailingAddress, updateOwnContact } from "@/domain/users/contact";
 import { GET as listUsers, POST as createUser } from "@/app/api/v1/users/route";
+import { PATCH as patchUser } from "@/app/api/v1/users/[id]/route";
 import { GET as openapi } from "@/app/api/v1/openapi.json/route";
 
 describe("the assistant coordinator role in the API", () => {
@@ -43,5 +48,58 @@ describe("the assistant coordinator role in the API", () => {
     expect(text).toContain("assistant_coordinator");
     expect(JSON.stringify(doc.paths["/api/v1/users/{id}"].patch.requestBody)).toContain("assistant_coordinator");
     expect(JSON.stringify(doc.paths["/api/v1/users/bulk"].post.requestBody)).toContain("assistant_coordinator");
+  });
+});
+
+/** Owner decision 10: a mailing address sent through PATCH /users/{id} follows the same rules as the person's page. */
+describe("a mailing address changed through PATCH /users/{id}", () => {
+  const get = useApiDb();
+  let admin: Actor;
+  let adminKey: string;
+  let assistant: Actor;
+  let assistantToken: string;
+
+  beforeAll(async () => {
+    const db = get().db;
+    admin = (await makeUser(db, "admin", "ma-admin@example.test")).actor;
+    adminKey = (await db.transaction((tx) => createApiKey(admin, tx, { name: "Mailing address", scopes: ["read", "write"] }))).key;
+    assistant = (await makeUser(db, "assistant_coordinator", "ma-assistant@example.test")).actor;
+    assistantToken = await sessionToken(db, assistant.userId);
+  });
+
+  const patch = (token: string, id: string, body: unknown) =>
+    call(patchUser, `/api/v1/users/${id}`, { method: "PATCH", headers: { ...bearer(token), "content-type": "application/json" }, body: JSON.stringify(body), params: { id } });
+  const stored = async (id: string) => (await get().db.select().from(users).where(eq(users.id, id)))[0];
+  const selfEdit = (on: boolean) => get().db.transaction((tx) => updateSettings(admin, tx, { staffAddressSelfEdit: on }));
+
+  test("an assistant's own address is refused while staff address self-edit is off; an unchanged one passes", async () => {
+    await get().db.update(users).set({ mailingAddress: "1 First St, Springfield, IL 62701" }).where(eq(users.id, assistant.userId));
+    await selfEdit(false);
+    try {
+      const res = await patch(assistantToken, assistant.userId, { mailingAddress: "2 Second St, Springfield, IL 62701" });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error.message).toBe("Your coordinator manages your mailing address.");
+      expect((await stored(assistant.userId)).mailingAddress).toBe("1 First St, Springfield, IL 62701");
+      const echo = await patch(assistantToken, assistant.userId, { name: "Ma Assistant", mailingAddress: "1 First St, Springfield, IL 62701" });
+      expect(echo.status, await echo.clone().text()).toBe(200);
+    } finally {
+      await selfEdit(true);
+    }
+  });
+
+  test("a coordinator's change is cleaned, audited and closes an open review as corrected", async () => {
+    const deputy = (await makeUser(get().db, "personnel", "ma-deputy@example.test")).actor;
+    await get().db.transaction((tx) => updateOwnContact(deputy, tx, { phone: null, mailingAddress: "7 Wrong St", mailingCheck: "kept" }));
+    const typed = "7 right sample st, miami, FL 33100";
+    const res = await patch(adminKey, deputy.userId, { mailingAddress: typed });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const cleaned = cleanMailingAddress(typed);
+    expect(cleaned).not.toBe(typed);
+    expect((await stored(deputy.userId)).mailingAddress).toBe(cleaned);
+    expect((await res.json()).data.mailingAddress).toBe(cleaned);
+    const [review] = await get().db.select().from(addressReviews).where(eq(addressReviews.userId, deputy.userId));
+    expect(review.outcome).toBe("corrected");
+    const actions = (await get().db.select().from(auditLog).where(eq(auditLog.entityId, deputy.userId))).map((a) => a.action);
+    expect(actions).toContain("user.contact_update");
   });
 });

@@ -18,6 +18,7 @@ import { shiftChoiceText } from "../shifts/manage";
 import { endOpenShiftRequests } from "../shifts/shift-request-end";
 import { cleanMailingAddress } from "./contact";
 import { endOpenHireDateRequests } from "./hire-date";
+import { updateMailingAddressFor } from "./staff-access";
 import { parseLastDay, signupsAfter, unbilledWork, unpaidInvoices, type DepartureChecklist, type DepartureInvoice, type DepartureSignup, type DepartureUnbilled } from "./departure";
 
 export type User = typeof users.$inferSelect;
@@ -199,8 +200,13 @@ async function checkedRole(actor: Actor, tx: Tx, before: User, role: Role): Prom
 /** `audit` ties the entry to a bulk change and carries its reason (rank and role changes from Users and the access review). */
 export async function updateUser(actor: Actor, tx: Tx, id: string, input: UpdateUserInput, audit: { bulkId?: string; reason?: string } = {}): Promise<User> {
   assertCan(actor, "user.manage");
-  const before = await getUserOrThrow(tx, id);
+  let before = await getUserOrThrow(tx, id);
   assertCanTouchRole(actor, before.role);
+  if (input.mailingAddress !== undefined && cleanMailingAddress(input.mailingAddress) !== before.mailingAddress) {
+    // The Users page's rules: the own-address lock, cleaning, its own audit entry and the address review.
+    await updateMailingAddressFor(actor, tx, id, input.mailingAddress);
+    before = await getUserOrThrow(tx, id);
+  }
   const patch: Partial<typeof users.$inferInsert> = {};
   if (input.name !== undefined) {
     const name = input.name.trim();
@@ -216,7 +222,6 @@ export async function updateUser(actor: Actor, tx: Tx, id: string, input: Update
   }
   if (input.phone !== undefined) patch.phone = cleanChangedPhone(input.phone, before.phone);
   if (input.badgeNumber !== undefined) patch.badgeNumber = input.badgeNumber;
-  if (input.mailingAddress !== undefined) patch.mailingAddress = input.mailingAddress;
   if (!Object.keys(patch).length) return before;
 
   const [after] = await tx.update(users).set(patch).where(eq(users.id, id)).returning();
