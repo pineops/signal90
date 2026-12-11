@@ -236,6 +236,7 @@ async function saveAddressOnUpdate(actor: Actor, tx: Tx, before: User, address: 
 /** `audit` ties the entry to a bulk change and carries its reason (rank and role changes from Users and the access review). */
 export async function updateUser(actor: Actor, tx: Tx, id: string, input: UpdateUserInput, audit: { bulkId?: string; reason?: string } = {}): Promise<User> {
   assertCan(actor, "user.manage");
+  if (input.role !== undefined && input.role !== "admin") await lockAdminsIfAdmin(tx, id);
   let before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   const patch: Partial<typeof users.$inferInsert> = {};
@@ -277,8 +278,25 @@ async function endShiftRequestOffPersonnel(actor: Actor, tx: Tx, before: User, a
  * The active admin rows are locked, so two admins demoting each other at once cannot both pass.
  */
 async function assertAnotherAdmin(tx: Tx, leavingId: string): Promise<void> {
-  const admins = await tx.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.active, true))).for("update");
-  if (!admins.some((a) => a.id !== leavingId)) throw new ValidationError("At least one active admin is needed. Make someone else an admin first.");
+  if (!(await lockActiveAdmins(tx)).some((id) => id !== leavingId)) throw new ValidationError("At least one active admin is needed. Make someone else an admin first.");
+}
+
+/**
+ * Locks every active admin row, in id order, and returns their ids. A change that may take away an admin (a role
+ * change or deactivation of one) takes this before the person's own row, so two such changes never deadlock.
+ */
+async function lockActiveAdmins(tx: Tx): Promise<string[]> {
+  const admins = await tx.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.active, true))).orderBy(asc(users.id)).for("update");
+  return admins.map((a) => a.id);
+}
+
+/**
+ * Takes the admin lock (lockActiveAdmins) when the person is an active admin now. Unlocked: it only picks the lock
+ * order. The last-admin check runs again on the locked row, so a role that changed in between is still checked.
+ */
+async function lockAdminsIfAdmin(tx: Tx, id: string): Promise<void> {
+  const [row] = await tx.select({ role: users.role, active: users.active }).from(users).where(eq(users.id, id));
+  if (row?.role === "admin" && row.active) await lockActiveAdmins(tx);
 }
 
 export type DeactivateInput = { reason: string; lastDay: string };
@@ -292,6 +310,7 @@ async function checkDeparture(actor: Actor, tx: Tx, id: string, input: Partial<D
   const last = parseLastDay(input.lastDay, now);
   // Removing their sign-ups takes the person's lock, which comes before their row as everywhere (see lockUser).
   await lockUser(tx, id);
+  await lockAdminsIfAdmin(tx, id);
   const before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   if (before.id === actor.userId) throw new ValidationError("You cannot deactivate your own account.");
