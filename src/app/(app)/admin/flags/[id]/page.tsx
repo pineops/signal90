@@ -27,7 +27,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 function HolderAction({ holder: h, flag, actor }: Readonly<{ holder: FlagRecord["holders"][number]; flag: FlagRecord["flag"]; actor: Actor }>) {
   if (h.canChange) return <RevokeFlag userId={h.userId} qualificationId={flag.id} label={`${flag.name} from ${h.name}`} />;
   if (h.userId === actor.userId) return <OwnRequestNote text="Another coordinator or assistant coordinator changes your flags." />;
-  return <span className="text-sm text-muted">Admin account</span>;
+  // A coordinator is refused only an admin's account; an assistant coordinator a coordinator's too.
+  return <span className="text-sm text-muted">{actor.role === "assistant_coordinator" ? "Coordinator or admin account" : "Admin account"}</span>;
 }
 
 /** Who holds one flag; grant it to someone or revoke it. */

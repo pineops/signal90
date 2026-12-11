@@ -7,16 +7,20 @@ import { PageTitle } from "../../_personnel/TabLinks";
 import { dateLabel, plural } from "../../_personnel/format";
 import { CountSection, OwnRequestNote, Row, Rows } from "../../coordinate/_coordinator/ui";
 import { isAgencyStaff } from "@/domain/auth/roles";
+import type { Actor } from "@/domain/actor";
 import { managementActor } from "../_admin/session";
 import { AddFlag, FlagList, FlagRequestActions } from "../_admin/lists";
 
 export const metadata: Metadata = { title: "Special flags" };
 
-/** Approve and Deny, or who decides the request instead: someone else for the viewer's own, an admin for an admin's. */
-function flagActions(r: FlagRequestRow, viewerId: string) {
+/**
+ * Approve and Deny, or who decides the request instead: someone else for the viewer's own, an admin for an admin's,
+ * and for an assistant coordinator a coordinator or admin for a coordinator's.
+ */
+function flagActions(r: FlagRequestRow, viewer: Actor) {
   if (r.canDecide) return <FlagRequestActions id={r.id} who={r.userName} />;
-  if (r.userId === viewerId) return <OwnRequestNote />;
-  return <span className="text-sm text-muted">An admin decides this one</span>;
+  if (r.userId === viewer.userId) return <OwnRequestNote />;
+  return <span className="text-sm text-muted">{viewer.role === "assistant_coordinator" ? "A coordinator or admin decides this one" : "An admin decides this one"}</span>;
 }
 
 /**
@@ -39,7 +43,7 @@ export default async function FlagsPage() {
                 title={`${r.userName} asks for ${r.flagName}`}
                 href={`/admin/users/${r.userId}`}
                 meta={`Asked ${dateLabel(r.createdAt)}`}
-                actions={flagActions(r, actor.userId)}
+                actions={flagActions(r, actor)}
               >
                 {r.note ? <p className="m-0 text-body">{r.note}</p> : null}
               </Row>

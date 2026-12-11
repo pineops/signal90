@@ -6,7 +6,7 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { makeUser } from "./helpers";
 import { setupFixture } from "../assignments/helpers";
-import { assignments, files, invoices, qualifications, userQualifications, users, w9s } from "@/db/schema";
+import { assignments, files, invoices, qualificationRequests, qualifications, userQualifications, users, w9s } from "@/db/schema";
 import type { Tx } from "@/db/client";
 import type { Actor } from "@/domain/actor";
 import { flagRecord } from "@/domain/admin/views";
@@ -43,6 +43,7 @@ const { default: PaymentsPage } = await import("@/app/(app)/coordinate/payments/
 const { default: UserPage } = await import("@/app/(app)/admin/users/[id]/page");
 const { default: FlagPage } = await import("@/app/(app)/admin/flags/[id]/page");
 const { default: TodoPage } = await import("@/app/(app)/coordinate/page");
+const { default: FlagsPage } = await import("@/app/(app)/admin/flags/page");
 
 describe("an assistant coordinator's own record on the staff screens", () => {
   const get = useTestDb();
@@ -176,5 +177,18 @@ describe("an assistant coordinator's own record on the staff screens", () => {
     expect(html).toContain(`aria-label="Approve address, ${(await nameOf(other))}"`);
     expect(html).not.toContain(`aria-label="Approve address, ${(await nameOf(asst))}"`);
     expect(html).toContain("Another coordinator or assistant coordinator decides your request.");
+  });
+
+  test("the flag pages say a coordinator or admin decides for a coordinator's flag, to an assistant", async () => {
+    const asst = await assistant();
+    const held = await flag("Coordinator holds it", [f.coord]);
+    await get().db.insert(qualificationRequests).values({ userId: f.coord.userId, qualificationId: await flag("Coordinator asked", []) });
+    as(asst);
+    const page = await flagPage(held);
+    expect(page).toContain("Coordinator or admin account");
+    expect(page).not.toContain(">Admin account<");
+    const list = renderToStaticMarkup(await FlagsPage());
+    expect(list).toContain("A coordinator or admin decides this one");
+    expect(list).not.toContain("An admin decides this one");
   });
 });

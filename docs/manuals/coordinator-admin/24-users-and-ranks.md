@@ -40,7 +40,7 @@ Only admins change anyone to or from admin, only coordinators and admins give or
 
 1. Open **Management**, then **Special flags**. **Flags** lists each flag with how many people hold it.
 2. To add one, enter the **Flag name** under **Add a flag** and choose **Add flag**.
-3. Open a flag to see **People who hold it**. Under **Grant this flag**, pick the **Person** and choose **Grant flag**. **Revoke** beside a person takes it away. Only admins change an admin's flags; coordinators see **Admin account** there. Assistant coordinators grant flags to deputies and other assistant coordinators, never to themselves, and cannot add or remove flag types.
+3. Open a flag to see **People who hold it**. Under **Grant this flag**, pick the **Person** and choose **Grant flag**. **Revoke** beside a person takes it away. Only admins change an admin's flags; coordinators see **Admin account** there. Assistant coordinators grant flags to deputies and other assistant coordinators, never to themselves, and cannot add or remove flag types. They see **Coordinator or admin account** beside a coordinator or admin.
 
 Deputies can ask for a flag on their **Profile**. Each request shows under **Flag requests** on **To-do**, and **Special flags** shows how many wait. Choose **Grant**, or **Deny** with an optional **Reason** that the deputy sees on their Profile, then **Deny request**. On **Special flags** the buttons are **Approve** and **Deny**, and a **Reason for denying** is required there.
 
