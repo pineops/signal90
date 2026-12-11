@@ -30,6 +30,8 @@ export async function suspendUser(actor: Actor, tx: Tx, id: string, input: Suspe
   if (!reason) throw new ValidationError("A reason is required.");
   const now = new Date();
   if (input.until && input.until.getTime() <= now.getTime()) throw new ValidationError("The end date must be in the future.");
+  // Removing sign-ups takes the person's lock, which comes before their row as in assignPerson (see lockUser).
+  if (input.removeFutureAssignments) await lockUser(tx, id);
   const before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   if (input.removeFutureAssignments) await assertMayTakeOff(actor, tx, id);
@@ -58,7 +60,6 @@ export async function suspendUser(actor: Actor, tx: Tx, id: string, input: Suspe
   });
 
   if (input.removeFutureAssignments) {
-    await lockUser(tx, id);
     const future = await tx
       .select({ id: assignments.id })
       .from(assignments)
