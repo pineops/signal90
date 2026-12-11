@@ -275,7 +275,11 @@ export default async function VendorPage({ params, searchParams }: Readonly<Prop
                         {r.own ? "You are restricted. The reason is kept from you" : r.reason}, {dateLabel(r.createdAt)}.{r.placedBy ? ` Placed by ${r.placedBy}.` : ""}
                       </span>
                     </span>
-                    <LiftRestriction restrictionId={r.id} name={r.userName} />
+                    {r.own ? (
+                      <span className="text-sm text-muted">Another assistant coordinator, a coordinator or an admin lifts it.</span>
+                    ) : (
+                      <LiftRestriction restrictionId={r.id} name={r.userName} />
+                    )}
                   </li>
                 ))}
               </ul>
