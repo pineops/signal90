@@ -4,12 +4,14 @@ import { useEmailQueue } from "../../setup/email-queue";
 import { waitForLockWaits } from "../../setup/lock-wait";
 import { HOUR, setupFixture } from "../assignments/helpers";
 import { makeUser } from "./helpers";
-import { assignments } from "@/db/schema";
+import { eq } from "drizzle-orm";
+import { assignments, spotGiveaways, users } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { assignPerson } from "@/domain/assignments/coordinator";
 import { assignReplacement, offerSpot } from "@/domain/assignments/giveaway";
 import { lockUser } from "@/domain/assignments/signup";
-import { getUserForUpdate } from "@/domain/users/users";
+import { runBulk } from "@/domain/users/bulk";
+import { getUserForUpdate, updateUser } from "@/domain/users/users";
 
 /** An assistant's assign locks everyone offering a spot on the position with the person assigned, in one id order. */
 describe("two assistants assigning onto offered spots at once", () => {
@@ -77,5 +79,64 @@ describe("two assistants assigning onto offered spots at once", () => {
       results = Promise.all([first, second]);
     });
     expect(await results).toEqual(["assigned", "assigned"]);
+  });
+
+  /**
+   * A role change takes the active admins before the person's row. When an admin also offers a spot on the position,
+   * an assistant's assign reads that admin's role after the person's, so the role change takes the person's own lock
+   * first. Runs `change` on the giver who sorts first while another admin's row is held, then the assign.
+   */
+  async function promotedWhileAssigning(change: (admin: Actor, giverId: string) => Promise<unknown>) {
+    const { db } = get();
+    // The giver to change, an admin who offers a spot, and an admin whose row is held, in id order.
+    const [giver, adminGiver, held] = await deputies(3);
+    await db.update(users).set({ role: "admin" }).where(eq(users.id, adminGiver.userId));
+    await db.update(users).set({ role: "admin" }).where(eq(users.id, held.userId));
+    const admin = (await makeUser(db, "admin", `oslo-admin${seq++}@example.test`)).actor;
+    const { job, positionId } = await f.mkJob({ count: 2 });
+    const now = new Date(job.startAt.getTime() - 72 * HOUR);
+    // The admin's offer is the older one, so the assign takes it over.
+    for (const [g, at] of [[adminGiver, new Date(now.getTime() - HOUR)], [giver, now]] as const) {
+      const [a] = await db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: g.userId, status: "signed_up" }).returning();
+      await db.insert(spotGiveaways).values({ assignmentId: a.id, jobPositionId: positionId, reason: "Family event", createdAt: at });
+    }
+    const [one, taker] = [await assistant(), await f.person()];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let taken!: () => void;
+    const rowHeld = new Promise<void>((resolve) => (taken = resolve));
+    const holder = db.transaction(async (tx) => {
+      await getUserForUpdate(tx, held.userId);
+      taken();
+      await gate;
+    });
+    let changed: Promise<unknown> | undefined;
+    let assigned: Promise<unknown> | undefined;
+    try {
+      await rowHeld;
+      changed = settle(change(admin, giver.userId));
+      await waitForLockWaits(db, 1);
+      assigned = settle(f.run((t) => assignPerson(one, t, positionId, taker.userId, { notify: false, now })));
+      await waitForLockWaits(db, 2);
+    } finally {
+      release();
+      await Promise.allSettled([holder, changed, assigned]);
+    }
+    return Promise.all([changed, assigned]);
+  }
+
+  test("promoting a giver while an assistant assigns onto their position never deadlocks", async () => {
+    const promote = (admin: Actor, id: string) => get().db.transaction((tx) => updateUser(admin, tx, id, { role: "assistant_coordinator" }));
+    expect(await promotedWhileAssigning(promote)).toEqual(["assigned", "assigned"]);
+  });
+
+  test("promoting a giver in a bulk change while an assistant assigns onto their position never deadlocks", async () => {
+    const { db } = get();
+    const runTx = <T>(fn: Parameters<typeof db.transaction<T>>[0]) => db.transaction(fn);
+    const promote = async (admin: Actor, id: string) => {
+      const r = await runBulk(admin, runTx, [id], { kind: "role", role: "assistant_coordinator", reason: "Promoted" });
+      if (r.skipped.length) throw new Error(r.skipped[0].reason);
+    };
+    expect(await promotedWhileAssigning(promote)).toEqual(["assigned", "assigned"]);
   });
 });

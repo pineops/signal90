@@ -239,8 +239,8 @@ async function saveAddressOnUpdate(actor: Actor, tx: Tx, before: User, address: 
 /** `audit` ties the entry to a bulk change and carries its reason (rank and role changes from Users and the access review). */
 export async function updateUser(actor: Actor, tx: Tx, id: string, input: UpdateUserInput, audit: { bulkId?: string; reason?: string } = {}): Promise<User> {
   assertCan(actor, "user.manage");
-  // Every role change takes the active admins before the person's row (see lockActiveAdmins).
-  const admins = input.role === undefined ? [] : await lockActiveAdmins(tx);
+  // Every role change takes the person's lock and the active admins before the person's row (see lockForRoleChange).
+  const admins = input.role === undefined ? [] : await lockForRoleChange(tx, id);
   let before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   const patch: Partial<typeof users.$inferInsert> = {};
@@ -301,6 +301,15 @@ export async function lockActiveAdmins(tx: Tx): Promise<string[]> {
     .orderBy(asc(users.id))
     .for("no key update");
   return admins.map((a) => a.id);
+}
+
+/**
+ * What a role change takes before the person's row: the person's lock (an assign onto an offered spot holds it while
+ * reading the role of an admin who offers one there), then the active admins. Returns the admins' ids.
+ */
+export async function lockForRoleChange(tx: Tx, userId: string): Promise<string[]> {
+  await lockUser(tx, userId);
+  return lockActiveAdmins(tx);
 }
 
 export type DeactivateInput = { reason: string; lastDay: string };
