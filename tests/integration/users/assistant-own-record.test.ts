@@ -351,6 +351,32 @@ describe("an assistant coordinator's own record", () => {
     expect(await status(deputys.id)).toBe("canceled");
   });
 
+  test("approving a sign-up request that would push an assistant's offered spot off is refused; a coordinator's approval goes through", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const peer = await assistant();
+    const OFF = "A coordinator or admin takes an assistant coordinator off a detail.";
+    const status = async (id: string) => (await db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, id)))[0].s;
+    /** A full one-spot detail whose holder offers it, and a deputy's request for it (they work a shift that overlaps). */
+    const offeredAndRequested = async (holder: Actor) => {
+      const d = await detail();
+      const [a] = await db.insert(assignments).values({ jobId: d.job.id, jobPositionId: d.positionId, userId: holder.userId, status: "signed_up" }).returning();
+      await f.run((tx) => offerSpot(holder, tx, a.id, "Family event", d.now));
+      const deputy = await f.person();
+      await onWorkShift(deputy);
+      const req = await f.run(async (tx) => requestSignup(deputy, tx, d.positionId, { warningVersion: await wv(), now: d.now }));
+      return { held: a.id, req: req.id, now: d.now };
+    };
+    const peers = await offeredAndRequested(peer);
+    await expect(f.run((tx) => approveSignupRequest(asst, tx, peers.req, {}, peers.now))).rejects.toThrow(OFF);
+    expect(await status(peers.held)).toBe("signed_up");
+    await expect(f.run((tx) => approveSignupRequest(f.coord, tx, peers.req, {}, peers.now))).resolves.toMatchObject({ outcome: "approved" });
+    expect(await status(peers.held)).toBe("canceled");
+    const deputys = await offeredAndRequested(await f.person());
+    await expect(f.run((tx) => approveSignupRequest(asst, tx, deputys.req, {}, deputys.now))).resolves.toMatchObject({ outcome: "approved" });
+    expect(await status(deputys.held)).toBe("canceled");
+  });
+
   test("an offer opened while an assistant's plain assign waits is not pushed off; the assign asks for a retry", async () => {
     const { db } = get();
     const asst = await assistant();

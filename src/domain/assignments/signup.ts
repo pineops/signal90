@@ -466,14 +466,15 @@ export type SignUpForInput = {
 
 /**
  * Signs `req.userId` up the way `signUp` does, minus the checks named in `waive`, for a coordinator approving a
- * sign-up request. The assignment stores the waived checks so later planned-time checks skip them too.
+ * sign-up request. The assignment stores the waived checks so later planned-time checks skip them too. `mayReplace`
+ * (from offeredSpotGuard) refuses taking over a giver's spot the approver may not take them off.
  */
-export async function signUpFor(actor: Actor, tx: Tx, req: SignUpForInput, now: Date): Promise<Assignment> {
+export async function signUpFor(actor: Actor, tx: Tx, req: SignUpForInput, now: Date, mayReplace?: (giverId: string) => void): Promise<Assignment> {
   assertCan(actor, "signupRequest.decide");
-  return signUpBody(actor, tx, req, now);
+  return signUpBody(actor, tx, req, now, mayReplace);
 }
 
-async function signUpBody(actor: Actor, tx: Tx, req: SignUpForInput & { jobId?: string }, now: Date): Promise<Assignment> {
+async function signUpBody(actor: Actor, tx: Tx, req: SignUpForInput & { jobId?: string }, now: Date, mayReplace?: (giverId: string) => void): Promise<Assignment> {
   const { userId, waive } = req;
   await lockUser(tx, userId);
   const { position, job } = await loadLocked(tx, req.jobPositionId, req.jobId, actor);
@@ -509,7 +510,7 @@ async function signUpBody(actor: Actor, tx: Tx, req: SignUpForInput & { jobId?: 
   await endOpenWatches(tx, actor, job.id, now, userId);
   const after = req.requestId ? { ...row, requestId: req.requestId, waived: waive } : row;
   await recordAudit(tx, { actor, action: "assignment.signup", entityType: "assignment", entityId: row.id, before: null, after });
-  await takeOverOffered(actor, tx, job, position, row, now);
+  await takeOverOffered(actor, tx, job, position, row, now, { mayReplace });
   return row;
 }
 

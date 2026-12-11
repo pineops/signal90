@@ -2,6 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { jobPositions, jobs, positionTypes, signupRequests, users } from "@/db/schema";
 import type { Actor } from "../actor";
+import { offeredSpotGuard } from "../assignments/coordinator";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
 import { actsAsDeputyOnOwnRecord, assertNotOwnRequest } from "../auth/roles";
@@ -201,9 +202,9 @@ const OFFER_HOLDS_SPOT = "A backup has this spot on offer right now. Try again o
  * offer leaves the request open. Being on the detail already is thrown as it is: it may come from the insert's unique
  * backstop, which aborts the transaction.
  */
-async function signUpApproved(actor: Actor, tx: Tx, input: SignUpForInput, now: Date): Promise<Assignment | EndReason> {
+async function signUpApproved(actor: Actor, tx: Tx, input: SignUpForInput, now: Date, mayReplace?: (giverId: string) => void): Promise<Assignment | EndReason> {
   try {
-    return await signUpFor(actor, tx, input, now);
+    return await signUpFor(actor, tx, input, now, mayReplace);
   } catch (e) {
     if (!(e instanceof RuleViolation) || e.checks.some((c) => c.check === "already_on_job")) throw e;
     if (e.checks.includes(OFFER_GATE)) throw new ValidationError(OFFER_HOLDS_SPOT);
@@ -247,11 +248,15 @@ async function requestStanding(tx: Tx, request: SignupRequest, job: Job, positio
 export async function approveSignupRequest(actor: Actor, tx: Tx, id: string, input: { note?: string }, now: Date = new Date()): Promise<ApproveOutcome> {
   assertCan(actor, "signupRequest.decide");
   const decisionNote = cleanNote(input.note);
-  const [peek] = await tx.select({ userId: signupRequests.userId, jobId: signupRequests.jobId }).from(signupRequests).where(eq(signupRequests.id, id));
+  const [peek] = await tx
+    .select({ userId: signupRequests.userId, jobId: signupRequests.jobId, jobPositionId: signupRequests.jobPositionId })
+    .from(signupRequests)
+    .where(eq(signupRequests.id, id));
   if (!peek) throw new NotFoundError("Request not found.");
   assertNotOwnRequest(actor, peek.userId);
-  // Lock order everywhere: the person, then the job, then the request.
-  await lockUser(tx, peek.userId);
+  // Lock order everywhere: the person, then the job, then the request. The approval can take over an offered spot,
+  // so the givers there are locked with the person, and the removal rule applies to them (see offeredSpotGuard).
+  const mayReplace = await offeredSpotGuard(actor, tx, peek.jobPositionId, peek.userId);
   const job = await lockJob(tx, peek.jobId);
   const request = await lockOpenRequest(tx, id);
   const settings = await getSettings(tx);
@@ -266,7 +271,8 @@ export async function approveSignupRequest(actor: Actor, tx: Tx, id: string, inp
   if ("wait" in standingNow) throw new ValidationError(standingNow.wait);
 
   const { planned, waive, waivedFlagIds } = standingNow;
-  const assignment = await signUpApproved(actor, tx, { userId: request.userId, jobPositionId: position.id, planned, warningVersion: request.warningVersion, waive, waivedFlagIds, requestId: request.id }, now);
+  const signupInput = { userId: request.userId, jobPositionId: position.id, planned, warningVersion: request.warningVersion, waive, waivedFlagIds, requestId: request.id };
+  const assignment = await signUpApproved(actor, tx, signupInput, now, mayReplace);
   if (typeof assignment === "string") return end(assignment);
   const [after] = await tx
     .update(signupRequests)
