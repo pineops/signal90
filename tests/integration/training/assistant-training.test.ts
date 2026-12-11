@@ -119,16 +119,32 @@ describe("training mode for assistant coordinators", () => {
     // Someone practicing as Admin promotes the shared deputy account: a change made only in the training database.
     await tdb.update(users).set({ role: "admin" }).where(eq(users.email, deputyEmail));
     try {
-      // Never live data: the session keeps practicing on the account as it is now.
+      // Never live data: the session keeps practicing on the account, and never above the role it practices.
       const ctx = (await contextForSession(session))!;
       expect(ctx).toMatchObject({ mode: "training", practiceRole: "deputy" });
       expect(ctx.actor.userId).not.toBe(asst.userId);
-      expect(ctx.actor.role).toBe("admin");
+      expect(ctx.actor.role).toBe("personnel");
       const other = await newSession(asst.userId);
       await expect(liveDb.transaction((tx) => switchMode(asst, tx, other.id, "training", "deputy"))).rejects.toBeInstanceOf(ValidationError);
       expect((await liveDb.select({ mode: sessions.mode }).from(sessions).where(eq(sessions.id, other.id)))[0].mode).toBe("live");
     } finally {
       await tdb.update(users).set({ role: "personnel" }).where(eq(users.email, deputyEmail));
+    }
+  });
+
+  test("an assistant practicing as an assistant gains nothing when a trainer promotes the shared practice account", async () => {
+    const tdb = dbFor("training");
+    const email = PRACTICE_USER_EMAILS.assistant_coordinator;
+    const session = await newSession(asst.userId);
+    await liveDb.transaction((tx) => switchMode(asst, tx, session.id, "training", "assistant_coordinator"));
+    await tdb.update(users).set({ role: "admin" }).where(eq(users.email, email));
+    try {
+      const ctx = (await contextForSession(session))!;
+      expect(ctx).toMatchObject({ mode: "training", practiceRole: "assistant_coordinator" });
+      expect(ctx.actor.role).toBe("assistant_coordinator");
+      await expect(ctx.run((ttx) => resetTrainingData(ctx.actor, ttx))).rejects.toThrow(ForbiddenError);
+    } finally {
+      await tdb.update(users).set({ role: "assistant_coordinator" }).where(eq(users.email, email));
     }
   });
 

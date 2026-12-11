@@ -82,9 +82,10 @@ export async function practiceActor(tx: Tx, role: PracticeRole): Promise<Actor |
  * The context for a signed-in session (null when the person is not active). Training applies only to staff, only as a
  * role their current role may practice as (a coordinator practicing as Admin who is made an assistant is back on
  * live), only where a training database is configured, and only while its demo user exists; anything else is live.
- * A demo account whose role was changed inside training keeps the session in training on that account as it is:
- * a change made only in the training database never sends a session to live data. switchMode refuses to start
- * training on such an account.
+ * A demo account whose role was changed inside training keeps the session in training on that account, acting with
+ * the practice role's own role: a change made only in the training database never sends a session to live data, and
+ * never lifts a session above the role the person may practice. switchMode refuses to start training on such an
+ * account.
  */
 export async function contextForSession(session: { id: string; userId: string }): Promise<RequestContext | null> {
   const { user, row } = await liveDb.transaction(async (tx) => ({
@@ -95,7 +96,8 @@ export async function contextForSession(session: { id: string; userId: string })
   const practice = row.practiceRole;
   if (row.mode === "training" && practice && can(user, "training.switch") && practiceRolesFor(user.role).includes(practice) && trainingConfigured()) {
     const run = runnerFor("training");
-    const actor = await run((tx) => demoAccount(tx, practice));
+    const demo = await run((tx) => demoAccount(tx, practice));
+    const actor = demo ? { ...demo, role: PRACTICE_ACCOUNT_ROLE[practice] } : null;
     if (actor) return { sessionId: session.id, user, actor, mode: "training", practiceRole: practice, run };
   }
   return { sessionId: session.id, user, actor: user, mode: "live", practiceRole: null, run: runnerFor("live") };
