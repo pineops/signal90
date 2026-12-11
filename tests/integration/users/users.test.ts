@@ -136,6 +136,23 @@ describe("users", () => {
     expect(audit.some((a) => a.action === "user.update")).toBe(true);
   });
 
+  test("a stored address longer than the limit is kept when sent back, and can be cleared or replaced", async () => {
+    const { db } = get();
+    const legacy = "1 Long Rd, Miami, FL 33100 ".repeat(25).trim();
+    expect(legacy.length).toBeGreaterThan(500);
+    for (const role of ["personnel", "vendor"] as const) {
+      const { actor: who } = await makeUser(db, role, `legacy-address-${role}@example.test`);
+      const store = () => db.update(users).set({ mailingAddress: legacy }).where(eq(users.id, who.userId));
+      const save = (mailingAddress: string | null, name?: string) => db.transaction((tx) => updateUser(admin, tx, who.userId, { mailingAddress, ...(name ? { name } : {}) }));
+      await store();
+      await expect(save(legacy, "Kept Address")).resolves.toMatchObject({ name: "Kept Address", mailingAddress: legacy });
+      await expect(save(null)).resolves.toMatchObject({ mailingAddress: null });
+      await store();
+      await expect(save("9 Bay Rd, Miami, FL 33100")).resolves.toMatchObject({ mailingAddress: "9 Bay Rd, Miami, FL 33100" });
+      await expect(save(`${legacy} Apt 2`)).rejects.toThrow("Mailing address must be 500 characters or fewer.");
+    }
+  });
+
   test("an assistant coordinator changes a vendor login, as the API description says", async () => {
     const { db } = get();
     const { actor: assistant } = await makeUser(db, "assistant_coordinator", "asst-vendor-login@example.test");

@@ -19,6 +19,7 @@ import { endOpenShiftRequests } from "../shifts/shift-request-end";
 import { cleanMailingAddress } from "./contact";
 import { endOpenHireDateRequests } from "./hire-date";
 import { updateMailingAddressFor } from "./staff-access";
+import { tidyAddress } from "@/lib/address-match";
 import { parseLastDay, signupsAfter, unbilledWork, unpaidInvoices, type DepartureChecklist, type DepartureInvoice, type DepartureSignup, type DepartureUnbilled } from "./departure";
 
 export type User = typeof users.$inferSelect;
@@ -207,15 +208,21 @@ async function checkedRole(actor: Actor, tx: Tx, before: User, role: Role): Prom
   return role;
 }
 
+/** An address as cleaning stores it, without the length check: a stored address from before the limit still compares. */
+function asStored(address: string | null): string | null {
+  const t = address?.trim();
+  return t ? tidyAddress(t) : null;
+}
+
 /**
  * updateUser's mailing address. The same address sent back, however it was stored, is no change and keeps the stored
- * text. A vendor login's change goes into `patch`, saved and audited with the rest; a staff account's follows the Users
- * page's rules (the own-address lock, cleaning, its own audit entry and the address review). Returns the row as it now
- * is.
+ * text, even one longer than the limit; a new address is checked. A vendor login's change goes into `patch`, saved
+ * and audited with the rest; a staff account's follows the Users page's rules (the own-address lock, cleaning, its
+ * own audit entry and the address review). Returns the row as it now is.
  */
 async function saveAddressOnUpdate(actor: Actor, tx: Tx, before: User, address: string | null, patch: Partial<typeof users.$inferInsert>): Promise<User> {
+  if (asStored(address) === asStored(before.mailingAddress)) return before;
   const mailingAddress = cleanMailingAddress(address);
-  if (mailingAddress === cleanMailingAddress(before.mailingAddress)) return before;
   if (before.role === "vendor") {
     patch.mailingAddress = mailingAddress;
     return before;
