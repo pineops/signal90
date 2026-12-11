@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
+import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
 import { assignments, users } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
@@ -11,6 +12,7 @@ import { myDetails } from "@/domain/personnel/views";
 /** An assistant coordinator is treated as a deputy on their own record, and a deputy is not told a restriction's reason. */
 describe("the reason on an assistant coordinator's own vendor restriction", () => {
   const get = useTestDb();
+  useEmailQueue(get);
   let f: Awaited<ReturnType<typeof setupFixture>>;
   let asst: Actor;
   let other: Actor;
