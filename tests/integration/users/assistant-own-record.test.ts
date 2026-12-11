@@ -12,7 +12,7 @@ import { approveAddressReview } from "@/domain/addresses/review";
 import { assignPerson, liftVendorRestriction, markNoShow, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
 import { cancelSignup } from "@/domain/assignments/cancel";
 import { assignReplacement, offerSpot } from "@/domain/assignments/giveaway";
-import { eligibilityFor, joinBackup, signUp } from "@/domain/assignments/signup";
+import { eligibilityFor, joinBackup, lockUser, signUp } from "@/domain/assignments/signup";
 import { OWN_REQUEST } from "@/domain/auth/roles";
 import { overrideBillingLock } from "@/domain/billing/lock";
 import { applyResponsibility, coordinatorCloseInvoice } from "@/domain/billing/payments";
@@ -316,6 +316,61 @@ describe("an assistant coordinator's own record", () => {
     const deputys = await offered(deputy);
     await expect(replace(asst, deputys)).resolves.toMatchObject({ status: "signed_up" });
     expect(await status(deputys.id)).toBe("canceled");
+  });
+
+  test("a plain assign cannot push an assistant's offered spot off a full position; a coordinator's can, and a deputy's offer still goes", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const peer = await assistant();
+    const deputy = await f.person();
+    const OFF = "A coordinator or admin takes an assistant coordinator off a detail.";
+    const offered = async (holder: Actor, count = 1) => {
+      const d = await f.mkJob({ count });
+      const now = new Date(d.job.startAt.getTime() - 72 * HOUR);
+      const [a] = await db.insert(assignments).values({ jobId: d.job.id, jobPositionId: d.positionId, userId: holder.userId, status: "signed_up" }).returning();
+      await f.run((tx) => offerSpot(holder, tx, a.id, "Family event", now));
+      return { id: a.id, positionId: d.positionId, now };
+    };
+    const assign = async (actor: Actor, spot: { positionId: string; now: Date }) => {
+      const taker = await f.person();
+      return f.run((tx) => assignPerson(actor, tx, spot.positionId, taker.userId, { notify: false, now: spot.now }));
+    };
+    const status = async (id: string) => (await db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, id)))[0].s;
+    const peers = await offered(peer);
+    await expect(assign(asst, peers)).rejects.toThrow(OFF);
+    expect(await status(peers.id)).toBe("signed_up");
+    expect(await db.select().from(assignments).where(eq(assignments.jobPositionId, peers.positionId))).toHaveLength(1);
+    // With a spot still empty nobody is pushed off, so the assign goes through and the offer stays open.
+    const roomy = await offered(peer, 2);
+    await expect(assign(asst, roomy)).resolves.toMatchObject({ status: "signed_up" });
+    expect(await status(roomy.id)).toBe("signed_up");
+    await expect(assign(f.coord, peers)).resolves.toMatchObject({ status: "signed_up" });
+    expect(await status(peers.id)).toBe("canceled");
+    const deputys = await offered(deputy);
+    await expect(assign(asst, deputys)).resolves.toMatchObject({ status: "signed_up" });
+    expect(await status(deputys.id)).toBe("canceled");
+  });
+
+  test("an offer opened while an assistant's plain assign waits is not pushed off; the assign asks for a retry", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const peer = await assistant();
+    const taker = await f.person();
+    const d = await detail();
+    const [held] = await db.insert(assignments).values({ jobId: d.job.id, jobPositionId: d.positionId, userId: peer.userId, status: "signed_up" }).returning();
+    let assign: Promise<unknown> | undefined;
+    await db.transaction(async (tx) => {
+      // The assign has read the offers (none yet) and waits on the person it assigns while the peer offers the spot.
+      await lockUser(tx, taker.userId);
+      assign = f.run((t2) => assignPerson(asst, t2, d.positionId, taker.userId, { notify: false, now: d.now })).then(
+        () => "assigned",
+        (e: unknown) => e,
+      );
+      await waitForLockWaits(db);
+      await f.run((t3) => offerSpot(peer, t3, held.id, "Family event", d.now));
+    });
+    expect(await assign).toMatchObject({ message: "Someone offered a spot on this position while you were assigning. Try again." });
+    expect((await db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, held.id)))[0].s).toBe("signed_up");
   });
 
   test("withdraw only their own backup place, never another person's", async () => {

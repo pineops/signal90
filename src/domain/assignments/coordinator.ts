@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, inArray, isNull } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { assignments, jobs, users, vendorRestrictions } from "@/db/schema";
-import type { Actor } from "../actor";
+import { assignments, jobs, spotGiveaways, users, vendorRestrictions } from "@/db/schema";
+import type { Actor, Role } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
 import { actsAsDeputyOnOwnRecord, assertNotOwnRecord, isAgencyStaff, isStaff } from "../auth/roles";
@@ -22,6 +22,7 @@ const RESTRICTED_ABSOLUTE = "Restricted people cannot be assigned, even with an 
 const STAFF_OVERRIDE = "Only a coordinator or admin can assign someone past these rules.";
 const OWN_OVERRIDE = "A coordinator or another assistant coordinator assigns you past these rules.";
 const ASSISTANT_OFF_DETAIL = "A coordinator or admin takes an assistant coordinator off a detail.";
+const OFFERS_CHANGED = "Someone offered a spot on this position while you were assigning. Try again.";
 
 /**
  * Taking an assistant coordinator off a detail, themselves included, needs a coordinator or admin (owner decision
@@ -30,10 +31,38 @@ const ASSISTANT_OFF_DETAIL = "A coordinator or admin takes an assistant coordina
  */
 export async function assertMayTakeOff(actor: Actor, tx: Tx, userId: string): Promise<void> {
   if (isAgencyStaff(actor.role)) return;
-  // The person's advisory lock comes before their row, as everywhere (see lockUser).
+  if ((await lockedRole(tx, userId)) === "assistant_coordinator") throw new ForbiddenError(ASSISTANT_OFF_DETAIL);
+}
+
+/** The person's role under a share lock, taken after their advisory lock as everywhere (see lockUser). */
+async function lockedRole(tx: Tx, userId: string): Promise<Role | undefined> {
   await lockUser(tx, userId);
   const [person] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("share");
-  if (person?.role === "assistant_coordinator") throw new ForbiddenError(ASSISTANT_OFF_DETAIL);
+  return person?.role;
+}
+
+/**
+ * A plain assign can push the person of an open offer off the position (takeOverOffered), and who that is is known
+ * only under the job lock, where no person lock may be waited for. So when the removal rule applies, every person
+ * offering a spot on the position is locked first, givers before the person assigned as assignReplacement does, and
+ * the returned check refuses the one replaced if the rule forbids it. An offer opened after this read has no lock
+ * here; replacing it is refused for a retry.
+ */
+async function offeredSpotGuard(actor: Actor, tx: Tx, jobPositionId: string): Promise<((giverId: string) => void) | undefined> {
+  if (isAgencyStaff(actor.role)) return undefined;
+  const givers = await tx
+    .selectDistinct({ userId: assignments.userId })
+    .from(spotGiveaways)
+    .innerJoin(assignments, eq(assignments.id, spotGiveaways.assignmentId))
+    .where(and(eq(spotGiveaways.jobPositionId, jobPositionId), eq(spotGiveaways.status, "open")))
+    .orderBy(asc(assignments.userId));
+  const roles = new Map<string, Role | undefined>();
+  // Sequential and in id order, so two assigns lock the same people in the same order.
+  for (const g of givers) roles.set(g.userId, await lockedRole(tx, g.userId));
+  return (giverId) => {
+    if (!roles.has(giverId)) throw new ValidationError(OFFERS_CHANGED);
+    if (roles.get(giverId) === "assistant_coordinator") throw new ForbiddenError(ASSISTANT_OFF_DETAIL);
+  };
 }
 
 /**
@@ -51,6 +80,7 @@ export async function assignPerson(
   assertCan(actor, "assignment.assign", { vendorId: await positionVendorId(tx, jobPositionId) });
   const now = opts.now ?? new Date();
   const override = opts.overrideReason?.trim() || undefined;
+  const mayReplace = await offeredSpotGuard(actor, tx, jobPositionId);
   await lockUser(tx, userId);
   const { position, job } = await loadLocked(tx, jobPositionId);
   const settings = await getSettings(tx);
@@ -95,7 +125,7 @@ export async function assignPerson(
   // Offers beyond the remaining free spots end, newest first; their backups are told.
   await endSurplusOffers(tx, job, position, free - 1, `The spot for ${position.name} was filled by a coordinator.`);
   // A plain assign fills an empty spot whatever the agency rule; staff replace a given-away spot on purpose.
-  await takeOverOffered(actor, tx, job, position, row, now, { giveawayId: opts.replaceGiveawayId, rule: "fill_empty_first" });
+  await takeOverOffered(actor, tx, job, position, row, now, { giveawayId: opts.replaceGiveawayId, rule: "fill_empty_first", mayReplace });
   if (opts.notify) {
     await emit(tx, { recipients: [userId],
       type: "assignment.assigned",

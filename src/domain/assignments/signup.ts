@@ -162,7 +162,8 @@ const dayText = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: agency
  * replaced, or the one `giveawayId` names (staff assigning a replacement). `rule` (the agency's giveawayTakeover
  * unless given; owner decision 2026-12-01): "fill_empty_first" replaces only when more people are now signed up than
  * the position holds, "take_over_first" whenever an offer is open. Their sign-up ends as given away, which frees their hours and calendar. Both people are
- * told, and the vendor too when vendors see who is assigned. Returns whether someone was replaced.
+ * told, and the vendor too when vendors see who is assigned. Returns whether someone was replaced. `mayReplace` runs
+ * with the giver's user id before they are replaced and throws to refuse it.
  */
 export async function takeOverOffered(
   actor: Actor | "system",
@@ -171,7 +172,7 @@ export async function takeOverOffered(
   position: PositionInfo,
   taker: Assignment,
   now: Date,
-  opts: { giveawayId?: string; rule?: AgencySettings["giveawayTakeover"] } = {},
+  opts: { giveawayId?: string; rule?: AgencySettings["giveawayTakeover"]; mayReplace?: (giverId: string) => void } = {},
 ): Promise<boolean> {
   if (taker.status !== "signed_up") return false;
   const open = await openGiveaways(tx, position.id);
@@ -185,6 +186,7 @@ export async function takeOverOffered(
   const g = giveawayId ? open.find((x) => x.id === giveawayId) : open[0];
   if (!g || (!giveawayId && rule === "fill_empty_first" && held.length <= position.count)) return false;
   const [giver] = await tx.select().from(assignments).where(eq(assignments.id, g.assignmentId));
+  opts.mayReplace?.(giver.userId);
   const names = new Map<string, string>(
     (await tx.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, [giver.userId, taker.userId]))).map((u): [string, string] => [u.id, u.name]),
   );
