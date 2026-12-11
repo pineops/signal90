@@ -126,7 +126,7 @@ Whether a W-9 goes with an invoice is decided when each email is built, not when
 W-9 files uploaded before the switch stay stored. When any are left, **Stored W-9 files** on the W-9s page says how many. The W-9 records stay on file.
 
 1. Choose **Download all W-9s**. You get one zip with a PDF per W-9, named for the person and the signed date. Let the download finish, then open the zip and check it. Every file downloaded is kept in the audit log, and so is each download that reaches the end of the zip.
-2. Choose **Delete stored W-9 files**, read the confirmation, and choose **Delete W-9 files**. The files cannot be brought back, so keep the zip safe. Choose **Cancel** to keep them.
+2. Choose **Delete stored W-9 files** and read the confirmation. Tick **I opened the downloaded zip and it holds the W-9 files.** (Signal 90 can tell the download reached the end of the zip, not that your computer saved it), then choose **Delete W-9 files**. The files cannot be brought back, so keep the zip safe. Choose **Cancel** to keep them.
 
 Deleting waits for a finished download. Until a download that reached the end of the zip holds every stored file, **Stored W-9 files** says how many are not in a finished download yet, and deleting is refused with "Download all W-9s first and let the download finish." A download that stopped part way does not count. Neither does one for a file stored after that download began, so download again. A finished download by any coordinator or admin counts.
 

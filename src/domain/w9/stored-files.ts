@@ -190,6 +190,9 @@ export async function w9FilesAwaitingRemoval(tx: Tx): Promise<number> {
   return row?.n ?? 0;
 }
 
+/** The server sees only that the zip was read to its end, not that the browser saved it: the person says so. */
+export const ZIP_NOT_CHECKED = "Open the downloaded zip, check that it holds the W-9 files, then tick the box to say so.";
+
 function notDownloadedText(n: number): string {
   if (n === 1) return "Download all W-9s first and let the download finish. 1 stored W-9 file is not in a finished download.";
   return `Download all W-9s first and let the download finish. ${n} stored W-9 files are not in a finished download.`;
@@ -220,11 +223,13 @@ export function w9sBlockingDelete(tx: Tx): Promise<BlockingW9[]> {
  * Deletes every stored W-9 file while W-9s are kept outside Signal 90: coordinators and admins. Refused while anyone's
  * current upload waits for review (an inactive person's too), so no pending W-9 loses its file before someone decides
  * on it (w9sBlockingDelete lists them). Refused too until a finished Download all W-9s, by anyone, holds every stored
- * file (or named it as missing from storage), so a file stored after a download read its list is never deleted unseen. Marks the file rows deleted and records the removal of each stored object in
+ * file (or named it as missing from storage), so a file stored after a download read its list is never deleted unseen.
+ * The person deleting must also say they opened the downloaded zip and checked it (`zipChecked`), since the server
+ * cannot know the browser saved it (owner decision 2026-12-11). Marks the file rows deleted and records the removal of each stored object in
  * this transaction, so it stands only if the delete commits; the caller then removes the objects (removeStoredObjects),
  * and any that fail are tried again by the sweep. The W-9 records are left as they are. Audited once, with the count.
  */
-export async function deleteStoredW9Files(actor: Actor, tx: Tx, now: Date = new Date()): Promise<{ count: number; removals: StoredObjectRef[] }> {
+export async function deleteStoredW9Files(actor: Actor, tx: Tx, input: { zipChecked?: unknown }, now: Date = new Date()): Promise<{ count: number; removals: StoredObjectRef[] }> {
   assertAgencyStaff(actor);
   assertCan(actor, "w9.review");
   // The settings row first, as saves take it: a switch back to uploading waits for this delete, or refuses it.
@@ -245,9 +250,10 @@ export async function deleteStoredW9Files(actor: Actor, tx: Tx, now: Date = new 
   if (stored.length === 0) return { count: 0, removals: [] };
   const unseen = (await notInFinishedDownload(tx, stored.map((f) => f.id))).length;
   if (unseen) throw new ValidationError(notDownloadedText(unseen));
+  if (input.zipChecked !== true) throw new ValidationError(ZIP_NOT_CHECKED);
   const ids = stored.map((f) => f.id);
   await tx.update(files).set({ deletedAt: now, deletedBy: actor.userId, updatedAt: now }).where(inArray(files.id, ids));
   await recordRemovals(tx, stored.map((f) => f.storageKey), now);
-  await recordAudit(tx, { actor, action: "w9.files_deleted", entityType: "w9_files", entityId: "stored", after: { count: stored.length } });
+  await recordAudit(tx, { actor, action: "w9.files_deleted", entityType: "w9_files", entityId: "stored", after: { count: stored.length, zipChecked: true } });
   return { count: stored.length, removals: stored.map((f) => ({ key: f.storageKey, size: f.size })) };
 }

@@ -53,7 +53,7 @@ const AGENCY_SERVICES: Array<[string, Call]> = [
   ],
   ["saveShiftTeam", (a, tx) => saveShiftTeam(a, tx, { name: "Gating team", cycle: "1100", anchorDate: "2026-01-05" })],
   ["createRank", (a, tx) => createRank(a, tx, { name: "Gating rank", sortOrder: 99 })],
-  ["deleteStoredW9Files", (a, tx) => deleteStoredW9Files(a, tx)],
+  ["deleteStoredW9Files", (a, tx) => deleteStoredW9Files(a, tx, { zipChecked: true })],
   [
     "createPositionType",
     async (a, tx) => {

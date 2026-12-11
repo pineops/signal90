@@ -425,9 +425,9 @@ export async function removeReceivedW9Action(input: { w9Id: string; reason: stri
  * change commits first, with a recorded removal of each stored object; the objects are then removed at once where
  * possible, and any that fail are tried again every 15 minutes until removed.
  */
-export async function deleteStoredW9FilesAction(): Promise<ActionResult> {
+export async function deleteStoredW9FilesAction(input: { zipChecked: boolean }): Promise<ActionResult> {
   return agencyActOutsideTx(async (actor) => {
-    const done = await withTx((tx) => deleteStoredW9Files(actor, tx));
+    const done = await withTx((tx) => deleteStoredW9Files(actor, tx, { zipChecked: input?.zipChecked }));
     const { pending } = await removeStoredObjects(done.removals);
     if (done.count === 0) return { ok: true, message: "No stored W-9 files are left." };
     const later = pending ? ` ${plural(pending, "stored file")} could not be removed yet; Signal 90 keeps trying.` : "";

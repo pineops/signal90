@@ -100,6 +100,7 @@ test("W-9s kept outside: download all stored W-9s, then delete them and keep the
       const review = section.getByRole("link", { name: `Review W-9, ${remy.name} (inactive)` });
       await expect(review).toBeVisible();
       await section.getByRole("button", { name: "Delete stored W-9 files" }).click();
+      await section.getByRole("form", { name: "Delete stored W-9 files" }).getByRole("checkbox", { name: "I opened the downloaded zip and it holds the W-9 files." }).check();
       await section.getByRole("form", { name: "Delete stored W-9 files" }).getByRole("button", { name: "Delete W-9 files" }).click();
       await expect(
         coordinator.getByRole("status").filter({ hasText: "1 uploaded W-9 waits for review. Approve or reject it first. It is listed under Stored W-9 files." }),
@@ -138,6 +139,8 @@ test("W-9s kept outside: download all stored W-9s, then delete them and keep the
       const confirm = section.getByRole("form", { name: "Delete stored W-9 files" });
       await expect(confirm).toBeFocused();
       await expect(confirm).toContainText(/Delete \d+ W-9 files? from the server\? (They|It) cannot be brought back\./);
+      // The server sees only that the zip was read to its end, so the person says they opened and checked it.
+      await expect(confirm.getByRole("checkbox", { name: "I opened the downloaded zip and it holds the W-9 files." })).toHaveAttribute("required", "");
       await confirm.getByRole("button", { name: "Cancel" }).click();
       await expect(section.getByRole("button", { name: "Delete stored W-9 files" })).toBeFocused();
     });
@@ -146,6 +149,7 @@ test("W-9s kept outside: download all stored W-9s, then delete them and keep the
       const [stored] = await sql<{ n: string }>("select count(*) as n from w9s w join files f on f.id = w.file_id where f.deleted_at is null");
       const n = Number(stored.n);
       await section.getByRole("button", { name: "Delete stored W-9 files" }).click();
+      await section.getByRole("form", { name: "Delete stored W-9 files" }).getByRole("checkbox", { name: "I opened the downloaded zip and it holds the W-9 files." }).check();
       await section.getByRole("form", { name: "Delete stored W-9 files" }).getByRole("button", { name: "Delete W-9 files" }).click();
       await expect(coordinator.getByRole("status").filter({ hasText: `Deleted ${n} W-9 file${n === 1 ? "" : "s"}.` })).toHaveCount(1);
       await expect(section).toHaveCount(0);
