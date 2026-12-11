@@ -1120,7 +1120,10 @@ export type VendorRecord = {
   notes: Array<{ id: string; body: string; status: string; locationName: string | null; authorName: string; submittedAt: Date }>;
   payments: { overdueCents: Cents; waitingCents: Cents; pastIssues: number };
   holds: Array<{ placedAt: Date; reason: string | null; resolvedAt: Date | null; outcome: string | null }>;
-  restrictions: Array<{ id: string; userName: string; reason: string | null; placedBy: string | null; createdAt: Date }>;
+  /**
+   * `own`: the viewer's own restriction (an assistant coordinator), whose reason is kept from them as from any deputy.
+   */
+  restrictions: Array<{ id: string; userName: string; reason: string | null; placedBy: string | null; createdAt: Date; own: boolean }>;
   logins: Array<{ userId: string; name: string; email: string; lastSignInAt: Date | null; active: boolean }>;
 };
 
@@ -1160,12 +1163,17 @@ export async function vendorRecord(actor: Actor, tx: Tx, vendorId: string, now: 
     .where(and(eq(invoices.vendorId, vendorId), ne(paymentIssues.status, "open")));
   const holds = await tx.select().from(vendorHolds).where(eq(vendorHolds.vendorId, vendorId)).orderBy(desc(vendorHolds.placedAt));
   const placer = sql<string | null>`(select name from users u where u.id = ${vendorRestrictions.createdBy})`;
-  const restrictions = await tx
-    .select({ id: vendorRestrictions.id, userName: users.name, reason: vendorRestrictions.reason, placedBy: placer, createdAt: vendorRestrictions.createdAt })
+  const restrictionRows = await tx
+    .select({ id: vendorRestrictions.id, userId: vendorRestrictions.userId, userName: users.name, reason: vendorRestrictions.reason, placedBy: placer, createdAt: vendorRestrictions.createdAt })
     .from(vendorRestrictions)
     .innerJoin(users, eq(users.id, vendorRestrictions.userId))
     .where(and(eq(vendorRestrictions.vendorId, vendorId), isNull(vendorRestrictions.liftedAt)))
     .orderBy(desc(vendorRestrictions.createdAt));
+  // An assistant coordinator is a deputy on their own record, and a deputy is not told why they were restricted.
+  const restrictions = restrictionRows.map(({ userId, ...r }) => {
+    const own = actsAsDeputyOnOwnRecord(actor.role) && userId === actor.userId;
+    return { ...r, reason: own ? null : r.reason, own };
+  });
   const logins = await tx
     .select({ userId: users.id, name: users.name, email: users.email, lastSignInAt: users.lastSignInAt, active: users.active })
     .from(vendorUsers)
