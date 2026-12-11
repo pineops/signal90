@@ -576,6 +576,19 @@ describe("an assistant coordinator's own record", () => {
     await expect(f.run((tx) => declineJobChange(other, tx, req.id, "Keep it", late))).resolves.toMatchObject({ status: "declined" });
   });
 
+  test("a vendor manager made an assistant cannot approve or decline their own change request; another assistant can", async () => {
+    const { db } = get();
+    const deputy = await f.person();
+    const { job } = await f.mkJob();
+    const [req] = await db.insert(jobChangeRequests).values({ jobId: job.id, requestedBy: deputy.userId, patch: { notes: "Bring a radio" } }).returning();
+    await f.run((tx) => updateUser(f.coord, tx, deputy.userId, { role: "assistant_coordinator" }));
+    const asst: Actor = { ...deputy, role: "assistant_coordinator" };
+    await expect(f.run((tx) => approveJobChange(asst, tx, req.id, NOW))).rejects.toThrow(OWN_REQUEST);
+    await expect(f.run((tx) => declineJobChange(asst, tx, req.id, "Keep it", NOW))).rejects.toThrow(OWN_REQUEST);
+    expect((await db.select({ s: jobChangeRequests.status }).from(jobChangeRequests).where(eq(jobChangeRequests.id, req.id)))[0].s).toBe("pending");
+    await expect(f.run((tx) => approveJobChange(other, tx, req.id, NOW))).resolves.toMatchObject({ notes: "Bring a radio" });
+  });
+
   // Review Focus 2
   test("a deputy made an assistant keeps open requests, and approving them works", async () => {
     const deputy = await f.person();

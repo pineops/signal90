@@ -489,6 +489,7 @@ export async function approveJobChange(
 ): Promise<Job> {
   assertCan(actor, "vendorRequest.decide", { vendorId: await changeRequestVendorId(tx, requestId) });
   const row = await pendingChange(tx, requestId);
+  assertNotOwnRequest(actor, row.requestedBy);
   const job = await getJobRow(tx, row.jobId);
   if (job.state === "canceled" || job.state === "declined") throw new ValidationError("A canceled or declined detail cannot be changed.");
   const cancel = cancelOf(row);
@@ -514,6 +515,7 @@ export async function declineJobChange(actor: Actor, tx: Tx, requestId: string, 
   const why = reason?.trim();
   if (!why) throw new ValidationError("A reason is required to decline a change.");
   const row = await pendingChange(tx, requestId);
+  assertNotOwnRequest(actor, row.requestedBy);
   const job = await getJobRow(tx, row.jobId);
   const cancel = cancelOf(row);
   if (cancel) assertDecidesCancel(actor, row);
