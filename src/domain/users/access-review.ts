@@ -9,6 +9,7 @@ import { assertAgencyStaff } from "../auth/roles";
 import { NotFoundError, ValidationError } from "../errors";
 import { getSettings } from "../settings/settings";
 import { agencyDateParts } from "../time/agency-time";
+import { lockUser } from "../assignments/signup";
 import { deactivateUser, lockActiveAdmins, lockForRoleChange } from "./users";
 import { applyUserChange, type StaffRole } from "./bulk";
 
@@ -237,12 +238,15 @@ export async function keepAccessReviewItems(actor: Actor, tx: Tx, itemIds: unkno
   let excluded = plan.excluded.filter((e) => !include.includes(e.itemId)).length;
   if (chosen.length === 0) return { bulkId, kept: 0, excluded };
   // The chosen items, then the accounts of those still undecided, each set locked in one query: items before
-  // accounts, the order every review decision locks them in. The active admins come before the accounts, as every role
-  // change takes them before the person's row (see lockActiveAdmins). An item another reviewer decided since the plan
-  // is left as they decided it. Eligibility is checked again under the locks, so an account promoted or otherwise
-  // changed since the plan is kept only if included.
+  // accounts, the order every review decision locks them in. The people's own locks, in id order as an assign takes
+  // them (see offeredSpotGuard), then the active admins, come before the accounts, as every role change takes them
+  // before the person's row (see lockForRoleChange). An item another reviewer decided since the plan is left as they
+  // decided it. Eligibility is checked again under the locks, so an account promoted or otherwise changed since the
+  // plan is kept only if included.
   const items = new Map((await tx.select().from(accessReviewItems).where(inArray(accessReviewItems.id, chosen.map((c) => c.itemId))).orderBy(asc(accessReviewItems.id)).for("update")).map((i) => [i.id, i]));
   const open = chosen.filter((c) => items.get(c.itemId)?.decision === null);
+  // Sequential and in id order, so two of these, or this and an assign, lock the same people in the same order.
+  for (const id of [...new Set(open.map((c) => c.userId))].sort(byId)) await lockUser(tx, id); // NOSONAR: locks in one transaction, in id order
   if (open.length) await lockActiveAdmins(tx);
   const accounts = new Map(
     open.length
@@ -263,6 +267,9 @@ export async function keepAccessReviewItems(actor: Actor, tx: Tx, itemIds: unkno
   if (keep.length) await completeWhenDecided(actor, tx, items.get(keep[0].itemId)!.reviewId, now);
   return { bulkId, kept: keep.length, excluded };
 }
+
+/** Ids in code-unit order, the order every multi-person lock takes them in. */
+const byId = (a: string, b: string) => Number(a > b) - Number(a < b);
 
 export type ReviewChangeInput = { role?: StaffRole; rankId?: string | null; addFlagIds?: string[]; removeFlagIds?: string[]; reason: string; note?: string };
 

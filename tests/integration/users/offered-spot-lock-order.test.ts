@@ -5,11 +5,12 @@ import { waitForLockWaits } from "../../setup/lock-wait";
 import { HOUR, setupFixture } from "../assignments/helpers";
 import { makeUser } from "./helpers";
 import { eq } from "drizzle-orm";
-import { assignments, spotGiveaways, users } from "@/db/schema";
+import { accessReviewItems, assignments, spotGiveaways, users } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { assignPerson } from "@/domain/assignments/coordinator";
 import { assignReplacement, offerSpot } from "@/domain/assignments/giveaway";
 import { lockUser } from "@/domain/assignments/signup";
+import { keepAccessReviewItems, startAccessReview } from "@/domain/users/access-review";
 import { runBulk } from "@/domain/users/bulk";
 import { getUserForUpdate, updateUser } from "@/domain/users/users";
 
@@ -86,7 +87,7 @@ describe("two assistants assigning onto offered spots at once", () => {
    * an assistant's assign reads that admin's role after the person's, so the role change takes the person's own lock
    * first. Runs `change` on the giver who sorts first while another admin's row is held, then the assign.
    */
-  async function promotedWhileAssigning(change: (admin: Actor, giverId: string) => Promise<unknown>) {
+  async function promotedWhileAssigning(change: (admin: Actor, giverId: string, adminGiverId: string) => Promise<unknown>) {
     const { db } = get();
     // The giver to change, an admin who offers a spot, and an admin whose row is held, in id order.
     const [giver, adminGiver, held] = await deputies(3);
@@ -114,7 +115,7 @@ describe("two assistants assigning onto offered spots at once", () => {
     let assigned: Promise<unknown> | undefined;
     try {
       await rowHeld;
-      changed = settle(change(admin, giver.userId));
+      changed = settle(change(admin, giver.userId, adminGiver.userId));
       await waitForLockWaits(db, 1);
       assigned = settle(f.run((t) => assignPerson(one, t, positionId, taker.userId, { notify: false, now })));
       await waitForLockWaits(db, 2);
@@ -138,5 +139,17 @@ describe("two assistants assigning onto offered spots at once", () => {
       if (r.skipped.length) throw new Error(r.skipped[0].reason);
     };
     expect(await promotedWhileAssigning(promote)).toEqual(["assigned", "assigned"]);
+  });
+
+  test("keeping a giver and an admin who offers a spot in the access review while an assistant assigns never deadlocks", async () => {
+    const { db } = get();
+    const keep = async (admin: Actor, giverId: string, adminGiverId: string) => {
+      const review = await db.transaction((tx) => startAccessReview(tx, new Date(), "system"));
+      const items = await db.select().from(accessReviewItems).where(eq(accessReviewItems.reviewId, review!.id));
+      const chosen = items.filter((i) => i.userId === giverId || i.userId === adminGiverId).map((i) => i.id);
+      const r = await db.transaction((tx) => keepAccessReviewItems(admin, tx, chosen, chosen));
+      if (r.kept !== 2) throw new Error(`Kept ${r.kept}.`);
+    };
+    expect(await promotedWhileAssigning(keep)).toEqual(["assigned", "assigned"]);
   });
 });
