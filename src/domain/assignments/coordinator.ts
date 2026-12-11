@@ -129,6 +129,7 @@ export async function markNoShow(actor: Actor, tx: Tx, assignmentId: string, not
   if (!why) throw new ValidationError("A note is required.");
   const [first] = await tx.select().from(assignments).where(eq(assignments.id, assignmentId));
   if (!first) throw new NotFoundError("Assignment not found.");
+  assertNotOwnRecord(actor, first.userId, "A coordinator or another assistant coordinator marks you as a no-show.");
   await lockUser(tx, first.userId);
   const { job } = await loadLocked(tx, first.jobPositionId);
   const [before] = await tx.select().from(assignments).where(eq(assignments.id, assignmentId));

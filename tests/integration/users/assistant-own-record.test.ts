@@ -8,7 +8,7 @@ import { HOUR, setupFixture } from "../assignments/helpers";
 import { addressReviews, assignments, files, invoiceEvents, invoices, jobs, qualifications, shiftTeams, shiftTimes, users, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { approveAddressReview } from "@/domain/addresses/review";
-import { assignPerson, liftVendorRestriction, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
+import { assignPerson, liftVendorRestriction, markNoShow, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
 import { eligibilityFor, signUp } from "@/domain/assignments/signup";
 import { OWN_REQUEST } from "@/domain/auth/roles";
 import { overrideBillingLock } from "@/domain/billing/lock";
@@ -231,6 +231,19 @@ describe("an assistant coordinator's own record", () => {
     // A restriction that removes them from the vendor's details is the same removal.
     await expect(f.run((tx) => restrictFromVendor(asst, tx, peer.userId, f.vendorId, { reason: "Vendor asked", removeFromFutureDetails: true }))).rejects.toThrow(OFF);
     expect(await status(peers.id)).toBe("signed_up");
+  });
+
+  test("cannot mark themselves a no-show; another assistant can", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const { job, positionId } = await f.mkJob();
+    const [own] = await db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: asst.userId, status: "signed_up" }).returning();
+    const started = new Date(job.startAt.getTime() + HOUR);
+    await expect(f.run((tx) => markNoShow(asst, tx, own.id, "Did not come", started))).rejects.toThrow(
+      "A coordinator or another assistant coordinator marks you as a no-show.",
+    );
+    expect((await db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, own.id)))[0].s).toBe("signed_up");
+    await expect(f.run((tx) => markNoShow(other, tx, own.id, "Did not come", started))).resolves.toMatchObject({ status: "no_show" });
   });
 
   test("cannot lift their own billing lock", async () => {
