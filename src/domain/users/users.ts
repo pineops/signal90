@@ -94,10 +94,12 @@ export async function getUserOrThrow(tx: Tx, id: string): Promise<User> {
 
 /**
  * getUserOrThrow with the row locked until the commit, for a check on the person's role before a write: a role change
- * at the same moment lands first or waits, so the check never decides on a role that is about to change.
+ * at the same moment lands first or waits, so the check never decides on a role that is about to change. FOR NO KEY
+ * UPDATE, the lock an UPDATE of the row takes: it still lets a new row that refers to the person (an assignment) pass
+ * its foreign-key check, so it never deadlocks with assigning the same person.
  */
 export async function getUserForUpdate(tx: Tx, id: string): Promise<User> {
-  const [row] = await tx.select().from(users).where(eq(users.id, id)).for("update");
+  const [row] = await tx.select().from(users).where(eq(users.id, id)).for("no key update");
   if (!row) throw new NotFoundError("User not found.");
   return row;
 }
