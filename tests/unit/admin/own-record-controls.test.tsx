@@ -26,11 +26,19 @@ describe("Edit account on an assistant coordinator's own page", () => {
     expect(s.text()).not.toContain("sets your rank");
   });
 
-  test("their own account has no Rank choice, says who sets it, and saves the rank unchanged", () => {
+  test("their own account has no Rank choice, says who sets it, and leaves the rank out of the save", () => {
     const s = mount(EditAccount, { userId: "u-1", initial, ranks: null, roleChoices: [] }, ["AccountFields"]);
     s.click("Edit account");
     expect(s.text()).not.toContain("Sergeant");
     expect(s.text()).toContain("A coordinator or another assistant coordinator sets your rank.");
+    s.submit();
+    expect(actions.updateUserAction).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1", name: "Pat Example" }));
+    expect(vi.mocked(actions.updateUserAction).mock.calls[0][0]).not.toHaveProperty("rankId");
+  });
+
+  test("someone else's account saves the chosen rank", () => {
+    const s = mount(EditAccount, { userId: "u-1", initial, ranks, roleChoices: [] }, ["AccountFields"]);
+    s.click("Edit account");
     s.submit();
     expect(actions.updateUserAction).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1", rankId: "r-1" }));
   });

@@ -203,7 +203,10 @@ export function EditAccount({ userId, initial, ranks, roleChoices }: Readonly<{ 
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => updateUserAction({ ...v, id: userId }), () => setOpen(false));
+        // Their own account leaves the rank out, so a rank someone else changed meanwhile is not sent back stale.
+        const { name, phone, role, badgeNumber } = v;
+        const fields = ranks ? v : { name, phone, role, badgeNumber };
+        run(() => updateUserAction({ ...fields, id: userId }), () => setOpen(false));
       }}
     >
       <AccountFields value={v} onChange={setV} ranks={ranks} roleChoices={roleChoices} />
