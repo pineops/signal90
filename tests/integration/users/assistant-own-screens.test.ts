@@ -6,13 +6,14 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { makeUser } from "./helpers";
 import { setupFixture } from "../assignments/helpers";
-import { assignments, files, invoices, qualifications, userQualifications, w9s } from "@/db/schema";
+import { assignments, files, invoices, qualifications, userQualifications, users, w9s } from "@/db/schema";
 import type { Tx } from "@/db/client";
 import type { Actor } from "@/domain/actor";
 import { flagRecord } from "@/domain/admin/views";
 import { createInvoice } from "@/domain/invoices/invoices";
 import { formatInvoiceNumber } from "@/domain/links";
 import { getSettings } from "@/domain/settings/settings";
+import { updateOwnContact } from "@/domain/users/contact";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
 
@@ -41,6 +42,7 @@ const { default: InvoicePage } = await import("@/app/(app)/invoices/[id]/page");
 const { default: PaymentsPage } = await import("@/app/(app)/coordinate/payments/page");
 const { default: UserPage } = await import("@/app/(app)/admin/users/[id]/page");
 const { default: FlagPage } = await import("@/app/(app)/admin/flags/[id]/page");
+const { default: TodoPage } = await import("@/app/(app)/coordinate/page");
 
 describe("an assistant coordinator's own record on the staff screens", () => {
   const get = useTestDb();
@@ -83,6 +85,7 @@ describe("an assistant coordinator's own record on the staff screens", () => {
     await db.update(w9s).set({ current: false }).where(and(eq(w9s.userId, a.userId), eq(w9s.current, true)));
     await db.insert(w9s).values({ userId: a.userId, fileId: file.id, current: true, status: "pending", uploadedAt: new Date() });
   }
+  const nameOf = async (a: Actor) => (await get().db.select({ name: users.name }).from(users).where(eq(users.id, a.userId)))[0].name;
   const userPage = async (id: string) => renderToStaticMarkup(await UserPage({ params: Promise.resolve({ id }) }));
   const flagPage = async (id: string) => renderToStaticMarkup(await FlagPage({ params: Promise.resolve({ id }) }));
   const invoicePage = async (ref: string) => renderToStaticMarkup(await InvoicePage({ params: Promise.resolve({ id: ref }) }));
@@ -159,5 +162,19 @@ describe("an assistant coordinator's own record on the staff screens", () => {
     expect(html).not.toContain(`aria-label="Revoke Flag page held from `);
     expect(html).toContain("Another coordinator or assistant coordinator changes your flags.");
     expect(html).not.toContain("Admin account");
+  });
+
+  test("To-do offers Approve on others' addresses, not on their own", async () => {
+    const asst = await assistant();
+    const other = await assistant();
+    const kept = { phone: null, mailingCheck: "kept" as const };
+    await f.run((tx) => updateOwnContact(asst, tx, { ...kept, mailingAddress: "12 Elm St, Springfield, IL 62701" }));
+    await f.run((tx) => updateOwnContact(other, tx, { ...kept, mailingAddress: "14 Elm St, Springfield, IL 62701" }));
+    as(asst);
+    const html = renderToStaticMarkup(await TodoPage());
+    expect(html).toContain("Addresses to review");
+    expect(html).toContain(`aria-label="Approve address, ${(await nameOf(other))}"`);
+    expect(html).not.toContain(`aria-label="Approve address, ${(await nameOf(asst))}"`);
+    expect(html).toContain("Another coordinator or assistant coordinator decides your request.");
   });
 });

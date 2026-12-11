@@ -47,8 +47,11 @@ const missingW9Text = (missing: Array<{ name: string }>) => (missing.length ? ` 
 
 /** Rows past the first few fold into a disclosure, so a long list does not push the rest of the to-do down. */
 
-/** "Addresses to review": a deputy's or vendor's address kept as entered. Approve keeps it; Correct opens where it is kept. */
-function AddressReviews({ items }: Readonly<{ items: OpenAddressReview[] }>) {
+/**
+ * "Addresses to review": a deputy's or vendor's address kept as entered. Approve keeps it; Correct opens where it is
+ * kept. An assistant coordinator's own address is approved by someone else (owner decision 10).
+ */
+function AddressReviews({ items, ownId }: Readonly<{ items: OpenAddressReview[]; ownId: string | null }>) {
   if (!items.length) return null;
   return (
     <CountSection title="Addresses to review" count={items.length} id="addresses">
@@ -61,7 +64,7 @@ function AddressReviews({ items }: Readonly<{ items: OpenAddressReview[] }>) {
             meta={`${r.address}. Kept as entered by ${r.submittedByName}, ${dateTime(r.since)}. Approve it, or correct it where it is kept.`}
             actions={
               <div className="flex flex-wrap gap-2">
-                <ApproveAddress reviewId={r.id} address={r.address} who={r.name} />
+                {r.userId !== null && r.userId === ownId ? <OwnRequestNote /> : <ApproveAddress reviewId={r.id} address={r.address} who={r.name} />}
                 <ButtonLink href={r.href} size="sm" variant="secondary" aria-label={`Correct address, ${r.name}`}>
                   Correct
                 </ButtonLink>
@@ -439,7 +442,7 @@ export default async function TodoPage() {
         </CountSection>
       ) : null}
 
-      <AddressReviews items={t.addressReviews} />
+      <AddressReviews items={t.addressReviews} ownId={ownId} />
 
       {t.missingContract.length ? (
         <CountSection title="Details missing a contract" count={t.missingContract.length}>

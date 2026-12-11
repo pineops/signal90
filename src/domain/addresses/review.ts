@@ -109,6 +109,8 @@ export type OpenAddressReview = {
   since: Date;
   /** Where a coordinator corrects it: the person's page, or the vendor's page. */
   href: string;
+  /** Whose mailing address it is; null for a vendor location. */
+  userId: string | null;
 };
 
 /** Addresses waiting for review, oldest first: the To-do's "Addresses to review". */
@@ -132,5 +134,6 @@ export async function openAddressReviews(actor: Actor, tx: Tx): Promise<OpenAddr
     submittedByName,
     since: r.createdAt,
     href: r.kind === "mailing" ? `/admin/users/${r.userId}` : `/coordinate/vendors/${vendorId}`,
+    userId: r.kind === "mailing" ? r.userId : null,
   }));
 }
