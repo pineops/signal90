@@ -24,6 +24,8 @@ An assistant coordinator is a role between a deputy and a coordinator. It suits 
 
 Their **Management** page shows only **Users**, **Special flags**, **W-9s** (while the agency uses W-9s), **Note presets** and **Ops plans**. A page they cannot use says "Coordinators and admins only", or tells them to ask a coordinator or admin.
 
+![Management for an assistant coordinator](../images/coordinator-admin/42-assistant-coordinators-1-desktop.webp)
+
 ## Their own record
 
 For their own record, an assistant coordinator is treated as a deputy:
@@ -42,6 +44,9 @@ Coordinators and admins give and remove the role. Assistant coordinators cannot.
 
 1. Open **Management**, then **Users**, and open the person.
 2. Choose **Edit account**, set **Role** to **Assistant coordinator** and choose **Save account**. To remove the role, set **Role** back to **Personnel**.
+
+   ![Edit account with the Role choice](../images/coordinator-admin/42-assistant-coordinators-2-desktop.webp)
+
 3. To invite someone straight in, choose **Invite user** and set **Role** to **Assistant coordinator**. Only a coordinator or admin sees the **Role** choice; an assistant coordinator can invite only deputies.
 
 A deputy who becomes an assistant coordinator keeps any open shift or date of hire request. See [Users and ranks](24-users-and-ranks.md).

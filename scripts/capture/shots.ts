@@ -755,12 +755,12 @@ admin("37-audit-log", 3, D, async (page) => {
   await main(page).getByLabel("Record ID").fill("AR-000001");
 });
 
-// Chapter 42 has no image references yet; these are taken in the next capture run.
 assistant("42-assistant-coordinators", 1, D, visit("/admin"), { stagingOnly: true });
 coord("42-assistant-coordinators", 2, D, async (page) => {
   await page.goto("/admin/users");
-  await main(page).locator('a[href^="/admin/users/"]').first().click();
+  // The practice deputy: a coordinator sees the Role picker on a deputy's account.
+  await main(page).getByRole("link", { name: "Riley Practice", exact: true }).first().click();
   await main(page).getByRole("button", { name: "Edit account" }).click();
-}, { target: (page) => main(page).getByLabel("Role") });
+}, { target: (page) => main(page).locator("form").filter({ has: page.getByLabel("Role") }) });
 
 export const SHOTS: Shot[] = shots;
