@@ -164,6 +164,8 @@ export function ManageCard({ c }: Readonly<{ c: DetailContext }>) {
   const { job, admin } = c.d;
   const { closed, started } = c;
   const live = job.state !== "requested" && job.state !== "declined";
+  // An assistant coordinator paid for the late cancellation leaves the waiver to someone else (owner decision 10).
+  const ownPay = admin.roster.some((r) => r.userId === c.d.ownId && r.status === "late_canceled");
   return (
     <Card>
       <CardTitle>Manage</CardTitle>
@@ -176,7 +178,7 @@ export function ManageCard({ c }: Readonly<{ c: DetailContext }>) {
       {c.coordinator && job.state === "canceled" && admin.lateCanceled > 0 && !job.lateCancelWaivedReason ? (
         <>
           <Notice tone="warning">{plural(admin.lateCanceled, "person is", "people are")} paid for this late cancellation.</Notice>
-          <WaiveLateCancel jobId={job.id} />
+          {ownPay ? <OwnRequestNote text="Your own late cancellation pay is on this detail. A coordinator or another assistant coordinator waives it." /> : <WaiveLateCancel jobId={job.id} />}
         </>
       ) : null}
       {quotable(c) ? <PrintQuote jobId={job.id} number={job.number} w9s={c.d.w9FilesInUse} /> : null}
