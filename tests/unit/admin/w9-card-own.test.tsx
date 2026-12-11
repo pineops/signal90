@@ -55,4 +55,11 @@ describe("the W-9 card on an assistant coordinator's own page", () => {
     expect(html).not.toContain("W-9 received");
     expect(html).toContain("Another coordinator or assistant coordinator records your W-9.");
   });
+
+  test("a received W-9 has Remove record on someone else's card, not on their own, latest or earlier", () => {
+    const received: W9HistoryRow = { ...pending, id: "w9-2", fileId: null, source: "received", status: "approved", signedOn: "2026-02-01" };
+    const history = [received, { ...received, id: "w9-3", current: false }];
+    expect(card(false, "outside", history)).toContain("Remove record");
+    expect(card(true, "outside", history)).not.toContain("Remove record");
+  });
 });

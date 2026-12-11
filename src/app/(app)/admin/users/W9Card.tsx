@@ -26,7 +26,7 @@ function approvedText(w: W9HistoryRow): string {
 type Person = { id: string; name: string; active: boolean };
 
 /** The current W-9: who uploaded or recorded it, its review, and the file when there is one. */
-function LatestW9({ u, latest }: Readonly<{ u: Person; latest: W9HistoryRow }>) {
+function LatestW9({ u, latest, own }: Readonly<{ u: Person; latest: W9HistoryRow; own: boolean }>) {
   const file = w9HasFile(latest);
   return (
     <div className="flex flex-col gap-1 text-sm">
@@ -45,13 +45,13 @@ function LatestW9({ u, latest }: Readonly<{ u: Person; latest: W9HistoryRow }>) 
       {latest.fileDeleted ? <p className="m-0 text-muted">File deleted</p> : null}
       {file ? <p className="m-0 text-xs text-muted">Every view and download is kept in the audit log. W-9s hold Social Security numbers.</p> : null}
       {file && latest.status !== "pending" ? <W9View userId={u.id} w9Id={latest.id} title={`W-9 for ${u.name}`} /> : null}
-      {latest.source === "received" && latest.status === "approved" ? <RemoveReceived key={latest.id} w9Id={latest.id} name={u.name} /> : null}
+      {!own && latest.source === "received" && latest.status === "approved" ? <RemoveReceived key={latest.id} w9Id={latest.id} name={u.name} /> : null}
     </div>
   );
 }
 
 /** The W-9s before the current one, each with its review, and View while its file is stored. */
-function EarlierW9s({ u, older }: Readonly<{ u: Person; older: W9HistoryRow[] }>) {
+function EarlierW9s({ u, older, own }: Readonly<{ u: Person; older: W9HistoryRow[]; own: boolean }>) {
   return (
     <Disclosure label={`Earlier W-9s (${older.length})`} openLabel="Hide earlier W-9s">
       <ul className="m-0 flex list-none flex-col divide-y divide-divider p-0">
@@ -68,7 +68,7 @@ function EarlierW9s({ u, older }: Readonly<{ u: Person; older: W9HistoryRow[] }>
             {h.fileDeleted ? <span className="text-muted">File deleted</span> : null}
             {w9HasFile(h) ? <W9View userId={u.id} w9Id={h.id} label="View this W-9" title={`W-9 for ${u.name}, uploaded ${dateLabel(h.uploadedAt)}`} /> : null}
             {/* An earlier record still on file (a later one was removed) still counts, so it can be removed too. */}
-            {h.source === "received" && h.status === "approved" ? <RemoveReceived key={h.id} w9Id={h.id} name={u.name} /> : null}
+            {!own && h.source === "received" && h.status === "approved" ? <RemoveReceived key={h.id} w9Id={h.id} name={u.name} /> : null}
           </li>
         ))}
       </ul>
@@ -92,7 +92,7 @@ export function W9Card({ user: u, history, today, mode, own = false }: Readonly<
         {latest ? <W9StatusChip status={latest.status} source={latest.source} /> : null}
       </div>
       {latest ? (
-        <LatestW9 u={u} latest={latest} />
+        <LatestW9 u={u} latest={latest} own={own} />
       ) : (
         <p className="m-0 text-sm text-muted">No W-9 on file. They cannot sign up for details until one is {outside ? "recorded as received" : "approved"}.</p>
       )}
@@ -107,7 +107,7 @@ export function W9Card({ user: u, history, today, mode, own = false }: Readonly<
           )}
         </div>
       ) : null}
-      {older.length ? <EarlierW9s u={u} older={older} /> : null}
+      {older.length ? <EarlierW9s u={u} older={older} own={own} /> : null}
       {u.active && outside && !own ? <W9Received userId={u.id} name={u.name} today={today} /> : null}
       {u.active && outside && own ? <OwnRequestNote text="Another coordinator or assistant coordinator records your W-9." /> : null}
       {u.active && !outside ? <W9Upload hasW9={history.length > 0} url={`/api/v1/users/${u.id}/w9`} forName={u.name} /> : null}

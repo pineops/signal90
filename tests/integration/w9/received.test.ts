@@ -101,6 +101,16 @@ describe("W-9s recorded as received", () => {
     expect(await get().db.select().from(w9s).where(eq(w9s.userId, deputy.userId))).toHaveLength(1);
   });
 
+  test("an assistant coordinator cannot remove the received record of their own W-9; another assistant can", async () => {
+    const asst = (await makeUser(get().db, "assistant_coordinator", "w9-recv-asst-rm@example.test", {}, { w9: false })).actor;
+    const other = (await makeUser(get().db, "assistant_coordinator", "w9-recv-asst-rm2@example.test")).actor;
+    await outside();
+    const { w9Id } = await f.run((tx) => recordW9Received(f.coord, tx, asst.userId, "2027-02-01", NOW));
+    await expect(f.run((tx) => removeReceivedW9(asst, tx, w9Id, "Mine", NOW))).rejects.toThrow(OWN_W9_REVIEW);
+    await f.run((tx) => removeReceivedW9(other, tx, w9Id, "Wrong date", NOW));
+    expect((await get().db.select().from(w9s).where(eq(w9s.id, w9Id)))[0].status).toBe("rejected");
+  });
+
   test("a batch records each person on the request once, skipping people already on file since it", async () => {
     const a = await f.person("Deputy Sheriff", { w9: false });
     const b = await f.person("Deputy Sheriff", { w9: false });

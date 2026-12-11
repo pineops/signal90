@@ -100,6 +100,7 @@ export async function removeReceivedW9(actor: Actor, tx: Tx, w9Id: string, reaso
   if (why.length > MAX_REASON) throw new ValidationError(`The reason can be at most ${MAX_REASON} characters.`);
   const [w9] = typeof w9Id === "string" ? await tx.select().from(w9s).where(eq(w9s.id, w9Id)).for("update") : [];
   if (!w9) throw new NotFoundError("W-9 not found.");
+  assertNotOwnRecord(actor, w9.userId, OWN_W9_REVIEW);
   if (w9.source !== "received" || w9.status !== "approved") throw new ValidationError("Only a W-9 recorded as received can be removed.");
   await tx.update(w9s).set({ status: "rejected", rejectReason: why, reviewedBy: actor.userId, reviewedAt: now }).where(eq(w9s.id, w9.id));
   await recordAudit(tx, {
