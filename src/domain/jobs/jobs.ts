@@ -789,6 +789,15 @@ async function keepsLateCancelPay(actor: Actor, tx: Tx, job: Job, opts: CancelOp
 }
 
 /**
+ * For a confirm step: whether canceling `job` now would keep late cancellation pay for the people signed up, as the
+ * agency's own cancel and as the vendor's (the same rules as cancelJobUnchecked; no hold pay choice).
+ */
+export async function latePayIfCanceled(actor: Actor, tx: Tx, job: Job, now: Date = new Date()): Promise<{ agency: boolean; vendor: boolean }> {
+  const settings = await getSettings(tx);
+  return { agency: await keepsLateCancelPay(actor, tx, job, {}, settings, now), vendor: await keepsLateCancelPay(actor, tx, job, { byVendor: true }, settings, now) };
+}
+
+/**
  * cancelJob without the policy check. A late cancellation (see keepsLateCancelPay) turns every signed_up assignment
  * into late_canceled, which bills after the scheduled end. Any other cancel moves signed_up, pending_short and backup
  * rows to canceled (reason recorded); everyone is alerted of the cancellation. A detail that has started or ended can

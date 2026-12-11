@@ -7,6 +7,7 @@
 - Vendors: coordinators can set a vendor's minimum billable time on the vendor form, and the vendor's request form shows it; left blank, the agency minimum applies. A change applies from now on: the vendor's open details, billed ones not yet paid or closed included, keep the minimum they had.
 - Details, Calendar and Map: deputies no longer see canceled details; the alert still opens the detail and says why it was canceled. A vendor manager still sees their own vendors' canceled details.
 - Vendors: the vendor form has a required Vendor type, the Vendors list shows each vendor's type and can show one type at a time.
+- Vendors: Deactivate vendor and Reactivate vendor on the vendor page, each with a reason. Deactivating lists the upcoming details to cancel, with the late cancellation pay each would owe; the vendor's logins cannot sign in until it is reactivated.
 - Reports: Group by Vendor type, and a new built-in Billing by vendor type. A deputy's Earnings and tax summary also shows what was received by vendor type.
 - Vendor requests: when vendors cannot set the rate, the request form says the agency sets the hourly rate, and a vendor's request that still carries a rate is refused with a plain message instead of losing the rate. A rate a coordinator enters on a vendor request is kept.
 - Vendor requests: a requested detail whose rate differs from the vendor's default shows that rate on its Vendor request card.

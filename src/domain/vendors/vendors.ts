@@ -238,7 +238,8 @@ export async function updateVendor(actor: Actor, tx: Tx, id: string, input: Part
   return after;
 }
 
-export async function setVendorActive(actor: Actor, tx: Tx, id: string, active: boolean): Promise<Vendor> {
+/** Turns the vendor on or off, audited with `reason` when given. While off, its logins cannot sign in (sign-in policy). */
+export async function setVendorActive(actor: Actor, tx: Tx, id: string, active: boolean, reason?: string): Promise<Vendor> {
   assertCan(actor, "vendor.manage");
   const before = await getVendorRow(tx, id);
   if (before.active === active) return before;
@@ -250,6 +251,7 @@ export async function setVendorActive(actor: Actor, tx: Tx, id: string, active: 
     entityId: id,
     before,
     after,
+    reason,
   });
   return after;
 }

@@ -12,15 +12,18 @@ import {
   addLocationAction,
   addLoginAction,
   createVendorAction,
+  deactivateVendorAction,
   editNoteAction,
   liftRestrictionAction,
   locationActiveAction,
   paymentHoldAction,
+  reactivateVendorAction,
   restrictAction,
   retireNoteAction,
   updateVendorAction,
 } from "../_coordinator/actions";
 import { useCoordAction } from "../_coordinator/status";
+import { CancelChecklist, type CancelItem } from "../../_shared/CancelChecklist";
 
 type VendorFields = { name: string; typeId: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
 type VendorType = { id: string; name: string };
@@ -167,6 +170,69 @@ export function PaymentHold({ vendorId, onHold }: Readonly<{ vendorId: string; o
           {onHold ? "Resolve hold" : "Place hold"}
         </Button>
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+          Close
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Deactivate (with a reason) or Reactivate. Deactivating opens with the vendor's upcoming details (`upcoming`, loaded
+ * by the page when asked) to tick the ones to cancel; unticked details stay on. Its logins cannot sign in while off.
+ */
+export function VendorActive({ vendorId, active, upcoming }: Readonly<{ vendorId: string; active: boolean; upcoming: CancelItem[] | null }>) {
+  const router = useRouter();
+  const here = `/coordinate/vendors/${vendorId}`;
+  const [reason, setReason] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [forVendor, setForVendor] = useState(false);
+  const [reactivating, setReactivating] = useState(false);
+  const { run, busy } = useCoordAction();
+
+  if (active && !upcoming)
+    return (
+      <Button variant="secondary" onClick={() => router.push(`${here}?deactivate=1#vendor-status`, { scroll: false })}>
+        Deactivate vendor
+      </Button>
+    );
+  if (!active && !reactivating)
+    return (
+      <Button variant="secondary" onClick={() => setReactivating(true)}>
+        Reactivate vendor
+      </Button>
+    );
+  const done = () => router.replace(here, { scroll: false });
+  return (
+    <form
+      id="vendor-status"
+      className="flex w-full scroll-mt-24 flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (active) run(() => deactivateVendorAction({ vendorId, reason, cancelJobIds: [...picked], forVendor: picked.size > 0 && forVendor }), done, { refresh: false });
+        else run(() => reactivateVendorAction({ vendorId, reason }), () => setReactivating(false));
+      }}
+    >
+      <FormField label="Reason" hint={active ? "Kept in the audit log. Its logins cannot sign in until the vendor is reactivated." : "Kept in the audit log. Its logins can sign in again; canceled details stay canceled."}>
+        <Input value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
+      </FormField>
+      {active && upcoming?.length ? (
+        <>
+          <CancelChecklist legend={`Cancel upcoming details? Unticked ones stay on (${upcoming.length})`} items={upcoming} picked={picked} onChange={setPicked} forVendor={forVendor} />
+          {picked.size ? (
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={forVendor} onChange={(e) => setForVendor(e.target.checked)} className="size-4.5 shrink-0 accent-accent" />
+              The vendor canceled (late cancellation pay applies inside the window)
+            </label>
+          ) : null}
+        </>
+      ) : null}
+      {active && upcoming?.length === 0 ? <p className="m-0 text-sm text-muted">This vendor has no upcoming details.</p> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant={active ? "danger" : "primary"} busy={busy}>
+          {active ? (picked.size ? `Deactivate and cancel ${picked.size === 1 ? "1 detail" : `${picked.size} details`}` : "Deactivate vendor") : "Reactivate vendor"}
+        </Button>
+        <Button type="button" variant="secondary" onClick={() => (active ? done() : setReactivating(false))}>
           Close
         </Button>
       </div>

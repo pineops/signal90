@@ -8,6 +8,7 @@ import { endBillingLockOverride, overrideBillingLock } from "@/domain/billing/lo
 import { coordinatorCloseInvoice } from "@/domain/billing/payments";
 import { editDeputyNote, retireDeputyNote, reviewDeputyNote } from "@/domain/deputy-notes/deputy-notes";
 import { ValidationError } from "@/domain/errors";
+import { deactivateVendor, reactivateVendor } from "@/domain/vendors/deactivate";
 import { approveSignupRequest, denySignupRequest, type EndReason } from "@/domain/shifts/requests";
 import { approveShiftRequest, denyShiftRequest, type ShiftEndReason } from "@/domain/shifts/shift-requests";
 import { approveHireDateRequest, denyHireDateRequest, type HireDateEndReason } from "@/domain/users/hire-date";
@@ -708,6 +709,23 @@ export async function updateVendorAction(input: VendorWire & { vendorId: string 
   return act(async (actor, tx) => {
     await updateVendor(actor, tx, input.vendorId, vendorInput(input));
     return { ok: true, message: "Vendor saved." };
+  });
+}
+
+/** Deactivate a vendor with a reason, canceling the upcoming details picked (late cancellation rules apply). */
+export async function deactivateVendorAction(input: { vendorId: string; reason: string; cancelJobIds: string[]; forVendor: boolean }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    const ids = Array.isArray(input.cancelJobIds) ? input.cancelJobIds.filter((x) => typeof x === "string") : [];
+    const { canceled } = await deactivateVendor(actor, tx, input.vendorId, { reason: input.reason, cancelJobIds: ids, forVendor: input.forVendor === true });
+    const also = canceled ? ` ${canceled === 1 ? "1 detail was" : `${canceled} details were`} canceled and the people on them told.` : "";
+    return { ok: true, message: `Vendor deactivated. Its logins cannot sign in.${also}` };
+  });
+}
+
+export async function reactivateVendorAction(input: { vendorId: string; reason: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    await reactivateVendor(actor, tx, input.vendorId, input.reason);
+    return { ok: true, message: "Vendor reactivated. Its logins can sign in again." };
   });
 }
 
