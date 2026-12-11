@@ -326,15 +326,17 @@ const LEGACY_STAFF_LABEL = "Coordinators and admins";
 type GroupSwitches = Record<string, Record<string, unknown>>;
 
 /**
- * One channel of a sent `staff` value, applied to the staff groups in `out` that have the channel. Equal to the value
- * a read gives (on only when every such group is stored on), it is that read-only value sent back and is ignored. A
- * staff group sent with it keeps `staff` when unchanged from storage; changed to the other value, it is refused.
+ * One channel of a sent `staff` value, applied to the staff groups in `out` that have the channel. Sent next to a
+ * staff group's value for the channel and equal to the value a read gives (on only when every such group is stored
+ * on), it is that read-only value sent back and is ignored; sent alone, it always applies. A staff group sent with it
+ * keeps `staff` when unchanged from storage; changed to the other value, it is refused.
  */
 function applyStaffChannel(entry: CatalogEntry, stored: GroupSwitches, out: GroupSwitches, channel: string, on: unknown): string | null {
   const having = entry.groups.filter(isStaffGroup).filter((g) => (channelsFor(entry, g) as readonly string[]).includes(channel));
   if (!having.length) return `${entry.label} has no ${channel} for ${LEGACY_STAFF_LABEL}.`;
   const storedOn = (g: StaffGroup) => stored[g]?.[channel] ?? true;
-  if (on === having.every((g) => storedOn(g) !== false)) return null;
+  const echo = having.some((g) => out[g]?.[channel] !== undefined) && on === having.every((g) => storedOn(g) !== false);
+  if (echo) return null;
   for (const g of having) {
     const sent = out[g]?.[channel];
     if (sent !== undefined && sent !== storedOn(g) && sent !== on) {
