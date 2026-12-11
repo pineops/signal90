@@ -181,6 +181,18 @@ describe("an assistant coordinator's own record", () => {
     await f.run((tx) => approveAddressReview(other, tx, review.id, review.address));
   });
 
+  test("their own address kept as entered on their user page goes to review; staff saving it is final", async () => {
+    const asst = await assistant();
+    const open = async () => (await get().db.select().from(addressReviews).where(eq(addressReviews.userId, asst.userId))).filter((r) => r.decidedAt === null);
+    await f.run((tx) => updateMailingAddressFor(asst, tx, asst.userId, "41 Oak Ave, Springfield, IL 62701", "kept"));
+    expect(await open()).toMatchObject([{ address: "41 Oak Ave, Springfield, IL 62701" }]);
+    await f.run((tx) => updateMailingAddressFor(asst, tx, asst.userId, "42 Oak Ave, Springfield, IL 62701", "verified"));
+    expect(await open()).toEqual([]);
+    await f.run((tx) => updateMailingAddressFor(asst, tx, asst.userId, "43 Oak Ave, Springfield, IL 62701", "kept"));
+    await f.run((tx) => updateMailingAddressFor(other, tx, asst.userId, "44 Oak Ave, Springfield, IL 62701", "kept"));
+    expect(await open()).toEqual([]);
+  });
+
   test("a restriction from a vendor stops their own work on its details, which stay visible to them", async () => {
     const asst = await assistant();
     const d = await detail();

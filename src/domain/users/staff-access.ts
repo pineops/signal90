@@ -82,8 +82,10 @@ export async function signOutEverywhere(actor: Actor, tx: Tx, userId: string, no
 /**
  * Staff change a person's mailing address, with the same check as the person's own Profile. Blank clears. An assistant
  * coordinator's own address locks as a deputy's does while the agency keeps mailing addresses (owner decision 10).
+ * `check` is how the address field checked it: on their own record, an address not verified goes to review as on
+ * Profile. Staff saving another person's address is final.
  */
-export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: string, address: string | null): Promise<void> {
+export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: string, address: string | null, check?: "verified" | "kept"): Promise<void> {
   // Locked, so a save racing this one reads this address as its before (and the review follows the stored address).
   const u = await staffTarget(actor, tx, userId, true);
   if (!(await getSettings(tx)).staffAddressSelfEdit) assertNotOwnRecord(actor, userId, "Your coordinator manages your mailing address.");
@@ -91,8 +93,9 @@ export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: stri
   if (mailingAddress === u.mailingAddress) return;
   await tx.update(users).set({ mailingAddress, updatedAt: new Date() }).where(eq(users.id, userId));
   await recordAudit(tx, { actor, action: "user.contact_update", entityType: "user", entityId: userId, before: { mailingAddress: u.mailingAddress }, after: { mailingAddress } });
-  // Staff saving the address closes an open review of it as corrected.
-  await afterAddressSave(actor, tx, { kind: "mailing", userId }, { before: u.mailingAddress, after: mailingAddress, verified: true });
+  // Staff saving another person's address closes an open review of it as corrected.
+  const verified = userId !== actor.userId || check === "verified";
+  await afterAddressSave(actor, tx, { kind: "mailing", userId }, { before: u.mailingAddress, after: mailingAddress, verified });
 }
 
 /**
