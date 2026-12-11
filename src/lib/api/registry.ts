@@ -599,7 +599,7 @@ export const routes = define({
   "PATCH /users/{id}": {
     tag: "Users",
     summary: "Change a user",
-    description: "An assistant coordinator can change only deputy and assistant coordinator accounts, and cannot change a role: otherwise 403.",
+    description: "An assistant coordinator can change only deputy, assistant coordinator and vendor login accounts, and cannot change a role: otherwise 403.",
     body: z.object({ name: text, phone: z.string().nullable(), role: z.enum(["admin", "coordinator", "assistant_coordinator", "personnel", "vendor"]), rankId: z.string().nullable(), badgeNumber: z.string().nullable(), mailingAddress: z.string().nullable() }).partial(),
     response: record("The user."),
   },

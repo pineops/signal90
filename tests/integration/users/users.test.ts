@@ -136,6 +136,14 @@ describe("users", () => {
     expect(audit.some((a) => a.action === "user.update")).toBe(true);
   });
 
+  test("an assistant coordinator changes a vendor login, as the API description says", async () => {
+    const { db } = get();
+    const { actor: assistant } = await makeUser(db, "assistant_coordinator", "asst-vendor-login@example.test");
+    const { actor: vendor } = await makeUser(db, "vendor", "vendor-login-name@example.test");
+    await expect(db.transaction((tx) => updateUser(assistant, tx, vendor.userId, { name: "Front Desk" }))).resolves.toMatchObject({ name: "Front Desk" });
+    expect(routes["PATCH /users/{id}"].description).toContain("deputy, assistant coordinator and vendor login accounts");
+  });
+
   test("deactivateUser keeps the row and history and audits", async () => {
     const { db } = get();
     const { row } = await makeUser(db, "personnel", "gone@example.test");
