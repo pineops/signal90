@@ -427,6 +427,8 @@ export async function cancelInvoicesWithDetail(actor: Actor, tx: Tx, jobId: stri
   for (const { id } of billed) {
     const inv = await lockInvoice(tx, id);
     if (!cancellable(inv)) continue;
+    // Sending back their own invoice this way is refused as a direct send-back is; the whole cancel rolls back.
+    assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator sends back your invoice.");
     canceled++;
     const [a] = await tx.select().from(assignments).where(eq(assignments.id, inv.assignmentId)).for("update");
     const updated = await returnForRebill(actor, tx, inv, { assignmentId: a.id, restored: "late_canceled", event: "canceled_with_detail", note: reason }, now);

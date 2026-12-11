@@ -20,7 +20,7 @@ import { RuleViolation } from "@/domain/errors";
 import { createInvoice } from "@/domain/invoices/invoices";
 import { approveInvoice, editInvoice, resendInvoice, sendApprovedInvoice, sendBackInvoice } from "@/domain/invoices/review";
 import { decideQualificationRequest, requestQualification } from "@/domain/jobs/qualifications";
-import { getJob } from "@/domain/jobs/jobs";
+import { cancelJob, getJob } from "@/domain/jobs/jobs";
 import { addIssueNote, closeIssue, getPaymentIssue, reportNonPayment, setIssueWaitingOn } from "@/domain/payment-issues/issues";
 import { getSettings, updateSettings } from "@/domain/settings/settings";
 import { setUserShift } from "@/domain/shifts/manage";
@@ -301,6 +301,24 @@ describe("an assistant coordinator's own record", () => {
     await expect(f.run((tx) => coordinatorCloseInvoice(asst, tx, sent.id, { outcome: "paid", reason: "Paid at the office" }, AFTER))).rejects.toThrow(
       "A coordinator or another assistant coordinator closes your invoice.",
     );
+  });
+
+  test("cannot send back their own invoice by canceling its detail with invoices", async () => {
+    const { db } = get();
+    const asst = await assistant();
+    const inv = await invoiceFor(asst, "pending_review");
+    const [a] = await db.select({ jobId: assignments.jobId }).from(assignments).where(eq(assignments.id, inv.assignmentId));
+    await expect(f.run((tx) => cancelJob(asst, tx, a.jobId, "Event moved", { now: AFTER, cancelInvoices: true }))).rejects.toThrow(
+      "A coordinator or another assistant coordinator sends back your invoice.",
+    );
+    const state = async () => ({
+      invoice: (await db.select({ s: invoices.status }).from(invoices).where(eq(invoices.id, inv.id)))[0].s,
+      job: (await db.select({ s: jobs.state }).from(jobs).where(eq(jobs.id, a.jobId)))[0].s,
+    });
+    expect((await state()).invoice).toBe("pending_review");
+    expect((await state()).job).not.toBe("canceled");
+    await f.run((tx) => cancelJob(other, tx, a.jobId, "Event moved", { now: AFTER, cancelInvoices: true }));
+    expect(await state()).toEqual({ invoice: "returned", job: "canceled" });
   });
 
   test("cannot edit, send back, send or resend their own invoice", async () => {
