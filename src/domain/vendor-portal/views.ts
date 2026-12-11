@@ -10,6 +10,7 @@ import { buildInvoicePdfData, formatInvoiceNumber } from "../invoices/invoices";
 import { invoiceIdByRef } from "../link-lookup";
 import type { InvoicePdfData } from "@/lib/pdf/invoice-pdf";
 import { vendorNotConfirmed } from "../billing/payments";
+import { resolveMinimum } from "../billing/rules";
 import { getSettings } from "../settings/settings";
 import type { Cents, Minutes } from "../types";
 import { cancelRequestReason, VENDOR_FILLED, vendorEditAllowed, type EditDecision } from "./rules";
@@ -217,7 +218,7 @@ export type VendorRequestOptions = {
 export async function vendorRequestOptions(actor: Actor, tx: Tx): Promise<VendorRequestOptions> {
   const vendorId = ownVendor(actor);
   const s = await getSettings(tx);
-  const [v] = await tx.select({ hold: vendors.paymentHold }).from(vendors).where(eq(vendors.id, vendorId));
+  const [v] = await tx.select({ hold: vendors.paymentHold, minimum: vendors.minimumBillableMinutes }).from(vendors).where(eq(vendors.id, vendorId));
   const locations = await tx
     .select({ id: vendorLocations.id, name: vendorLocations.name, address: vendorLocations.address })
     .from(vendorLocations)
@@ -247,7 +248,8 @@ export async function vendorRequestOptions(actor: Actor, tx: Tx): Promise<Vendor
       editLockHours: s.vendorEditLockHours,
       cancelUntilHours: s.vendorCancelUntilHours,
       lateCancelHours: s.lateVendorCancelHours,
-      minimumBillableMinutes: s.minimumBillableMinutes,
+      // The vendor's own minimum when it has one: what its new details bill at.
+      minimumBillableMinutes: resolveMinimum(null, v?.minimum ?? null, s.minimumBillableMinutes),
       lateCancelPayBasis: s.lateCancelPayBasis,
     },
   };

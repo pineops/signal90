@@ -27,6 +27,7 @@ export const BUILT_IN_REPORTS: ReadonlyArray<{ name: string; spec: SavedSpec }> 
   { name: "Agency paid by date received, by year", spec: spec({ dataset: "payments", groupBy: ["year"], measures: ["count", "paid_cents"] }) },
   { name: "Earnings by deputy for a period", spec: spec({ dataset: "invoices", groupBy: ["deputy"], measures: ["billed_count", "hours", "billed_cents", "paid_cents"] }) },
   { name: "Billing by vendor", spec: spec({ dataset: "invoices", groupBy: ["vendor"], measures: ["billed_count", "billed_cents", "paid_cents", "outstanding_cents"] }) },
+  { name: "Billing by vendor type", spec: spec({ dataset: "invoices", groupBy: ["vendor_type"], measures: ["billed_count", "billed_cents", "paid_cents", "outstanding_cents"] }) },
   {
     name: "Unpaid invoices by responsible party and age",
     spec: spec({ dataset: "invoices", filters: { statuses: ["pending_review", "ready_to_send", "approved_unsent", "sent"] }, groupBy: ["responsible_party", "age_bucket"], measures: ["count", "outstanding_cents"] }),

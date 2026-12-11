@@ -7,12 +7,12 @@ import { coordinatorAudience } from "@/domain/notifications/audiences";
 import { emit } from "@/domain/notifications/notify";
 import { recordAudit } from "@/domain/audit/audit";
 import { DomainError, NotFoundError, ValidationError } from "@/domain/errors";
-import { accessibilityContact, getSettings } from "@/domain/settings/settings";
+import { accessibilityContact, getSettings, getSettingsShared } from "@/domain/settings/settings";
 import { appLink } from "@/lib/app-link";
 import { w9Mode, w9OutsideEmail } from "@/domain/w9/in-use";
 import { approvedW9, attachableW9, readW9ForInvoiceEmail, type W9ReadAudit } from "@/domain/w9/w9";
 import { queueInvoiceJob } from "@/jobs/boss";
-import { EMAIL_PAUSED_MESSAGE, emailConfigProblem, REPLY_TO_PROBLEM, settingsProblemMessage, type SettingsProblem } from "@/lib/email/provider";
+import { EMAIL_PAUSED_MESSAGE, emailConfigProblem, REPLY_TO_PROBLEM, SEND_PAUSED_MESSAGE, settingsProblemMessage, type SettingsProblem } from "@/lib/email/provider";
 import { outboxActive } from "@/lib/email/outbox";
 import { getEmailSender } from "@/lib/email/sender";
 import { invoiceEmailValues } from "@/lib/email/templates/invoice";
@@ -275,8 +275,17 @@ export async function deliverInvoiceEmail(invoiceId: string, o: { finalAttempt: 
  * While outgoing email is paused an invoice is not kept in the outbox, where it would count as sent: it fails at once
  * with the reason, and can be sent again once email is back on. Training mode and staging keep it in the outbox.
  */
-export async function refuseWhilePaused(tx: Tx): Promise<void> {
-  if (!outboxActive() && (await getSettings(tx)).email.paused) throw new ValidationError(EMAIL_PAUSED_MESSAGE);
+export async function refuseWhilePaused(tx: Tx, message: string = EMAIL_PAUSED_MESSAGE): Promise<void> {
+  if (!outboxActive() && (await getSettings(tx)).email.paused) throw new ValidationError(message);
+}
+
+/**
+ * Send now, a batch send or a resend while outgoing email is paused: refused, so nothing is marked sent or queued.
+ * The settings row is read with a share lock, so a pause being saved at the same moment is waited for and applies.
+ * Not for the email workers: they send while their transaction is open and must not hold the settings row.
+ */
+export async function refuseSendWhilePaused(tx: Tx): Promise<void> {
+  if (!outboxActive() && (await getSettingsShared(tx)).email.paused) throw new ValidationError(SEND_PAUSED_MESSAGE);
 }
 
 /** A send that did not reach the vendor: a DomainError fails at once; anything else retries until the final attempt. */

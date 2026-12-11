@@ -88,6 +88,19 @@ export async function EarningsView({ actor, userId, asked, path, back }: Readonl
               <dd className="m-0 border-t border-divider pt-2 text-right font-bold">{dollars(tax.totalPaidCents)}</dd>
             </dl>
           )}
+          {tax.byVendorType.length > 0 ? (
+            <>
+              <p className="m-0 text-sm font-semibold">Received by vendor type</p>
+              <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-4 gap-y-2" data-numeric>
+                {tax.byVendorType.map((t) => (
+                  <div key={t.typeId ?? "none"} className="contents">
+                    <dt>{t.typeName}</dt>
+                    <dd className="m-0 text-right">{dollars(t.paidCents)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          ) : null}
           {tax.unpaidBilledCents > 0 ? <p className="m-0 text-sm text-muted">Billed in {data.year} and not yet received: {dollars(tax.unpaidBilledCents)}.</p> : null}
           {mismatches.length > 0 ? (
             <Notice tone="warning">

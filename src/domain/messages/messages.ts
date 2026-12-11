@@ -7,7 +7,7 @@ import { assertCan } from "../auth/policy";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { coordinatorAudience, jobAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
-import { getSettings } from "../settings/settings";
+import { getSettingsShared } from "../settings/settings";
 import { confidentialVisible } from "../jobs/confidential";
 import { maySeeDetail } from "../jobs/visibility";
 import { ackColumns, type AckOptions } from "./acknowledgements";
@@ -47,10 +47,13 @@ function snippet(body: string): string {
 
 const isCoordinator = (a: Actor) => a.role === "coordinator" || a.role === "admin";
 
-/** Refuses "all" unless the actor may message everyone. */
+/**
+ * Refuses "all" unless the actor may message everyone. The settings row is share-locked until commit, so the message
+ * never goes out while an admin turns the permission off.
+ */
 async function assertMayMessageAll(actor: Actor, tx: Tx): Promise<void> {
   assertCan(actor, "message.sendAll");
-  if (!isCoordinator(actor) && !(await getSettings(tx)).personnelCanMessageAll) {
+  if (!isCoordinator(actor) && !(await getSettingsShared(tx)).personnelCanMessageAll) {
     throw new ForbiddenError("Messaging all users is turned off.");
   }
 }

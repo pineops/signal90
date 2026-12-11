@@ -1,4 +1,4 @@
-/** HSTS for an https site: a year, subdomains too. The same value as Caddyfile.https sends. */
+/** HSTS for an https site: a year, subdomains too. The same value as Caddyfile.https sends when the app has not. */
 export const HSTS = "max-age=31536000; includeSubDomains";
 
 /**

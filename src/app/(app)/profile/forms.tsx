@@ -648,13 +648,19 @@ export function WithdrawHireDateRequest({ requestId }: Readonly<{ requestId: str
   );
 }
 
-export function RequestFlag({ qualificationId, name }: Readonly<{ qualificationId: string; name: string }>) {
+/**
+ * Request a flag. Kept in the flag's row once the request is sent (`requestable` false), without its button, so the
+ * confirmation stays on screen when the Profile redraws with the flag Requested.
+ */
+export function RequestFlag({ qualificationId, name, requestable }: Readonly<{ qualificationId: string; name: string; requestable: boolean }>) {
   const { run, busy, result } = useAction();
   return (
     <div className="flex flex-col gap-1">
-      <Button variant="secondary" size="sm" busy={busy} className="w-fit" aria-label={`Request ${name}`} onClick={() => run(() => requestFlagAction({ qualificationId }))}>
-        Request
-      </Button>
+      {requestable ? (
+        <Button variant="secondary" size="sm" busy={busy} className="w-fit" aria-label={`Request ${name}`} onClick={() => run(() => requestFlagAction({ qualificationId }))}>
+          Request
+        </Button>
+      ) : null}
       <ActionStatus result={result} />
     </div>
   );

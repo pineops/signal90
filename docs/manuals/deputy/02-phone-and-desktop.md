@@ -18,4 +18,4 @@ Signal 90 works the same on a phone and a computer. Only the menus move.
 
 This manual is in the app. On a computer, choose the question mark in the top bar. On a phone, open **More** and choose **Help**.
 
-> You can add Signal 90 to your phone's home screen from the browser's share or menu button. It then opens like an app.
+> You can add Signal 90 to your phone's home screen from the browser's share or menu button. It then opens like an app. See [Add Signal 90 to your phone](28-add-to-phone.md).

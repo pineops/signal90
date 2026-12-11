@@ -8,7 +8,7 @@ import { recordAudit } from "../audit/audit";
 import { afterAddressSave } from "../addresses/review";
 import { appUrl } from "../auth/invites";
 import { assertCan } from "../auth/policy";
-import { RESET_REQUEST_LIMIT, RESET_TOKEN_PREFIX, RESET_TOKEN_SECONDS } from "../auth/sign-in-policy";
+import { RESET_REQUEST_LIMIT, RESET_TOKEN_PREFIX, RESET_TOKEN_SECONDS, revokeResetTokens } from "../auth/sign-in-policy";
 import { buildEmail } from "../email-messages/store";
 import { NotFoundError, ValidationError } from "../errors";
 import { getSettings, getSettingsLocked } from "../settings/settings";
@@ -54,7 +54,9 @@ export async function sendStaffPasswordReset(actor: Actor, tx: Tx, userId: strin
     .from(auditLog)
     .where(and(eq(auditLog.action, "user.password_reset_sent"), eq(auditLog.entityId, userId), gte(auditLog.at, since)));
   if (n >= RESET_REQUEST_LIMIT.max) throw new ValidationError(RESET_LIMIT_MESSAGE);
-  // The same link Forgot password sends: Better Auth checks the token and opens Set a new password.
+  // The same link Forgot password sends: Better Auth checks the token and opens Set a new password. Only the newest
+  // link works, so every earlier one ends here, in the same transaction as the new one.
+  await revokeResetTokens(tx, userId);
   const token = randomBytes(32).toString("base64url");
   await tx.insert(verifications).values({ identifier: `${RESET_TOKEN_PREFIX}${token}`, value: userId, expiresAt: new Date(now.getTime() + RESET_TOKEN_SECONDS * 1000) });
   const { agency } = await getSettings(tx);
@@ -89,7 +91,7 @@ export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: stri
 }
 
 /**
- * The accounts "Set every deputy to the agency address" covers: every active staff account (suspended ones included),
+ * The accounts "Set deputies and coordinators to the agency address" covers: every active staff account (suspended ones included),
  * not vendors or deactivated accounts. Admin accounts only when an admin presses it. In id order; locked when about
  * to change them, not for the preview.
  */
@@ -110,18 +112,23 @@ async function agencyAddressToCopy(tx: Tx, lock = false): Promise<string> {
   return address;
 }
 
-/** What the confirmation showed: the address, how many accounts change, and `key`, naming exactly which ones. */
-export type AgencyAddressPreview = { address: string; toChange: number; key: string };
+/**
+ * What the confirmation showed: the address, how many accounts change, how many of them are deputies, coordinators
+ * and admins (`roles`), and `key`, naming exactly which ones.
+ */
+export type AgencyAddressPreview = { address: string; toChange: number; roles: { personnel: number; coordinator: number; admin: number }; key: string };
 
 /** The address and the accounts it goes to (in id order), as one value: a different account changing alters it. */
 const previewKey = (address: string, ids: string[]) => createHash("sha256").update(JSON.stringify([address, ids])).digest("hex");
 
-/** What "Set every deputy to the agency address" would do: the address, and how many accounts would change. */
+/** What "Set deputies and coordinators to the agency address" would do: the address, and which accounts would change. */
 export async function agencyAddressTargets(actor: Actor, tx: Tx): Promise<AgencyAddressPreview> {
   assertCan(actor, "user.manage");
   const address = await agencyAddressToCopy(tx);
-  const ids = (await agencyAddressAccounts(actor, tx, false)).filter((u) => u.mailingAddress !== address).map((u) => u.id);
-  return { address, toChange: ids.length, key: previewKey(address, ids) };
+  const changing = (await agencyAddressAccounts(actor, tx, false)).filter((u) => u.mailingAddress !== address);
+  const ids = changing.map((u) => u.id);
+  const count = (role: string) => changing.filter((u) => u.role === role).length;
+  return { address, toChange: ids.length, roles: { personnel: count("personnel"), coordinator: count("coordinator"), admin: count("admin") }, key: previewKey(address, ids) };
 }
 
 /**

@@ -115,7 +115,7 @@ export default async function JobPage({ params, searchParams }: Readonly<Props>)
       <div className="flex flex-col gap-4.5">
         <BackLink />
         <StaffTabs number={number} current="manage" />
-        <ManageDetail actor={actor} id={id} now={now} coordinator={staff} />
+        <ManageDetail actor={actor} id={id} now={now} coordinator={staff} cancelSeries={sp.cancel === "series"} />
       </div>
     );
   }

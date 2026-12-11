@@ -4,7 +4,7 @@ import { useTestDb } from "../../setup/test-db";
 import type { Tx } from "@/db/client";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
-import { assignments, invoices, jobChangeRequests, jobs, paymentMethods, positionTypes, users, vendorLocations, vendorUsers } from "@/db/schema";
+import { assignments, invoices, jobChangeRequests, jobs, paymentMethods, positionTypes, users, vendorLocations, vendors, vendorUsers } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { ForbiddenError, NotFoundError } from "@/domain/errors";
 import { updateSettings } from "@/domain/settings/settings";
@@ -146,6 +146,15 @@ describe("vendor portal views", () => {
     expect(o.positionTypes.map((p) => p.name)).toContain("Deputy Sheriff");
     expect(o.jobTypes.length).toBeGreaterThan(0);
     expect(o.rules).toMatchObject({ minNoticeHours: 72, editLockHours: 24, cancelUntilHours: 24, lateCancelHours: 24 });
+  });
+
+  test("the request rules state the vendor's own minimum billable time when it has one, else the agency's", async () => {
+    const { db } = get();
+    await run((tx) => updateSettings(admin, tx, { minimumBillableMinutes: 240 }));
+    await db.update(vendors).set({ minimumBillableMinutes: 360 }).where(eq(vendors.id, fx.vendorId));
+    expect((await run((tx) => vendorRequestOptions(vendorUser, tx))).rules.minimumBillableMinutes).toBe(360);
+    await db.update(vendors).set({ minimumBillableMinutes: null }).where(eq(vendors.id, fx.vendorId));
+    expect((await run((tx) => vendorRequestOptions(vendorUser, tx))).rules.minimumBillableMinutes).toBe(240);
   });
 
   test("invoices list only sent invoices for the vendor, with the vendor's own paid note", async () => {

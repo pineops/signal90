@@ -1,0 +1,71 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button } from "@/ui/components/Button";
+import { FormField, Input } from "@/ui/components/FormField";
+import { useCoordAction } from "../coordinate/_coordinator/status";
+import { plural } from "../_personnel/format";
+import { CancelChecklist, stillPicked, type CancelItem } from "./CancelChecklist";
+import { cancelSeriesAction } from "./series-actions";
+
+const check = "size-4.5 shrink-0 accent-accent";
+
+/**
+ * Cancel this and the later dates of a series (owner answers 2026-12-10): every date ticked to start, untick the ones to
+ * keep; one reason for all; each ticked date says whether its people are owed late cancellation pay. Coordinators may
+ * record it as the vendor's cancel and make one choice for the billed invoices on all of them.
+ */
+export function CancelSeries({
+  jobId,
+  items,
+  canRecordVendor,
+  closeHref,
+}: Readonly<{ jobId: string; items: CancelItem[]; canRecordVendor: boolean; closeHref: string }>) {
+  const router = useRouter();
+  const [chosen, setPicked] = useState<Set<string>>(() => new Set(items.filter((i) => !i.blocked).map((i) => i.id)));
+  const picked = stillPicked(chosen, items);
+  const [reason, setReason] = useState("");
+  const [forVendor, setForVendor] = useState(false);
+  const [cancelInvoices, setCancelInvoices] = useState(false);
+  const { run, busy } = useCoordAction();
+  const close = () => router.replace(closeHref, { scroll: false });
+  // One invoice choice for every ticked date (owner answer 2026-12-10).
+  const invoices = items.reduce((n, i) => n + (picked.has(i.id) ? (i.invoices ?? 0) : 0), 0);
+  const dates = picked.size === 1 ? "1 date" : `${picked.size} dates`;
+  return (
+    <form
+      id="series-cancel"
+      className="flex scroll-mt-24 flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => cancelSeriesAction({ jobId, jobIds: [...picked], reason, forVendor: canRecordVendor && forVendor, cancelInvoices: invoices > 0 && cancelInvoices }), close, { refresh: false });
+      }}
+    >
+      <FormField label="Reason" hint="One reason for every date. Everyone on them is told.">
+        <Input value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
+      </FormField>
+      <CancelChecklist legend="Dates to cancel: this one and the later ones. Untick any to keep." items={items} picked={picked} onChange={setPicked} forVendor={forVendor} />
+      {canRecordVendor ? (
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={forVendor} onChange={(e) => setForVendor(e.target.checked)} className={check} />
+          <span>The vendor canceled (late cancellation pay applies inside the window)</span>
+        </label>
+      ) : null}
+      {invoices > 0 ? (
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={cancelInvoices} onChange={(e) => setCancelInvoices(e.target.checked)} className={check} />
+          Cancel the {plural(invoices, "billed invoice")} not yet paid on the ticked dates. Each person bills again at the late cancellation hours.
+        </label>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="danger" busy={busy} disabled={picked.size === 0}>
+          {`Cancel ${dates}`}
+        </Button>
+        <Button type="button" variant="secondary" onClick={close}>
+          Keep them
+        </Button>
+      </div>
+    </form>
+  );
+}

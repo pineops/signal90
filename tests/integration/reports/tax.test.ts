@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { PDFParse } from "pdf-parse";
 import { eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
-import { auditLog, vendors } from "@/db/schema";
+import { auditLog, vendors, vendorTypes } from "@/db/schema";
 import { exportTaxSummary, taxYearSummary } from "@/domain/reports/tax";
 import { ForbiddenError } from "@/domain/errors";
 import { at, buildFixture } from "./helpers";
@@ -28,6 +28,40 @@ describe("taxYearSummary", () => {
     expect(a.section).toBe("paid");
     expect(a.deputyPaidAt!.getTime()).toBe(fx.inv.A.deputyPaidAt!.getTime());
     expect(a.paidDateSource).toBe("deputy");
+  });
+
+  // Owner answer 2026-12-10: earnings show totals by vendor type; a vendor with no type is listed as None.
+  test("paid totals by vendor type, with None for a vendor without one", async () => {
+    const { db } = get();
+    const [school] = await db.insert(vendorTypes).values({ name: "tax School" }).returning();
+    await db.update(vendors).set({ typeId: school!.id }).where(eq(vendors.id, fx.otherVendorId));
+    try {
+      const s = await run((tx) => taxYearSummary(fx.deputy, tx, fx.deputy.userId, 2026));
+      expect(s.byVendorType.map((t) => [t.typeName, t.paidCents, t.details])).toEqual([
+        ["None", 21000, 1],
+        ["tax School", 35000, 1],
+      ]);
+    } finally {
+      await db.update(vendors).set({ typeId: null }).where(eq(vendors.id, fx.otherVendorId));
+    }
+  });
+
+  test("a vendor type named None stays apart from vendors without a type", async () => {
+    const { db } = get();
+    const [named] = await db.insert(vendorTypes).values({ name: "None" }).returning();
+    await db.update(vendors).set({ typeId: named!.id }).where(eq(vendors.id, fx.otherVendorId));
+    try {
+      const s = await run((tx) => taxYearSummary(fx.deputy, tx, fx.deputy.userId, 2026));
+      expect(s.byVendorType.map((t) => [t.typeId, t.typeName, t.paidCents])).toEqual(
+        expect.arrayContaining([
+          [null, "None", 21000],
+          [named!.id, "None", 35000],
+        ]),
+      );
+      expect(s.byVendorType).toHaveLength(2);
+    } finally {
+      await db.update(vendors).set({ typeId: null }).where(eq(vendors.id, fx.otherVendorId));
+    }
   });
 
   test("yearMismatch when the vendor and deputy dates fall in different years", async () => {

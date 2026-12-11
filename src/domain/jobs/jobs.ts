@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNull, lt, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, auditLog, hiddenVendors, invoices, jobAttachments, jobChangeRequests, jobPositions, jobs, jobTypes, positionTypes, qualifications, ranks, signupRequests, spotGiveaways, spotOffers, vendorLocations, users, vendorRestrictions, vendors } from "@/db/schema";
 import type { Actor } from "../actor";
@@ -789,6 +789,15 @@ async function keepsLateCancelPay(actor: Actor, tx: Tx, job: Job, opts: CancelOp
 }
 
 /**
+ * For a confirm step: whether canceling `job` now would keep late cancellation pay for the people signed up, as the
+ * agency's own cancel and as the vendor's (the same rules as cancelJobUnchecked; no hold pay choice).
+ */
+export async function latePayIfCanceled(actor: Actor, tx: Tx, job: Job, now: Date = new Date()): Promise<{ agency: boolean; vendor: boolean }> {
+  const settings = await getSettings(tx);
+  return { agency: await keepsLateCancelPay(actor, tx, job, {}, settings, now), vendor: await keepsLateCancelPay(actor, tx, job, { byVendor: true }, settings, now) };
+}
+
+/**
  * cancelJob without the policy check. A late cancellation (see keepsLateCancelPay) turns every signed_up assignment
  * into late_canceled, which bills after the scheduled end. Any other cancel moves signed_up, pending_short and backup
  * rows to canceled (reason recorded); everyone is alerted of the cancellation. A detail that has started or ended can
@@ -797,9 +806,10 @@ async function keepsLateCancelPay(actor: Actor, tx: Tx, job: Job, opts: CancelOp
 export async function cancelJobUnchecked(actor: Actor, tx: Tx, id: string, reason: string, opts: CancelOptions & CancelBy = {}): Promise<Job> {
   const why = reason?.trim();
   if (!why) throw new ValidationError("A cancellation reason is required.");
-  const now = opts.now ?? new Date();
-  // Decided from the locked row: a concurrent cancel or reactivation waits here, then sees this one's result.
+  // Decided from the locked row: a concurrent cancel or reactivation waits here, then sees this one's result. The
+  // clock is read once the lock is held, so a cancel that waited judges late pay by when it actually happens.
   const before = await lockJob(tx, id);
+  const now = opts.now ?? new Date();
   if (before.state === "canceled" || before.state === "declined") throw new ValidationError("This job is already closed.");
   const settings = await getSettings(tx);
   const late = await keepsLateCancelPay(actor, tx, before, opts, settings, now);
@@ -1259,16 +1269,25 @@ function filterConds(actor: Actor, tx: Tx, filter: JobFilter): SQL[] {
   const managed = actor.role === "personnel" ? [...(actor.managedVendorIds ?? [])] : [];
   // A vendor manager also sees their vendors' held details in the lists (owner decision 2026-11-27); requests stay on Manage.
   const theirVendors = managed.length ? inArray(jobs.vendorId, managed) : undefined;
-  if (actor.role === "personnel") conds.push(notInArray(jobs.state, HIDDEN_FROM_PERSONNEL));
+  if (actor.role === "personnel") conds.push(...personnelConds(tx, actor, filter, theirVendors));
   if (filter.typeIds?.length) conds.push(inArray(jobs.typeId, filter.typeIds));
   if (filter.vendorIds?.length) conds.push(inArray(jobs.vendorId, filter.vendorIds));
   const q = filter.text?.trim();
   const match = q ? textMatch(q) : undefined;
   if (match) conds.push(match);
-  const visible = actor.role === "personnel" && !filter.mine ? openListVisibility(tx, actor.userId) : undefined;
-  if (visible) conds.push(theirVendors ? or(visible, theirVendors)! : visible);
   conds.push(...confidentialConds(tx, actor, filter));
   return conds;
+}
+
+/** What a deputy's lists leave out; `theirVendors` (a vendor manager's own vendors) keeps those vendors' details in. */
+function personnelConds(tx: Tx, actor: Actor, filter: JobFilter, theirVendors: SQL | undefined): SQL[] {
+  // Canceled details stay off personnel lists, except a vendor manager's own vendors' (owner decisions 2026-12-10);
+  // the detail itself still opens from an alert or invoice link.
+  const live = ne(jobs.state, "canceled");
+  const out: SQL[] = [notInArray(jobs.state, HIDDEN_FROM_PERSONNEL), theirVendors ? or(live, theirVendors)! : live];
+  const visible = filter.mine ? undefined : openListVisibility(tx, actor.userId);
+  if (visible) out.push(theirVendors ? or(visible, theirVendors)! : visible);
+  return out;
 }
 
 /** Confidential details: only those the actor may see, and for staff the list's own choice (only or hide). */

@@ -12,7 +12,7 @@ The agency sends you an invite email. Use its link to set your password. After t
 ## If something goes wrong
 
 - No code arrived: choose **Send a new code**. Codes expire after 15 minutes.
-- Forgot your password: choose **Forgot password?** and follow the email.
+- Forgot your password: choose **Forgot password?** and follow the email. Only the newest link works: asking again ends the earlier link.
 - Your invite link expired: ask the coordinators to send a new invite.
 - "Too many failed sign-ins from this network": too many wrong passwords were entered from your network, on any account. Wait the time shown and try again.
 - An account not signed in for 3 months is locked. Your agency may set a different time; the **Sign in** page shows it.

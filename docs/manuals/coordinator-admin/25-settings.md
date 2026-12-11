@@ -83,6 +83,8 @@ A coordinator's **Assign someone** always fills an empty spot; use **Assign a re
 
 Choose **Save vendor limits**.
 
+Turning off **Vendors can set the rate** does not change requests already sent: a rate a vendor gave stays on its request, and the request's **Vendor request** card shows it. From then on the request form tells vendors that the agency sets the hourly rate, and a request a vendor sends with a rate is refused with that message. A rate a coordinator enters on a vendor request is kept.
+
 ## Map provider
 
 **Management**, **Map** chooses the map provider for maps and address checks together: **OpenStreetMap** (the default, free, no key) or **Google** (Street, Satellite and Hybrid maps, Google address checks and suggestions as people type). Only admins can change it; coordinators see which one is in use.

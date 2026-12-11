@@ -1,7 +1,7 @@
-import { and, asc, eq, inArray, isNull, lte, or, gte, isNotNull } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, lte, notExists, notInArray, or, gte, isNotNull } from "drizzle-orm";
 import { tidyAddress } from "@/lib/address-match";
 import type { Tx } from "@/db/client";
-import { users, vendorDocuments, vendorHolds, vendorLocations, vendors, vendorTypes, vendorUsers } from "@/db/schema";
+import { assignments, invoices, jobs, users, vendorDocuments, vendorHolds, vendorLocations, vendors, vendorTypes, vendorUsers } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { afterAddressSave } from "../addresses/review";
@@ -14,7 +14,7 @@ import { coordinatorAudience, jobAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { agencyDayKey } from "../time/agency-time";
 import { currentJobsOf } from "../vendor-portal/holds";
-import type { Cents } from "../types";
+import type { Cents, Minutes } from "../types";
 import { geocodeAddress } from "./geocode";
 import { outsideRange, rateRangeMessage } from "../jobs/rate";
 import type { SendSchedule } from "../invoices/send-schedule";
@@ -37,6 +37,8 @@ export type VendorInput = {
   phone: string | null;
   billingEmails: string[];
   defaultRateCents: Cents | null;
+  /** Shorter details for this vendor are billed at this length; null uses the agency minimum. Optional on create. */
+  minimumBillableMinutes?: Minutes | null;
   notes: string | null;
   /** Overrides the agency's invoice send schedule; null uses the agency setting. Optional on create. */
   invoiceSendSchedule?: SendSchedule | null;
@@ -70,6 +72,15 @@ function cleanRate(v: Cents | null): Cents | null {
   return v;
 }
 
+/** Like the agency's own minimum: whole minutes, 0 to 24 hours. Null uses the agency minimum. */
+function cleanMinimum(v: unknown): Minutes | null {
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 24 * 60) {
+    throw new ValidationError("The minimum billable time must be 0 to 24 hours, or blank to use the agency minimum.");
+  }
+  return v;
+}
+
 /** A vendor's default rate must sit inside the agency range like any detail's rate. */
 async function assertDefaultRateInRange(tx: Tx, rate: Cents | null): Promise<void> {
   if (rate === null) return;
@@ -89,9 +100,13 @@ async function getVendorRow(tx: Tx, id: string): Promise<Vendor> {
   return row;
 }
 
-/** The vendor row, locked until the transaction ends. */
-async function lockVendorRow(tx: Tx, id: string): Promise<Vendor> {
-  const [row] = await tx.select().from(vendors).where(eq(vendors.id, id)).for("update");
+/**
+ * The vendor row, locked until the transaction ends. "no key update" still makes a second save wait, but lets rows
+ * that point at the vendor (a first invoice, a contact) be added meanwhile, so a save waiting on a detail a bill holds
+ * cannot deadlock with that bill's invoice insert.
+ */
+async function lockVendorRow(tx: Tx, id: string, strength: "update" | "no key update" = "update"): Promise<Vendor> {
+  const [row] = await tx.select().from(vendors).where(eq(vendors.id, id)).for(strength);
   if (!row) throw new NotFoundError("Vendor not found.");
   return row;
 }
@@ -109,15 +124,19 @@ export async function createVendor(actor: Actor, tx: Tx, input: VendorInput): Pr
   if (!name) throw new ValidationError("Vendor name is required.");
   await assertType(tx, input.typeId);
   await assertDefaultRateInRange(tx, cleanRate(input.defaultRateCents));
+  const options: Partial<typeof vendors.$inferInsert> = {};
+  setInvoiceOptions(options, input);
   const [row] = await tx
     .insert(vendors)
     .values({
+      ...options,
       name,
       typeId: input.typeId,
       contactName: cleanContactName(input.contactName),
       phone: cleanPhone(input.phone),
       billingEmails: cleanEmails(input.billingEmails),
       defaultRateCents: cleanRate(input.defaultRateCents),
+      minimumBillableMinutes: cleanMinimum(input.minimumBillableMinutes ?? null),
       notes: cleanText(input.notes),
     })
     .returning();
@@ -147,9 +166,62 @@ function setInvoiceOptions(patch: Partial<typeof vendors.$inferInsert>, input: P
   }
 }
 
+const KEPT_MINIMUM_REASON = "The vendor's minimum billable time changed. Its open details keep the minimum that applied before.";
+
+/**
+ * A vendor minimum applies only from now on (owner decision 2026-12-09). Before it changes, the minimum that applied
+ * until now is written onto the vendor's open details that have no minimum of their own: not canceled or declined,
+ * and with a sign-up or late cancellation still to bill, nothing billed, or an invoice not yet paid or closed (one
+ * sent back or re-timed then keeps its minimum). A canceled detail keeps it only while a sign-up or late
+ * cancellation on it is still to bill, or billed on an invoice not yet paid or closed (owner decision 2026-12-10), so
+ * late cancellation pay sent back bills again at the same minimum. One audit entry lists the details (`jobIds`).
+ */
+async function keepEarlierMinimum(actor: Actor, tx: Tx, before: Vendor): Promise<void> {
+  const minimum = before.minimumBillableMinutes ?? (await getSettings(tx)).minimumBillableMinutes;
+  const ofJob = (statuses: Array<(typeof assignments.status.enumValues)[number]>) =>
+    tx
+      .select({ id: assignments.id })
+      .from(assignments)
+      .where(and(eq(assignments.jobId, jobs.id), inArray(assignments.status, statuses)));
+  const openInvoice = tx
+    .select({ id: invoices.id })
+    .from(invoices)
+    .innerJoin(assignments, eq(assignments.id, invoices.assignmentId))
+    .where(and(eq(assignments.jobId, jobs.id), notInArray(invoices.status, ["paid", "written_off"])));
+  const kept = await tx
+    .update(jobs)
+    .set({ minimumBillableMinutes: minimum })
+    .where(
+      and(
+        eq(jobs.vendorId, before.id),
+        isNull(jobs.minimumBillableMinutes),
+        or(
+          and(
+            notInArray(jobs.state, ["canceled", "declined"]),
+            or(exists(ofJob(["pending_short", "signed_up", "backup", "late_canceled"])), notExists(ofJob(["billed", "paid"])), exists(openInvoice)),
+          ),
+          and(eq(jobs.state, "canceled"), or(exists(ofJob(["signed_up", "late_canceled"])), exists(openInvoice))),
+        ),
+      ),
+    )
+    .returning({ id: jobs.id });
+  if (kept.length === 0) return;
+  await recordAudit(tx, {
+    actor,
+    action: "vendor.minimum_kept",
+    entityType: "vendor",
+    entityId: before.id,
+    before: { minimumBillableMinutes: null },
+    after: { minimumBillableMinutes: minimum, jobIds: kept.map((j) => j.id) },
+    reason: KEPT_MINIMUM_REASON,
+  });
+}
+
 export async function updateVendor(actor: Actor, tx: Tx, id: string, input: Partial<VendorInput>): Promise<Vendor> {
   assertCan(actor, "vendor.manage");
-  const before = await getVendorRow(tx, id);
+  // Locked until commit: a second save waits, then keeps the earlier minimum and records `before` from what the first
+  // saved, never from a row read before it committed.
+  const before = await lockVendorRow(tx, id, "no key update");
   const patch: Partial<typeof vendors.$inferInsert> = {};
   if (input.name !== undefined) patch.name = requiredName(input.name);
   if (input.typeId !== undefined) {
@@ -163,15 +235,18 @@ export async function updateVendor(actor: Actor, tx: Tx, id: string, input: Part
     patch.defaultRateCents = cleanRate(input.defaultRateCents);
     if (patch.defaultRateCents !== before.defaultRateCents) await assertDefaultRateInRange(tx, patch.defaultRateCents);
   }
+  if (input.minimumBillableMinutes !== undefined) patch.minimumBillableMinutes = cleanMinimum(input.minimumBillableMinutes);
   if (input.notes !== undefined) patch.notes = cleanText(input.notes);
   setInvoiceOptions(patch, input);
   if (Object.keys(patch).length === 0) return before;
+  if (patch.minimumBillableMinutes !== undefined && patch.minimumBillableMinutes !== before.minimumBillableMinutes) await keepEarlierMinimum(actor, tx, before);
   const [after] = await tx.update(vendors).set(patch).where(eq(vendors.id, id)).returning();
   await recordAudit(tx, { actor, action: "vendor.update", entityType: "vendor", entityId: id, before, after });
   return after;
 }
 
-export async function setVendorActive(actor: Actor, tx: Tx, id: string, active: boolean): Promise<Vendor> {
+/** Turns the vendor on or off, audited with `reason` when given. While off, its logins cannot sign in (sign-in policy). */
+export async function setVendorActive(actor: Actor, tx: Tx, id: string, active: boolean, reason?: string): Promise<Vendor> {
   assertCan(actor, "vendor.manage");
   const before = await getVendorRow(tx, id);
   if (before.active === active) return before;
@@ -183,6 +258,7 @@ export async function setVendorActive(actor: Actor, tx: Tx, id: string, active: 
     entityId: id,
     before,
     after,
+    reason,
   });
   return after;
 }

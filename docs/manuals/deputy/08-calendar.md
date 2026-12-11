@@ -7,7 +7,7 @@ The calendar shows every detail you are allowed to see, by day.
 
    ![The month calendar](../images/deputy/08-calendar-1-phone.webp)
 
-3. Each detail has a colored stripe and, in the month view, a small shape before its time. The **Key** under the calendar says what each color and shape means: **Open**, **Filled**, **Not released or held**, **Past** and **Canceled (struck through)**. **(you)** marks the details you are on.
+3. Each detail has a colored stripe and, in the month view, a small shape before its time. The **Key** under the calendar says what each color and shape means: **Open**, **Filled**, **Not released or held**, **Past** and **Canceled (struck through)**. **(you)** marks the details you are on. Canceled details are not shown to deputies, so you see **Canceled** only on your own vendors' details if you manage a vendor.
 
    ![The key](../images/deputy/08-calendar-2-phone.webp)
 

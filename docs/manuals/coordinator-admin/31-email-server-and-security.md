@@ -10,7 +10,7 @@ These pages are for admins only. Coordinators cannot open them.
    **Pause outgoing email**, on the same page, stops email for the whole agency, for example while the mail server is being changed. Switch it on and the page and Management show **Paused**. While paused:
    - Sign-in codes, invites and password resets still go out, so everyone can sign in. A **Test email** also still goes out.
    - Alerts, reminders and other messages are kept in the **Outbox** (under **More** on a phone) instead of sent. They are not sent later.
-   - Invoices are not emailed. Each one fails with the reason "Outgoing email is paused" and can be sent again once email is back on.
+   - Invoices are not emailed. Each one fails with the reason "Outgoing email is paused" and can be sent again once email is back on. **Send now** (on one invoice or on a batch), **Send paid invoice** and **Resend** are refused with that reason, and nothing is marked sent.
    - Push notifications still arrive.
 
    Switch it off to send email again. Each change is recorded in the audit log.

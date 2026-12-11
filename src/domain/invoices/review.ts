@@ -9,7 +9,7 @@ import { applyResponsibility, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } f
 import { billableMinutes, invoiceTotal, lateCancelMinutes, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
 import { isBatched, queueForBatch, queuePaidSend } from "@/domain/invoices/batch";
-import { queueInvoiceEmail, queueInvoiceResend } from "@/domain/invoices/email";
+import { queueInvoiceEmail, queueInvoiceResend, refuseSendWhilePaused } from "@/domain/invoices/email";
 import { normalizeEmail } from "@/domain/auth/sign-in-policy";
 import { formatInvoiceNumber, type Invoice } from "@/domain/invoices/invoices";
 import { outsideRange, rateRangeMessage } from "@/domain/jobs/rate";
@@ -174,6 +174,9 @@ export async function approveInvoice(actor: Actor, tx: Tx, id: string, now: Date
  */
 export async function sendApprovedInvoice(actor: Actor, tx: Tx, id: string, now: Date = new Date(), confirm: SendConfirm = {}): Promise<Invoice> {
   assertCan(actor, "invoice.review");
+  // Refused here, not failed later by the worker: nothing is marked sent while outgoing email is paused. Before the
+  // invoice lock: the settings row is locked first, as saves lock it.
+  await refuseSendWhilePaused(tx);
   const inv = await lockInvoice(tx, id);
   if (!sendableLater(inv)) throw violation("not_unsent", "Only an invoice approved without sending, or a paid one never sent, can be sent this way.");
   const after = await release(actor, tx, id, inv.vendorId, now, confirm);
@@ -188,6 +191,9 @@ export async function sendApprovedInvoice(actor: Actor, tx: Tx, id: string, now:
  */
 export async function resendInvoice(actor: Actor, tx: Tx, id: string, input: { alsoTo?: string | null }, now: Date = new Date()): Promise<{ to: string[] }> {
   assertCan(actor, "invoice.review");
+  // Refused here, not failed later by the worker after the coordinator was told it went. Before the invoice lock:
+  // the settings row is locked first, as saves lock it.
+  await refuseSendWhilePaused(tx);
   const inv = await lockInvoice(tx, id);
   if (!inv.sentAt || inv.status === "returned") throw violation("not_sent", "Only an invoice that has been sent can be resent.");
   const raw = typeof input.alsoTo === "string" ? input.alsoTo.trim() : "";

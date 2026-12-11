@@ -353,7 +353,7 @@ test("with self-service addresses off, a deputy's Profile shows the address read
     await context.clearCookies();
     await signInAs(context, "coordinator");
     await page.goto("/admin/users");
-    const reset = page.getByRole("button", { name: "Set every deputy to the agency address" });
+    const reset = page.getByRole("button", { name: "Set deputies and coordinators to the agency address" });
     await reset.click();
     const confirm = page.getByRole("alertdialog");
     await expect(confirm).toContainText("to the agency address?");
@@ -602,11 +602,12 @@ test("the vendor record lists contact details one per line with links", async ({
     await page.setViewportSize(viewport);
     await page.goto(`/coordinate/vendors/${v.id}`);
     const list = page.locator("dl").first();
-    await expect(list.locator("dt")).toHaveText(["Contact", "Phone", "Billing emails", "Default rate", "Invoices go", "Email approved invoices", "W-9"]);
+    await expect(list.locator("dt")).toHaveText(["Contact", "Phone", "Billing emails", "Default rate", "Minimum billable", "Invoices go", "Email approved invoices", "W-9"]);
     await expect(list.getByRole("link", { name: "555-555-0148" })).toHaveAttribute("href", "tel:+15555550148");
     await expect(list.getByRole("link", { name: "office@market.example" })).toHaveAttribute("href", "mailto:office@market.example");
     await expect(list.getByRole("link", { name: "books@market.example" })).toBeVisible();
     await expect(list.getByText("$65/hr")).toBeVisible();
+    await expect(list.getByText("Agency minimum")).toBeVisible();
     await page.screenshot({ path: `${E2E.screenshotDir}/admin-vendor-record-${size}.png`, fullPage: true });
     await expectNoSeriousA11yIssues(page);
   }

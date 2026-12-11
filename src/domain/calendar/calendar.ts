@@ -112,6 +112,15 @@ const FILLING = new Set(["signed_up", "pending_short", "billed", "paid", "no_sho
 
 const isStaff = (a: Actor) => a.role === "coordinator" || a.role === "admin";
 
+/** Staff see every canceled detail; of personnel, only a vendor manager, for their own vendors (owner decisions 2026-12-10). */
+const seesCanceled = (a: Actor, vendorId: string) => isStaff(a) || (a.managedVendorIds ?? []).includes(vendorId);
+/** Canceled is a status to filter by only for staff and vendor managers (owner decisions 2026-12-10). */
+const filtersCanceled = (a: Actor) => isStaff(a) || !!a.managedVendorIds?.length;
+/** The filters without a status this person cannot pick, such as Canceled in a deputy's filter saved before it was hidden. */
+function pickable(a: Actor, f: DetailFilters): DetailFilters {
+  return filtersCanceled(a) || !f.statuses.includes("canceled") ? f : { ...f, statuses: f.statuses.filter((s) => s !== "canceled") };
+}
+
 /** A deputy sees their own opening times (earlier with years of service); staff see the agency release time (null). */
 async function ownOpening(actor: Actor, tx: Tx): Promise<{ hireDate: string | null } | null> {
   return isStaff(actor) ? null : { hireDate: await hireDateOf(tx, actor.userId) };
@@ -235,6 +244,7 @@ export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, 
   const out: CalEntry[] = [];
   const opening = await ownOpening(actor, tx);
   const offered = await offeredSpots(tx, f.openOnly, people, rows, now);
+  const picked = pickable(actor, f);
   for (const job of rows) {
     const vendor = vendorById.get(job.vendorId);
     const loc = job.locationId ? locById.get(job.locationId) : undefined;
@@ -247,7 +257,7 @@ export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, 
     const filled = on.filter((p) => FILLING.has(p.status)).length;
     const status = calStatus({ ...job, releaseAt: viewerReleaseAt(job.releaseAt, opening, settings) }, needed, filled, now);
 
-    if (!keptByFilters(f, q, job, { vendorTypeId: vendor?.typeId, vendorName: vendor?.name ?? "", locationName, on, mine, status })) continue;
+    if (!keptByFilters(picked, q, job, { vendorTypeId: vendor?.typeId, vendorName: vendor?.name ?? "", locationName, on, mine, status })) continue;
     // Open spots only: a spot the person could still take, as the job card counts it (a pending shorter shift does
     // not hold a spot), released, not started and not theirs.
     if (f.openOnly && !openForThem(job, needed, on, offered, mine, status, now)) continue;
@@ -303,8 +313,9 @@ export async function detailCards(
   now: Date = new Date(),
   opts: { keepStarted?: boolean } = {},
 ): Promise<{ cards: JobCard[]; truncated: boolean; hiddenBySchedule: number; gone: MyDetail[] }> {
-  // With My details only, the person's canceled or removed sign-ups stay listed (30 days) with the reason.
-  const gone = f.mine ? (await myDetails(actor, tx, now, range)).filter((d) => d.reason !== null) : [];
+  // With My details only, the person's canceled or removed sign-ups stay listed (30 days) with the reason. A canceled
+  // detail does not, apart from a vendor manager's own vendors' (owner decisions 2026-12-10).
+  const gone = f.mine ? (await myDetails(actor, tx, now, range)).filter((d) => d.reason !== null && (d.job.state !== "canceled" || seesCanceled(actor, d.job.vendorId))) : [];
   let to = range.to;
   if (f.week) {
     const s = await getSettings(tx);
@@ -375,7 +386,8 @@ export async function filterOptions(actor: Actor, tx: Tx, range: DetailRange): P
     types,
     locations: locIds.length ? await tx.select({ id: vendorLocations.id, name: vendorLocations.name }).from(vendorLocations).where(inArray(vendorLocations.id, locIds)).orderBy(asc(vendorLocations.name)) : [],
     people: roster,
-    statuses: CAL_STATUSES.filter((s) => s !== "requested"),
+    // Only a vendor manager has canceled details to filter for (their own vendors').
+    statuses: CAL_STATUSES.filter((s) => s !== "requested" && (s !== "canceled" || filtersCanceled(actor))),
   };
 }
 
@@ -431,7 +443,8 @@ export type FilterPrefs = { mine: boolean; remember: boolean; filters: DetailFil
 export async function getFilterPrefs(actor: Actor, tx: Tx): Promise<FilterPrefs> {
   const [row] = await tx.select({ v: users.detailFilters }).from(users).where(eq(users.id, actor.userId));
   const parsed = prefsSchema.safeParse(row?.v ?? {});
-  return parsed.success ? parsed.data : { mine: false, remember: false, filters: null, personal: null };
+  if (!parsed.success) return { mine: false, remember: false, filters: null, personal: null };
+  return { ...parsed.data, filters: parsed.data.filters && pickable(actor, parsed.data.filters) };
 }
 
 export async function saveFilterPrefs(actor: Actor, tx: Tx, prefs: Omit<FilterPrefs, "personal"> & { personal?: PersonalFilters | null }): Promise<FilterPrefs> {

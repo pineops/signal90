@@ -183,7 +183,7 @@ export default async function UsersPage({ searchParams }: Readonly<Props>) {
         agencyAddress={settings.agency.address.trim()}
         addressLocked={!settings.staffAddressSelfEdit}
       />
-      <AgencyAddressReset agencyAddress={settings.agency.address.trim()} />
+      <AgencyAddressReset agencyAddress={settings.agency.address.trim()} admin={actor.role === "admin"} />
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <TabLinks
           label="Which accounts"

@@ -207,12 +207,28 @@ describe("vendor portal", () => {
       expect(entry.after).toMatchObject({ createdVia: "Vendor request", saveId: "save-vr", ipAddress: "198.51.100.4", userAgent: "Safari/17" });
     });
 
-    test("a vendor cannot set the rate unless the setting allows it", async () => {
-      const [a] = await run((tx) => submitRequest(vendorUser, tx, baseInput({ rateCents: 9900 })));
+    test("a vendor cannot set the rate unless the setting allows it, and is told so rather than losing it silently; a coordinator can", async () => {
+      await expect(run((tx) => submitRequest(vendorUser, tx, baseInput({ rateCents: 9900 })))).rejects.toThrow(
+        "Your agency sets the hourly rate. Clear the Hourly rate and send the request again.",
+      );
+      const [a] = await run((tx) => submitRequest(vendorUser, tx, baseInput({ rateCents: null })));
       expect(a.rateCents).toBe(7000);
+      // A coordinator entering the request for the vendor sets rates anyway: the rate is kept (owner decision 2026-12-09).
+      const [byCoord] = await run((tx) => submitRequest(fx.coord, tx, baseInput({ vendorId: fx.vendorId, rateCents: 9500 })));
+      expect(byCoord.rateCents).toBe(9500);
       await setSettings({ vendorCanSetRate: true });
       const [b] = await run((tx) => submitRequest(vendorUser, tx, baseInput({ rateCents: 9900 })));
       expect(b.rateCents).toBe(9900);
+    });
+
+    test("a rate sent while vendors could set it is kept after the setting is turned off, through an edit and the approval", async () => {
+      await setSettings({ vendorCanSetRate: true });
+      const [job] = await run((tx) => submitRequest(vendorUser, tx, baseInput({ rateCents: 9900 })));
+      await setSettings({ vendorCanSetRate: false });
+      await run((tx) => vendorEditJob(vendorUser, tx, job.id, { description: "Sunday traffic, both lots", startAt: inHours(101), endAt: inHours(105) }));
+      expect((await jobRow(job.id)).rateCents).toBe(9900);
+      await run((tx) => approveRequest(fx.coord, tx, job.id));
+      expect((await jobRow(job.id)).rateCents).toBe(9900);
     });
 
     test("one of the vendor's own active locations, never another vendor's", async () => {

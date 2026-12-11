@@ -25,8 +25,11 @@ import { MAX_FILE_BYTES } from "@/domain/files/files";
 import { AddDeputyDocument } from "../../../_personnel/DeputyDocumentActions";
 import { DeputyDocumentList } from "../../../_personnel/DeputyDocuments";
 import { keyedByContent } from "@/lib/list-keys";
+import { seriesCancelTargets } from "@/domain/jobs/series-cancel";
+import { CancelSeries } from "../../../_shared/CancelSeries";
+import { seriesCancelItems } from "../../../_shared/series-cancel-items";
 
-type Props = { params: Promise<{ id: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const number = parseDetailNumber((await params).id);
@@ -142,9 +145,10 @@ function DetailCard({ view, job, controls, status }: Readonly<Loaded & { status:
  * One of the vendor's details: when and where, staffing (names once filled, never contact details), contracts,
  * and the changes the vendor settings allow. Another vendor's detail is not found.
  */
-export default async function VendorDetailPage({ params }: Readonly<Props>) {
+export default async function VendorDetailPage({ params, searchParams }: Readonly<Props>) {
   const actor = await vendorActor();
   const { id: ref } = await params;
+  const askedSeries = (await searchParams).cancel === "series";
   const now = new Date();
   // The address is the detail's number (/vendor/details/1042); an old id address moves to it. A detail the vendor may
   // not see is not found either way.
@@ -160,7 +164,9 @@ export default async function VendorDetailPage({ params }: Readonly<Props>) {
       if (!id) return null;
       const view = await vendorViewJob(actor, tx, id, now);
       const job = await getJob(actor, tx, id);
-      return { view, job, controls: await vendorJobControls(actor, tx, id, now), held: false as const };
+      // Cancel this and later dates: the dates are read only when asked (?cancel=series).
+      const series = askedSeries && job.seriesId && job.state !== "canceled" && job.state !== "declined" ? seriesCancelItems(await seriesCancelTargets(actor, tx, id, now)) : null;
+      return { view, job, series, controls: await vendorJobControls(actor, tx, id, now), held: false as const };
     } catch (e) {
       if (e instanceof NotFoundError) return null;
       if (e instanceof RuleViolation && e.checks.some((c) => c.check === "vendor_hold")) return { held: true as const };
@@ -180,7 +186,8 @@ export default async function VendorDetailPage({ params }: Readonly<Props>) {
     );
   }
 
-  const { view, job, controls } = data;
+  const { view, job, controls, series } = data;
+  const seriesOpen = !!job.seriesId && job.state !== "canceled" && job.state !== "declined";
   const needed = view.positions.reduce((n, p) => n + p.count, 0);
   const filled = view.positions.reduce((n, p) => n + Math.min(p.filled, p.count), 0);
   const status = vendorStatus(view, needed, filled, now);
@@ -225,6 +232,18 @@ export default async function VendorDetailPage({ params }: Readonly<Props>) {
             cancel={controls.cancel}
             signedUp={controls.signedUp}
           />
+          {seriesOpen ? (
+            <Card>
+              <CardTitle>Later dates</CardTitle>
+              {series ? (
+                <CancelSeries jobId={view.id} items={series.items} canRecordVendor={false} closeHref={vendorJobHref({ number: view.number })} />
+              ) : (
+                <Link href={`${vendorJobHref({ number: view.number })}?cancel=series#series-cancel`} data-button-link className="inline-flex h-11 w-fit items-center rounded-md border border-line bg-surface px-4 font-semibold text-ink no-underline hover:bg-subtle hover:text-ink">
+                  Cancel this and later dates
+                </Link>
+              )}
+            </Card>
+          ) : null}
           {view.contracts.length ? (
             <Card>
               <CardTitle>Contract</CardTitle>

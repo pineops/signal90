@@ -24,7 +24,7 @@ import { renderBatchCoverPdf } from "@/lib/pdf/batch-cover-pdf";
 import { formatMoney, renderInvoicePdf } from "@/lib/pdf/invoice-pdf";
 import type { Storage } from "@/lib/storage";
 import type { Cents } from "../types";
-import { assertInvoiceEmailReady, invoiceSettingsProblem, refuseWhilePaused } from "./email";
+import { assertInvoiceEmailReady, invoiceSettingsProblem, refuseSendWhilePaused, refuseWhilePaused } from "./email";
 import { buildInvoicePdfData, formatInvoiceNumber, loadAgencyHeader, type Invoice } from "./invoices";
 import { effectiveSchedule, isSendDay, nextSendDay, queuedSendText, type ScheduleAnchors, type SendSchedule } from "./send-schedule";
 import { assertW9sAttachable, w9Mode, w9OutsideEmail } from "../w9/in-use";
@@ -326,6 +326,9 @@ export async function dueInvoiceBatches(tx: Tx, s: AgencySettings, now: Date): P
  */
 export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, input: SendBatchInput, now: Date = new Date()): Promise<SendBatchResult> {
   assertCan(actor, "invoice.review");
+  // Nothing is marked sent while outgoing email is paused. Before the vendor lock: the settings row is locked first,
+  // as saves lock it.
+  await refuseSendWhilePaused(tx);
   const [vendor] = await tx.select().from(vendors).where(eq(vendors.id, vendorId)).for("update");
   if (!vendor) throw new NotFoundError("Vendor not found.");
   const s = await getSettings(tx);

@@ -13,6 +13,7 @@ What you can change depends on how close the detail is and whether anyone has si
    ![Change detail open](../images/vendor/06-editing-and-canceling-2-phone.webp)
 
 3. To cancel it, choose **Cancel detail**, give the **Reason for cancelling**, and choose **Confirm cancellation**. The coordinators and the people signed up see the reason.
+4. For a detail that repeats on several dates, **Later dates**, **Cancel this and later dates** cancels this date and the later ones together. Every date is ticked to start; untick the ones to keep, give one **Reason**, and choose **Cancel**. Dates inside 24 hours of their start cannot be ticked: call the coordinators for those.
 
 ## The limits
 

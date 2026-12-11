@@ -13,7 +13,7 @@
 
 3. Choose **Invite user**. Enter the name, email, phone, **Role** (Personnel, Coordinator or Admin), **Rank** and **Badge number**. Once the agency has shift teams, you can also pick their **Team** and **Shift time**, or leave both on None and set them later. Once the agency's address is set, tick **Use the agency address** to start their mailing address as the agency's; left unchecked, it starts blank. They can change it on their Profile unless **Deputies can change their own mailing address** is off (see below), and a later change to the agency's address does not change theirs. While that setting is off, the box starts ticked. Choose **Send invite**. The link to set a password works for 7 days, and stops working once they set a password another way, such as with a reset link. Someone who already has a password gets no invite; send a password reset instead.
 4. Open a person to edit them, add or fix their **Mailing address** (the same address field as their own Profile), put them on a **Shift** (see [Shift teams and sign-up requests](39-shift-teams-and-sign-up-requests.md)), set or correct their **Date of hire** (see below), grant **Special flags** (such as Incident Commander), choose the vendors a deputy manages (see [Vendor managers](34-vendor-managers.md)), review or upload their **W-9** (see [W-9 review and requests](32-w9-review-and-requests.md)), **Resend invite**, suspend them, or **Deactivate user**. Only admins can change admin accounts. Nothing is deleted; history stays.
-5. Under **Access**, **Reset password** emails them the usual link to choose a new password. You never see or set their password. It is not sent to a turned-off account, and only admins can send it to an admin. **Sign them out everywhere** ends their sessions on every device. Both ask first and go in the audit log.
+5. Under **Access**, **Reset password** emails them the usual link to choose a new password. A new link ends any earlier one they have not used. You never see or set their password. It is not sent to a turned-off account, and only admins can send it to an admin. **Sign them out everywhere** ends their sessions on every device. Both ask first and go in the audit log.
 
 ## Date of hire
 
@@ -109,8 +109,8 @@ Every change is kept in the audit log. Supervisory and special roles are special
 Your agency can keep every mailing address at the agency's own address, set only by admins and coordinators:
 
 1. **Management**, **Agency profile**: turn off **Deputies can change their own mailing address**. Deputies then see their address on Profile but cannot change it. Admins and coordinators still change one person's address on their page under **Users**.
-2. **Management**, **Users**: choose **Set every deputy to the agency address**. The confirmation says how many addresses will change. Choose **Set addresses**.
-   - It covers every active account, suspended ones included, but not vendors or deactivated accounts. A coordinator's press leaves admin accounts alone.
+2. **Management**, **Users**: choose **Set deputies and coordinators to the agency address** (an admin sees **Set deputies, coordinators and admins to the agency address**). The confirmation says how many addresses will change and how many are deputies, coordinators and admins. Choose **Set addresses**.
+   - It covers every active deputy and coordinator account, suspended ones included, and admin accounts when an admin chooses it. A coordinator's press leaves admin accounts alone. Vendors and deactivated accounts are never changed.
    - Addresses set by hand are replaced. Use it again any time, for example after the agency's address changes or after someone's address was changed by hand.
    - Each change is kept in the audit log.
 

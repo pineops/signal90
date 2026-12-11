@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { withTx } from "@/ui/shell/request";
 import { STAFF_PAGE, recordTitle } from "@/ui/shell/record-title";
-import { staffDirectory, vendorRecord } from "@/domain/coordinator/views";
+import { staffDirectory, vendorRecord, vendorTypeChoices } from "@/domain/coordinator/views";
 import { NotFoundError } from "@/domain/errors";
 import { Card, CardTitle } from "@/ui/components/Card";
 import { MapsLink } from "@/ui/components/MapsLink";
@@ -13,7 +13,7 @@ import { ContactList, EmailLinks, PhoneLink } from "@/ui/components/ContactList"
 import { dollars } from "@/ui/components/PayLabel";
 import { StatTile } from "@/ui/components/StatTile";
 import { Icon } from "@/ui/icons";
-import { dateLabel, hoursText, plural } from "../../../_personnel/format";
+import { dateLabel, dateTime, hoursText, plural } from "../../../_personnel/format";
 import { coordinatorActor } from "../../_coordinator/session";
 import { VendorCurrentYearW9, VendorEmailApproved, VendorSendSchedule } from "../../_coordinator/ChoiceSave";
 import { Notice } from "@/ui/components/Notice";
@@ -23,10 +23,12 @@ import { getSettings } from "@/domain/settings/settings";
 import { CountSection, Row, Rows } from "../../_coordinator/ui";
 import { ContactsManager } from "../../_coordinator/ContactsManager";
 import { EditLocation } from "../../../vendor/locations/LocationForms";
-import { AddDocumentLink, AddLocation, AddLogin, EditVendor, LiftRestriction, LocationActive, NoteTools, PaymentHold, Restrict } from "../VendorActions";
+import { AddDocumentLink, AddLocation, AddLogin, EditVendor, LiftRestriction, LocationActive, NoteTools, PaymentHold, Restrict, VendorActive } from "../VendorActions";
+import { vendorUpcomingDetails } from "@/domain/vendors/deactivate";
+import type { CancelItem } from "../../../_shared/CancelChecklist";
 
 
-type Props = { params: Promise<{ id: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
@@ -76,7 +78,7 @@ function w9Text(w9s: boolean, currentYear: boolean): string | null {
 }
 
 /** The vendor's facts, edit, payment hold, send schedule and email choice. */
-function VendorCard({ rec, agencySchedule, w9s, w9Gaps, year }: Readonly<{ rec: VendorRec; agencySchedule: Parameters<typeof VendorSendSchedule>[0]["agency"]; w9s: boolean; w9Gaps: Awaited<ReturnType<typeof vendorW9Gaps>>; year: number }>) {
+function VendorCard({ rec, types, upcoming, agencySchedule, w9s, w9Gaps, year }: Readonly<{ rec: VendorRec; types: Array<{ id: string; name: string }>; upcoming: CancelItem[] | null; agencySchedule: Parameters<typeof VendorSendSchedule>[0]["agency"]; w9s: boolean; w9Gaps: Awaited<ReturnType<typeof vendorW9Gaps>>; year: number }>) {
   const v = rec.vendor;
   return (
     <Card>
@@ -91,7 +93,7 @@ function VendorCard({ rec, agencySchedule, w9s, w9Gaps, year }: Readonly<{ rec: 
           { label: "Phone", value: v.phone ? <PhoneLink phone={v.phone} /> : null },
           { label: v.billingEmails.length > 1 ? "Billing emails" : "Billing email", value: v.billingEmails.length ? <EmailLinks emails={v.billingEmails} /> : null },
           { label: "Default rate", value: v.defaultRateCents ? <span data-numeric>{dollars(v.defaultRateCents)}/hr</span> : "Agency default" },
-          { label: "Minimum billable", value: v.minimumBillableMinutes ? hoursText(v.minimumBillableMinutes) : null },
+          { label: "Minimum billable", value: v.minimumBillableMinutes === null ? "Agency minimum" : hoursText(v.minimumBillableMinutes) },
           { label: "Vendor type", value: rec.typeName },
           {
             label: "Invoices go",
@@ -115,9 +117,11 @@ function VendorCard({ rec, agencySchedule, w9s, w9Gaps, year }: Readonly<{ rec: 
       <div className="flex flex-wrap gap-2" id="hold">
         <EditVendor
           vendorId={v.id}
-          initial={{ name: v.name, contactName: v.contactName ?? "", phone: v.phone ?? "", billingEmails: v.billingEmails.join(", "), rate: v.defaultRateCents ? String(v.defaultRateCents / 100) : "", notes: v.notes ?? "" }}
+          types={types}
+          initial={{ name: v.name, typeId: v.typeId ?? "", contactName: v.contactName ?? "", phone: v.phone ?? "", billingEmails: v.billingEmails.join(", "), rate: v.defaultRateCents ? String(v.defaultRateCents / 100) : "", minimumHours: v.minimumBillableMinutes === null ? "" : String(Math.round((v.minimumBillableMinutes / 60) * 100) / 100), notes: v.notes ?? "" }}
         />
         <PaymentHold vendorId={v.id} onHold={v.paymentHold} />
+        <VendorActive vendorId={v.id} active={v.active} upcoming={upcoming} />
       </div>
       <div id="send-settings" className="flex scroll-mt-24 flex-col gap-3">
         <VendorSendSchedule vendorId={v.id} current={v.invoiceSendSchedule} agency={agencySchedule} />
@@ -142,13 +146,20 @@ function VendorCard({ rec, agencySchedule, w9s, w9Gaps, year }: Readonly<{ rec: 
 }
 
 /** One vendor's record: contact, payment hold, locations, contracts, deputy notes, payments, restrictions and logins. */
-export default async function VendorPage({ params }: Readonly<Props>) {
+export default async function VendorPage({ params, searchParams }: Readonly<Props>) {
   const actor = await coordinatorActor();
   const { id } = await params;
+  // Deactivate opens with the upcoming details to cancel; they are read only when asked.
+  const deactivating = (await searchParams).deactivate === "1";
   const data = await withTx(async (tx) => {
     try {
       const s = await getSettings(tx);
-      return { rec: await vendorRecord(actor, tx, id), people: await staffDirectory(actor, tx), agencySchedule: s.invoiceSendSchedule, w9s: s.w9Enabled, w9Gaps: s.w9Enabled ? await vendorW9Gaps(actor, tx, id) : [] };
+      const rec = await vendorRecord(actor, tx, id);
+      const upcoming: CancelItem[] | null =
+        deactivating && rec.vendor.active
+          ? (await vendorUpcomingDetails(actor, tx, id)).map((d) => ({ id: d.id, label: `#${d.number} ${d.title}, ${dateTime(d.startAt)}`, signedUp: d.signedUp, latePay: d.latePay }))
+          : null;
+      return { rec, upcoming, types: await vendorTypeChoices(actor, tx, rec.vendor.typeId), people: await staffDirectory(actor, tx), agencySchedule: s.invoiceSendSchedule, w9s: s.w9Enabled, w9Gaps: s.w9Enabled ? await vendorW9Gaps(actor, tx, id) : [] };
     } catch (e) {
       if (e instanceof NotFoundError) return null;
       throw e;
@@ -165,7 +176,7 @@ export default async function VendorPage({ params }: Readonly<Props>) {
         <Icon name="chevronLeft" size={18} />
         Back to vendors
       </Link>
-      <VendorCard rec={rec} agencySchedule={data.agencySchedule} w9s={data.w9s} w9Gaps={data.w9Gaps} year={agencyDateParts(new Date()).year} />
+      <VendorCard rec={rec} types={data.types} upcoming={data.upcoming} agencySchedule={data.agencySchedule} w9s={data.w9s} w9Gaps={data.w9Gaps} year={agencyDateParts(new Date()).year} />
 
       <div className="grid gap-4.5 md:grid-cols-[minmax(0,1fr)_360px] md:items-start md:gap-6">
         <div className="flex min-w-0 flex-col gap-4.5">

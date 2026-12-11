@@ -1,0 +1,30 @@
+- Special flags: when two coordinators decide the same flag request at once, the second is told "This request was already decided." and nothing is recorded twice.
+- Messages: a deputy's message to everyone is refused if an admin turns that permission off while it is being sent.
+- Sign-ups: a deputy whose invoice is sent back at the same moment they sign up is now held by the billing lock as they should be.
+- Forgot password: asking for a new reset link ends any earlier link that was not used.
+- To-do: a new Lifted sign-up locks list shows each lifted billing lock, and End or shorten ends a lift now or gives it an earlier end, with a reason kept in the audit log.
+- New details: choosing the vendor fills Notes for deputies with the vendor's notes, ready to edit. Notes you typed stay if you change the vendor.
+- Vendors: coordinators can set a vendor's minimum billable time on the vendor form, and the vendor's request form shows it; left blank, the agency minimum applies. A change applies from now on: the vendor's open details, billed ones not yet paid or closed included, keep the minimum they had, and so do canceled details whose late cancellation pay is not yet paid or closed.
+- Details: Cancel this and later dates cancels a date of a series and the later ones together, with every date ticked to start, one reason, and each date's late cancellation pay shown. Coordinators, vendor managers and vendor logins can use it.
+- Details, Calendar and Map: deputies no longer see canceled details; the alert still opens the detail and says why it was canceled. A vendor manager still sees their own vendors' canceled details.
+- Vendors: the vendor form has a required Vendor type, the Vendors list shows each vendor's type and can show one type at a time.
+- Vendors: Deactivate vendor and Reactivate vendor on the vendor page, each with a reason. Deactivating lists the upcoming details to cancel, with the late cancellation pay each would owe; the vendor's logins cannot sign in until it is reactivated.
+- Reports: Group by Vendor type, and a new built-in Billing by vendor type. A deputy's Earnings and tax summary also shows what was received by vendor type.
+- Vendor requests: when vendors cannot set the rate, the request form says the agency sets the hourly rate, and a vendor's request that still carries a rate is refused with a plain message instead of losing the rate. A rate a coordinator enters on a vendor request is kept.
+- Vendor requests: a requested detail whose rate differs from the vendor's default shows that rate on its Vendor request card.
+- Invoices: Send now and Resend are refused while outgoing email is paused, with a message that says so.
+- Invoices: an invoice already issued keeps its "minimum applied" line when the agency or vendor minimum changes later.
+- Email Outbox: the page now says who can open it.
+- Management, Users: the agency address button and its confirmation now say they change deputies and coordinators, and admins when an admin presses it, with a count for each.
+- Profile: "Flag request sent." stays on screen after the page refreshes.
+- Management, W-9s: Delete stored W-9 files now waits until a Download all W-9s has finished with every stored file in it, and the page says how many are not in a finished download yet.
+- Management, W-9s: a stored W-9 file missing from storage is named in a list inside the zip instead of stopping the download.
+- Management, W-9s: a Download all W-9s that finds none of the stored files in storage does not count, and the page says to check the storage settings.
+- Management, W-9s: after a delete, the page says how many deleted W-9 files are still waiting to be removed from storage.
+- Help: a new deputy chapter, Add Signal 90 to your phone, shows how to add it to the home screen and turn on push alerts.
+- Self-hosting: Caddy now sends the HTTPS-only header (Strict-Transport-Security) only when the app has not, so it is sent once. With one shared Caddy for several installs, put a ? before Strict-Transport-Security in its header line, as the self-hosting guide shows. The Caddy that comes with Signal 90 needs nothing.
+- Self-hosting guide: a restore over an existing database prints 3 harmless pg-boss errors, and moving to a new S3 bucket, slow uploads and restores are explained.
+- API: creating a vendor now keeps the invoice send schedule it is given.
+- API: a vendor's site contacts can be listed, added, changed and deactivated.
+- API: a detail can be created on several dates as one series, held (one detail or this and the later ones), and people put on or taken off a detail. A person's date of hire can be set or cleared.
+- API: coordinators and admins can record a person's W-9 as received, with its signature date, when the agency keeps W-9s outside Signal 90.

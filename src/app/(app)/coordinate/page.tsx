@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import { rateDollars } from "@/domain/jobs/rate";
 import Link from "next/link";
 import { withTx } from "@/ui/shell/request";
+import { can } from "@/domain/auth/policy";
+import { liftedLocks, type LiftedLock } from "@/domain/billing/lock";
 import { coordinatorTodo, type CoordinatorTodo } from "@/domain/coordinator/views";
 import { waitingText } from "@/domain/invoices/batch";
 import { sendDayLabel } from "@/domain/invoices/send-schedule";
-import { agencyDateParts } from "@/domain/time/agency-time";
+import { addDays } from "@/domain/jobs/recurrence";
+import { agencyDateOnly, agencyDateParts, agencyDayKey } from "@/domain/time/agency-time";
 import { ActionLink, ButtonLink } from "@/ui/components/Button";
 import { Disclosure } from "@/ui/components/Disclosure";
 import { Card } from "@/ui/components/Card";
@@ -19,7 +22,7 @@ import { coordinatorActor } from "./_coordinator/session";
 import { manageHref, todoCount, todoLine } from "./_coordinator/todo";
 import { uploadedBy } from "../_shared/w9";
 import { CountSection, Row, Rows } from "./_coordinator/ui";
-import { ApproveAddress, ApproveInvoiceButton, FlagDecision, HireDateRequestDecision, LiftLock, LockedCancel, NoteReview, ShiftRequestDecision, SignupRequestDecision } from "./TodoActions";
+import { ApproveAddress, ApproveInvoiceButton, ChangeLift, FlagDecision, HireDateRequestDecision, LiftLock, LockedCancel, NoteReview, ShiftRequestDecision, SignupRequestDecision } from "./TodoActions";
 import type { SignupRequestRow } from "@/domain/shifts/requests";
 import type { ShiftRequestRow } from "@/domain/shifts/shift-requests";
 import type { HireDateRequestRow } from "@/domain/users/hire-date";
@@ -84,6 +87,33 @@ function Capped<T>({ items, render }: Readonly<{ items: T[]; render: (item: T) =
 }
 
 type Todo = Awaited<ReturnType<typeof coordinatorTodo>>;
+
+/** The ends a lift can move to: now, or midnight after 1 to 30 days, when that is earlier than its current end. */
+/** The ends offered for a lift: now (""), or the start of a later agency day before its current end. */
+function liftChoices(until: Date, now: Date): Array<{ until: string; label: string }> {
+  const today = agencyDayKey(now);
+  const later = [1, 3, 7, 14, 30].map((d) => addDays(today, d)).filter((day) => agencyDateOnly(day, "start")!.getTime() < until.getTime());
+  return [{ until: "", label: "Now" }, ...later.map((day) => ({ until: day, label: `Midnight after ${dayLabel(agencyDateOnly(addDays(day, -1), "start")!)}` }))];
+}
+
+/** Lifted sign-up locks: information, not counted in the to-do total. Each lift can be ended now or given an earlier end. */
+function LiftedLocks({ lifted, now }: Readonly<{ lifted: LiftedLock[]; now: Date }>) {
+  if (!lifted.length) return null;
+  return (
+    <CountSection title="Lifted sign-up locks">
+      <Rows>
+        {lifted.map((l) => (
+          <Row
+            key={l.userId}
+            title={l.name}
+            meta={`Lifted until ${dateTime(l.until)}. Reason: ${l.reason}`}
+            actions={<ChangeLift userId={l.userId} name={l.name} choices={liftChoices(l.until, now)} />}
+          />
+        ))}
+      </Rows>
+    </CountSection>
+  );
+}
 
 /** Locked details that have started: cancel each, with or without late cancellation pay. */
 function LockedStartedSection({ t, now }: Readonly<{ t: Todo; now: Date }>) {
@@ -304,7 +334,10 @@ export default async function TodoPage() {
   const actor = await coordinatorActor();
   const shell = await loadShell();
   const now = new Date();
-  const t = await withTx((tx) => coordinatorTodo(actor, tx, now));
+  // Only someone who may change lifts sees them; anyone else who opens To-do gets the page without the list.
+  const [t, lifted] = await withTx(
+    async (tx) => [await coordinatorTodo(actor, tx, now), can(actor, "billing.overrideLock") ? await liftedLocks(actor, tx, now) : []] as const,
+  );
   const first = shell?.profile.name.split(" ")[0] ?? "";
   const total = todoCount(t);
 
@@ -593,6 +626,8 @@ export default async function TodoPage() {
           </Rows>
         </CountSection>
       ) : null}
+
+      <LiftedLocks lifted={lifted} now={now} />
     </div>
   );
 }

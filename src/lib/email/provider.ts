@@ -18,6 +18,9 @@ type EmailSettings = {
 /** Why an invoice was not emailed while outgoing email is paused. */
 export const EMAIL_PAUSED_MESSAGE = "Outgoing email is paused. An admin can turn it back on in Management, System, Email; then send the invoice again.";
 
+/** Why Send now was refused while outgoing email is paused. */
+export const SEND_PAUSED_MESSAGE = "Outgoing email is paused, so nothing was sent. An admin can turn it back on in Management, System, Email; then send it again.";
+
 export type SettingsProblem = {
   code: "from_missing" | "smtp_host_missing" | "api_key_missing" | "api_key_invalid" | "region_missing" | "reply_to_missing";
   /** The email server settings are admin only, so a coordinator has to ask an admin. */

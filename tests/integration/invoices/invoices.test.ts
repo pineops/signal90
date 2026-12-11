@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { setupFixture } from "../assignments/helpers";
-import { assignments, auditLog, invoices, jobs, paymentMethods, users, vendorLocations } from "@/db/schema";
+import { assignments, auditLog, invoices, jobs, paymentMethods, users, vendorLocations, vendors } from "@/db/schema";
 import { buildInvoicePdfData, createInvoice, formatInvoiceNumber, W9_ADDRESS_NOTE } from "@/domain/invoices/invoices";
 import { updateSettings } from "@/domain/settings/settings";
 import { renderInvoicePdf } from "@/lib/pdf/invoice-pdf";
@@ -105,6 +105,30 @@ describe("invoices", () => {
     expect(d.agency.logo?.bytes.equals(PNG)).toBe(true);
     expect(d.replyTo).toBe("billing@sheriff.example");
     expect(d.paid).toBeNull();
+  });
+
+  test("an issued invoice keeps its minimum applied line after the agency or vendor minimum changes", async () => {
+    const { db } = get();
+    // Two worked hours billed at the 4-hour agency minimum.
+    const { a } = await mkAssignment({ actualStartAt: agencyInstant(2035, 3, 2, 17, 0), actualEndAt: agencyInstant(2035, 3, 2, 19, 0) });
+    const inv = await db.transaction((tx) => createInvoice(tx, { assignmentId: a.id, minutes: 240, rateCents: 7000, status: "sent" }));
+    // A 3-hour detail billed as worked: no minimum applied.
+    const { a: b } = await mkAssignment({ actualStartAt: agencyInstant(2035, 3, 3, 17, 0), actualEndAt: agencyInstant(2035, 3, 3, 20, 0) });
+    const plain = await db.transaction((tx) => createInvoice(tx, { assignmentId: b.id, minutes: 300, rateCents: 7000, status: "sent" }));
+    await db.update(invoices).set({ minutes: 180, totalCents: 21000 }).where(eq(invoices.id, plain.id));
+    const minimum = (id: string) => db.transaction(async (tx) => (await buildInvoicePdfData(tx, id, storage)).minimumMinutes);
+    expect(await minimum(inv.id)).toBe(240);
+    await db.transaction((tx) => updateSettings(fx.coord, tx, { minimumBillableMinutes: 120 }));
+    try {
+      expect(await minimum(inv.id)).toBe(240);
+      await db.update(vendors).set({ minimumBillableMinutes: 360 }).where(eq(vendors.id, fx.vendorId));
+      expect(await minimum(inv.id)).toBe(240);
+      // Billed above the minimum: the line stays off (the minimum is not the billed time).
+      expect(await minimum(plain.id)).not.toBe(180);
+    } finally {
+      await db.update(vendors).set({ minimumBillableMinutes: null }).where(eq(vendors.id, fx.vendorId));
+      await db.transaction((tx) => updateSettings(fx.coord, tx, { minimumBillableMinutes: 240 }));
+    }
   });
 
   test("buildInvoicePdfData reports payment details once paid", async () => {

@@ -111,12 +111,36 @@ backups hold the database with an empty files archive: protect the live bucket i
 or replication. With versioning on, a file deleted on Management, Files keeps its space as an older version until the
 bucket's lifecycle rule removes it, so add a rule that expires older versions after the time you want to keep them.
 
+**How S3 storage behaves in three edge cases.** These follow from how Signal 90 writes and removes objects. None
+loses a file that is still in use.
+
+- *Moving to a new bucket.* A deleted file's object is removed at once when it can be. Otherwise its removal stays
+  queued with the bucket it was saved in (`s3:<bucket>`) and is tried again every 15 minutes, then less often, up to
+  once a day, until it works. A removal queued before you copy the objects to a new bucket and change `S3_BUCKET` still names the
+  old bucket. It removes the object there, and the copy in the new bucket stays, unused, until you delete it by hand.
+  Before a move, check that nothing is queued:
+  `docker compose exec postgres psql -U extra_duty_owner -d extra_duty -c 'select target, count(*) from storage_removals group by target'`.
+- *Moving to another provider.* A queued removal sends the old bucket's name to the current `S3_ENDPOINT` with the
+  current access key; the old provider is not remembered. If the new provider has a bucket of that name the key can
+  reach, the removal goes there, which removes the copied object as intended. Otherwise the removal fails and is tried
+  again once a day, harmlessly, with a line in the worker log each time. To stop those tries once the old bucket is
+  gone, delete their rows:
+  `docker compose exec postgres psql -U extra_duty_owner -d extra_duty -c "delete from storage_removals where target = 's3:<old bucket>'"`.
+- *Very large uploads on a slow link.* An upload is written to the bucket while it holds its database transaction,
+  and the app's database connections end a transaction left idle for 2 minutes, so each upload must reach the
+  bucket within about 2 minutes (the 5-minute limit on the write itself is never reached). The largest file is
+  20 MB, so the link from this server to the bucket needs about 1.5 Mbit/s up for it. A slower link fails large
+  uploads with an error; the person can try again, and the unfinished object is removed by itself. The limits are
+  kept short on purpose: a longer one would let slow uploads hold database connections that other people need.
+
 **HTTPS or plain HTTP.** With `SITE_DOMAIN` set, Caddy gets a certificate for the domain and every plain-HTTP request,
 including one typed as the machine's IP address, is redirected to `https://` and the domain. Use this for every
-real install. With `SITE_DOMAIN` empty, Caddy serves plain HTTP on port 80 and nothing else. That is only for a
-machine with no domain name at all, on a closed local network: over plain HTTP, passwords and the emailed sign-in
-codes cross the network unencrypted, and anyone on that network who can see the traffic can capture them and sign
-in as that person.
+real install, with `BETTER_AUTH_URL` (and `APP_URL`, if set) set to `https://` and the same domain. Browsers are
+told to use HTTPS only for the domain (`Strict-Transport-Security`): the app sends it for the name in `APP_URL`, else
+`BETTER_AUTH_URL`, and Caddy adds it when the app did not, so each response carries it once. With `SITE_DOMAIN` empty,
+Caddy serves plain HTTP on port 80 and nothing else. That is only for a machine with no domain name at all, on a
+closed local network: over plain HTTP, passwords and the emailed sign-in codes cross the network unencrypted, and
+anyone on that network who can see the traffic can capture them and sign in as that person.
 
 **HTTPS provided by someone else** (a tunnel such as Cloudflare, or a cloud load balancer in front of Caddy's plain
 HTTP site). Set `APP_URL` to the `https://` address people use. The app then tells browsers to use HTTPS only for
@@ -405,12 +429,28 @@ update, use `scripts/revert.sh` instead (section 6, "Undoing an update").
        rm -rf "$restore"
        sudo shred -u /root/extra-duty-backup.key
 
+Over an existing database, `pg_restore --clean` prints 3 errors like `cannot drop inherited constraint "..." of
+relation "job_common"` (or of a `queue_stats_<date>` table) and ends with `errors ignored on restore: 3`. They are
+harmless. Those tables belong to the background job queue (pg-boss) and are partitioned, so their constraints cannot
+be dropped one by one; the tables themselves are still dropped and rebuilt from the backup. A restore onto a fresh
+database does not print them.
+
 The second `tar` line puts the live files back into the files folder with their names and owner (the app's user,
 1000). With `FILES_PATH` you can unpack into that folder directly instead
 (`tar -xzf "$restore/files.tar.gz" -C <FILES_PATH>`, then `chown -R 1000:1000 <FILES_PATH>`).
 
 Then sign in and open a W-9 to confirm the files decrypt. If they do not, `app.env` does not hold the keys that were
 in use when the backup was made.
+
+**Files deleted after the backup was made.** The restored database still lists every file that existed that night,
+including files deleted since (on Management, Files, or the stored W-9 files deleted on the W-9s page). With local
+storage the files archive from the same backup brings them back. With S3 storage the backup holds no files, so the
+bucket keeps only what it has now: a file deleted since is listed but its object is gone, unless the bucket's
+versioning kept it. Opening one says the file is missing, and **Download all W-9s** leaves any such W-9 out and names
+it in `Missing W-9 files.txt` in the zip, so the stored W-9 files can still be deleted again. A download that finds
+none of the stored files does not count, since that points to wrong storage settings (`S3_BUCKET`, the S3 endpoint,
+or `FILES_PATH`) rather than lost files: the W-9s page says so, and deleting stays refused. To bring the files
+back instead, restore the objects from the bucket's older versions before people use the site.
 
 ## 8. Rotating the W-9 encryption key
 
@@ -437,6 +477,10 @@ those files from the backup and run it again. When it finishes with no errors, p
 `FILE_MASTER_KEY`, save it in the password manager, and start again with `docker compose up -d`. Keep the old key
 in the password manager too (not with the backups): older backups still need it. With the secrets in AWS Secrets
 Manager or Infisical, follow the steps for that source in operations.md, "Rotating FILE_MASTER_KEY".
+
+A file that cannot be decrypted with the key in use (a wrong `FILE_MASTER_KEY`, or a file a rotation missed) stops
+**Download all W-9s** part way every time, so the stored W-9 files cannot be deleted. The web container's log names
+the W-9 and the error.
 
 ## 9. A staging copy
 
@@ -841,15 +885,17 @@ volumes:
   caddy-config: {}
 ```
 
-Its `Caddyfile` keeps the rules from `docker/caddy/Caddyfile.https` for every site: the HTTPS-only header, the 405
-for writes to Next's static files, and the one client address passed to the app. Behind Cloudflare, also copy the
+Its `Caddyfile` keeps the rules from `docker/caddy/Caddyfile.https` for every site: the 405 for writes to Next's
+static files, the one client address passed to the app, and the HTTPS-only header in its `?` form, which Caddy
+writes only when the app has not sent it (without the `?`, a response carries it twice). Behind
+Cloudflare, also copy the
 global `servers` block from the top of `Caddyfile.https`, with the ranges written in (see "The visitor's address
 behind Cloudflare"):
 
 ```
 (signal90) {
 	encode zstd gzip
-	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	header ?Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	@staticWrite {
 		path /_next/static/*
 		not method GET HEAD
@@ -925,7 +971,8 @@ Run these checks once after the first start, before people use the site.
    /data/live` and the same for `worker`, and an invoice email with the W-9 attached is sent (the worker reads the
    same folder).
 7. With `SITE_DOMAIN` set, `curl -I http://<machine IP>/` answers 301 with `Location: https://<domain>/`, and
-   `curl -I https://<domain>/` carries `Strict-Transport-Security`. With it empty, the site answers on plain HTTP,
+   `curl -I https://<domain>/` carries `Strict-Transport-Security` once (from the app when `APP_URL`, else
+   `BETTER_AUTH_URL`, is `https://<domain>`, otherwise from Caddy). With it empty, the site answers on plain HTTP,
    and pages carry `Strict-Transport-Security` only when the app's public address (`APP_URL`, else
    `BETTER_AUTH_URL`) starts with `https://`, as it does behind a provider that serves HTTPS for you (a tunnel or a
    load balancer). Browsers ignore the header over plain HTTP, so a LAN-only install is not affected. Any method but
