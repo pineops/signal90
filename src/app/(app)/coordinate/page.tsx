@@ -1,3 +1,4 @@
+import { getSettings } from "@/domain/settings/settings";
 import type { Metadata } from "next";
 import type { Actor } from "@/domain/actor";
 import { rateDollars } from "@/domain/jobs/rate";
@@ -51,7 +52,8 @@ const missingW9Text = (missing: Array<{ name: string }>) => (missing.length ? ` 
  * "Addresses to review": a deputy's or vendor's address kept as entered. Approve keeps it; Correct opens where it is
  * kept. An assistant coordinator's own address is approved by someone else (owner decision 10).
  */
-function AddressReviews({ items, ownId }: Readonly<{ items: OpenAddressReview[]; ownId: string | null }>) {
+/** `ownLocked`: the agency keeps the viewer's own address to coordinators and admins, so they cannot correct it. */
+function AddressReviews({ items, ownId, ownLocked }: Readonly<{ items: OpenAddressReview[]; ownId: string | null; ownLocked: boolean }>) {
   if (!items.length) return null;
   return (
     <CountSection title="Addresses to review" count={items.length} id="addresses">
@@ -65,9 +67,11 @@ function AddressReviews({ items, ownId }: Readonly<{ items: OpenAddressReview[];
             actions={
               <div className="flex flex-wrap gap-2">
                 {r.userId !== null && r.userId === ownId ? <OwnRequestNote /> : <ApproveAddress reviewId={r.id} address={r.address} who={r.name} />}
-                <ButtonLink href={r.href} size="sm" variant="secondary" aria-label={`Correct address, ${r.name}`}>
-                  Correct
-                </ButtonLink>
+                {ownLocked && r.userId !== null && r.userId === ownId ? null : (
+                  <ButtonLink href={r.href} size="sm" variant="secondary" aria-label={`Correct address, ${r.name}`}>
+                    Correct
+                  </ButtonLink>
+                )}
               </div>
             }
           />
@@ -353,8 +357,8 @@ export default async function TodoPage() {
   const now = new Date();
   const ownId = ownRecordId(actor);
   // Only someone who may change lifts sees them; anyone else who opens To-do gets the page without the list.
-  const [t, lifted] = await withTx(
-    async (tx) => [await coordinatorTodo(actor, tx, now), can(actor, "billing.overrideLock") ? await liftedLocks(actor, tx, now) : []] as const,
+  const [t, lifted, addressSelfEdit] = await withTx(
+    async (tx) => [await coordinatorTodo(actor, tx, now), can(actor, "billing.overrideLock") ? await liftedLocks(actor, tx, now) : [], (await getSettings(tx)).staffAddressSelfEdit] as const,
   );
   const first = shell?.profile.name.split(" ")[0] ?? "";
   const total = todoCount(t);
@@ -449,7 +453,7 @@ export default async function TodoPage() {
         </CountSection>
       ) : null}
 
-      <AddressReviews items={t.addressReviews} ownId={ownId} />
+      <AddressReviews items={t.addressReviews} ownId={ownId} ownLocked={!addressSelfEdit} />
 
       {t.missingContract.length ? (
         <CountSection title="Details missing a contract" count={t.missingContract.length}>
