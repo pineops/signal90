@@ -50,6 +50,7 @@ export const E2E_USERS = {
   themeDeputy: { email: "theme@e2e.test", name: "Morgan Reyes", role: "personnel" },
   coordinator: { email: "coordinator@e2e.test", name: "Quinn Okafor", role: "coordinator" },
   admin: { email: "admin@e2e.test", name: "Alex Admin", role: "admin" },
+  assistant: { email: "assistant@e2e.test", name: "Jamie Reyes", role: "assistant_coordinator" },
   vendor: { email: "vendor@e2e.test", name: "Pat Morgan", role: "vendor" },
   /** Only the sign-out-other-devices test signs in as them: it ends their other sessions. */
   devices: { email: "devices@e2e.test", name: "Drew Calloway", role: "personnel" },

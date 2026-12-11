@@ -287,8 +287,8 @@ export class Agency {
   }
 }
 
-export async function person(p: { name: string; email: string; role: "personnel" | "coordinator" | "admin" | "vendor"; rank?: string; w9?: boolean }): Promise<Person> {
-  const rankName = p.role === "personnel" ? (p.rank ?? "Deputy Sheriff") : null;
+export async function person(p: { name: string; email: string; role: "personnel" | "assistant_coordinator" | "coordinator" | "admin" | "vendor"; rank?: string; w9?: boolean }): Promise<Person> {
+  const rankName = p.role === "personnel" || p.role === "assistant_coordinator" ? (p.rank ?? "Deputy Sheriff") : null;
   const [rank] = rankName ? await appDb.select().from(ranks).where(eq(ranks.name, rankName)) : [];
   const [u] = await appDb
     .insert(users)
