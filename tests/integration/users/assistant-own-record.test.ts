@@ -212,6 +212,12 @@ describe("an assistant coordinator's own record", () => {
     expect(await open()).toEqual([]);
   });
 
+  test("a coordinator saving their own address on their user page is final, as before", async () => {
+    await f.run((tx) => updateMailingAddressFor(f.coord, tx, f.coord.userId, "45 Oak Ave, Springfield, IL 62701"));
+    const rows = await get().db.select().from(addressReviews).where(eq(addressReviews.userId, f.coord.userId));
+    expect(rows.filter((r) => r.decidedAt === null)).toEqual([]);
+  });
+
   test("a restriction from a vendor stops their own work on its details, which stay visible to them", async () => {
     const asst = await assistant();
     const d = await detail();

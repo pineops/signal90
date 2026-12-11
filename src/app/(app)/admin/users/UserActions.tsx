@@ -29,7 +29,7 @@ import { SIGNUP_STATUS_LABEL, UNPAID_STATUS_LABEL } from "./departure-labels";
 import { Check, CheckGroup } from "../_admin/forms";
 import { ROLE_LABEL } from "../_admin/labels";
 import { AddressField } from "@/ui/components/AddressField";
-import { addressValue } from "@/ui/components/address-value";
+import { addressCheck, addressValue } from "@/ui/components/address-value";
 import { saveMailingAddressAction, sendPasswordResetAction, signOutEverywhereAction } from "./user-actions";
 
 type Option = { id: string; name: string };
@@ -567,7 +567,7 @@ export function EditMailingAddress({ userId, mailingAddress }: Readonly<{ userId
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => saveMailingAddressAction(userId, a.address), () => setOpen(false));
+        run(() => saveMailingAddressAction(userId, a.address, addressCheck(a)), () => setOpen(false));
       }}
     >
       <AddressField label="Mailing address" hint="Prints on their invoices so vendors can mail checks." value={a} onChange={setA} multiline maxLength={500} />

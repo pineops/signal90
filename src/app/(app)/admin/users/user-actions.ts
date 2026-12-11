@@ -58,9 +58,10 @@ export async function signOutEverywhereAction(userId: string): Promise<ActionRes
   });
 }
 
-export async function saveMailingAddressAction(userId: string, address: string): Promise<ActionResult> {
+/** `check` is how the address field checked it: an assistant coordinator's own address kept as entered goes to review. */
+export async function saveMailingAddressAction(userId: string, address: string, check?: "verified" | "kept"): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    await updateMailingAddressFor(actor, tx, userId, address);
+    await updateMailingAddressFor(actor, tx, userId, address, check === "verified" || check === "kept" ? check : undefined);
     return { ok: true, message: "Mailing address saved." };
   });
 }
