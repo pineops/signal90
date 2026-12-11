@@ -5,7 +5,7 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { makeUser } from "./helpers";
 import { HOUR, setupFixture } from "../assignments/helpers";
-import { addressReviews, assignments, files, invoiceEvents, invoices, jobs, qualifications, shiftTeams, shiftTimes, users, w9s } from "@/db/schema";
+import { addressReviews, assignments, files, invoiceEvents, invoices, jobChangeRequests, jobs, qualifications, shiftTeams, shiftTimes, users, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { approveAddressReview } from "@/domain/addresses/review";
 import { assignPerson, liftVendorRestriction, markNoShow, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
@@ -31,7 +31,7 @@ import { approveHireDateRequest, denyHireDateRequest, requestHireDate, setHireDa
 import { updateMailingAddressFor } from "@/domain/users/staff-access";
 import { liftSuspension, suspendUser } from "@/domain/users/suspension";
 import { updateUser } from "@/domain/users/users";
-import { waiveLateCancelPay } from "@/domain/vendor-portal/requests";
+import { approveJobChange, cancelOrRequest, declineJobChange, waiveLateCancelPay } from "@/domain/vendor-portal/requests";
 import { recordW9Received } from "@/domain/w9/received";
 import { reviewW9 } from "@/domain/w9/w9";
 
@@ -421,6 +421,20 @@ describe("an assistant coordinator's own record", () => {
     await expect(f.run((tx) => setIssueWaitingOn(asst, tx, issue.id, "vendor", undefined, new Date("2036-08-02T15:00:00Z")))).rejects.toThrow(MOVE);
     await expect(f.run((tx) => closeIssue(asst, tx, issue.id, "resolved", "Sorted", new Date("2036-08-03T15:00:00Z")))).rejects.toThrow(MOVE);
     await expect(f.run((tx) => closeIssue(other, tx, issue.id, "resolved", "Sorted", new Date("2036-08-03T15:00:00Z")))).resolves.toMatchObject({ status: "resolved" });
+  });
+
+  test("a vendor manager made an assistant cannot approve or decline their own cancellation request", async () => {
+    const deputy = await f.person();
+    const manager: Actor = { ...deputy, managedVendorIds: [f.vendorId] };
+    const { job } = await f.mkJob();
+    const late = new Date(job.startAt.getTime() - 10 * HOUR);
+    await f.run((tx) => cancelOrRequest(manager, tx, job.id, "Game moved", { now: late }));
+    const [req] = await get().db.select().from(jobChangeRequests).where(and(eq(jobChangeRequests.jobId, job.id), eq(jobChangeRequests.status, "pending")));
+    await f.run((tx) => updateUser(f.coord, tx, deputy.userId, { role: "assistant_coordinator" }));
+    const asst: Actor = { ...deputy, role: "assistant_coordinator", managedVendorIds: [] };
+    await expect(f.run((tx) => approveJobChange(asst, tx, req.id, late))).rejects.toThrow(OWN_REQUEST);
+    await expect(f.run((tx) => declineJobChange(asst, tx, req.id, "Keep it", late))).rejects.toThrow(OWN_REQUEST);
+    await expect(f.run((tx) => declineJobChange(other, tx, req.id, "Keep it", late))).resolves.toMatchObject({ status: "declined" });
   });
 
   // Review Focus 2

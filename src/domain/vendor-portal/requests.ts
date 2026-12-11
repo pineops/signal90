@@ -15,7 +15,7 @@ import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { changeRequestVendorId, jobVendorId, rowVendorId } from "../auth/scope";
 import { assertCan, type Action } from "../auth/policy";
-import { assertNotOwnRecord, isStaff } from "../auth/roles";
+import { assertNotOwnRecord, assertNotOwnRequest, isStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError, type CheckResult } from "../errors";
 import { uploadFile } from "../files/files";
 import { storeDeputyDocument, type DeputyDocumentInput } from "../jobs/attachments";
@@ -516,7 +516,7 @@ export async function declineJobChange(actor: Actor, tx: Tx, requestId: string, 
   const row = await pendingChange(tx, requestId);
   const job = await getJobRow(tx, row.jobId);
   const cancel = cancelOf(row);
-  if (cancel) assertDecidesCancel(actor);
+  if (cancel) assertDecidesCancel(actor, row);
   const [done] = await tx.update(jobChangeRequests).set({ status: "declined", decidedBy: actor.userId, decidedAt: now, reason: why }).where(eq(jobChangeRequests.id, row.id)).returning();
   await recordAudit(tx, { actor, action: "job.change_decline", entityType: "job", entityId: job.id, before: row, after: done, reason: why });
   if (cancel) {
@@ -547,13 +547,17 @@ function cancelOf(row: JobChangeRequest): { reason: string } | null {
   return reason === null ? null : { reason };
 }
 
-/** A cancel request is a coordinator's or admin's call; a vendor manager, the requester or not, never decides it. */
-function assertDecidesCancel(actor: Actor): void {
+/**
+ * A cancel request is staff's call; a vendor manager, the requester or not, never decides it, and neither does an
+ * assistant coordinator who sent it as a manager before their role changed.
+ */
+function assertDecidesCancel(actor: Actor, row: JobChangeRequest): void {
   if (!isStaff(actor.role)) throw new ForbiddenError("Only coordinators, assistant coordinators and admins decide a cancellation request.");
+  assertNotOwnRequest(actor, row.requestedBy);
 }
 
 async function approveCancelRequest(actor: Actor, tx: Tx, row: JobChangeRequest, job: Job, cancel: { reason: string; cancelInvoices: boolean }, now: Date): Promise<Job> {
-  assertDecidesCancel(actor);
+  assertDecidesCancel(actor, row);
   const [requester] = await tx.select({ name: users.name }).from(users).where(eq(users.id, row.requestedBy));
   // Decided before the cancel, which closes every other cancel request still waiting on the detail.
   const [done] = await tx.update(jobChangeRequests).set({ status: "approved", decidedBy: actor.userId, decidedAt: now }).where(eq(jobChangeRequests.id, row.id)).returning();
