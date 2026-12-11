@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import type { Role } from "@/domain/actor";
 import { Card } from "@/ui/components/Card";
 
 /** A to-do or record section: an h2 with a count badge outside a card of rows. The section is a named region. */
@@ -71,4 +72,9 @@ export function Facts({ items }: Readonly<{ items: Array<[string, ReactNode]> }>
 /** In place of the actions on the viewer's own request or record: someone else handles it (owner decision 10). */
 export function OwnRequestNote({ text = "Another coordinator or assistant coordinator decides your request." }: Readonly<{ text?: string }>) {
   return <span className="text-sm text-muted">{text}</span>;
+}
+
+/** In place of the actions on a request about an account the viewer cannot change: who decides it instead. */
+export function DecidedAboveNote({ viewerRole }: Readonly<{ viewerRole: Role }>) {
+  return <span className="text-sm text-muted">{viewerRole === "assistant_coordinator" ? "A coordinator or admin decides this one" : "An admin decides this one"}</span>;
 }

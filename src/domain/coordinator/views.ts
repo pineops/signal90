@@ -34,7 +34,7 @@ import { detailEvents, isPersonnelRemoval, signupHistory, type DetailEvent, type
 import { overdueAcknowledgements, type OverdueAck } from "../messages/acknowledgements";
 import { giveawayHistory, offeredNotTaken, openOffersOf, type GiveawayLine, type OfferedNotTaken } from "../assignments/giveaway";
 import { assertCan, isVendorManager } from "../auth/policy";
-import { isAgencyStaff, isStaff } from "../auth/roles";
+import { actsAsDeputyOnOwnRecord, isAgencyStaff, isStaff } from "../auth/roles";
 import { jobVendorId } from "../auth/scope";
 import { lockedPeople } from "../billing/lock";
 import { isOverdue, paidLabel, responsibleDueAt, type Party } from "../billing/payments";
@@ -58,6 +58,7 @@ import { lockedDetailsForTodo } from "../vendor-portal/holds";
 import { openSignupRequests, type SignupRequestRow } from "../shifts/requests";
 import { openShiftRequests, type ShiftRequestRow } from "../shifts/shift-requests";
 import { openHireDateRequests, type HireDateRequestRow } from "../users/hire-date";
+import { mayTouchRole } from "../users/users";
 import { releaseAt } from "../release/release";
 import { positionRateCents } from "../jobs/rate";
 import { agencyDateParts, agencyDayKey, agencyInstant } from "../time/agency-time";
@@ -78,7 +79,8 @@ type LockedRow = { jobId: string; number: number; title: string; vendorName: str
 type RequestRow = { jobId: string; number: number; title: string; vendorName: string; locationName: string | null; startAt: Date; endAt: Date; dates: number; positions: string; flex: { earliestStartAt: Date; latestEndAt: Date } | null };
 type ChangeRow = { requestId: string; jobId: string; number: number; title: string; vendorName: string; requestedAt: Date; cancelReason: string | null };
 type NoteRow = { id: string; body: string; vendorName: string; locationName: string | null; authorName: string; submittedAt: Date };
-type FlagRequestRow = { id: string; userId: string; userName: string; qualificationName: string; note: string | null; requestedAt: Date };
+/** `canDecide`: the viewer may grant or deny it (not their own, and an account they can change), as on Special flags. */
+type FlagRequestRow = { id: string; userId: string; userName: string; qualificationName: string; note: string | null; requestedAt: Date; canDecide: boolean };
 type MissingContractRow = { jobId: string; number: number; title: string; vendorId: string; vendorName: string; startAt: Date };
 type IssueRow = { issueId: string; invoiceId: string; number: string; vendorName: string; payeeName: string; totalCents: Cents; since: Date; day: number; limitDays: number };
 export type OpsRow = { jobId: string; jobNumber: number; opsPlanId: string | null; title: string; vendorName: string; startAt: Date; dueAt: Date | null; icName: string | null; version: number; waitingSince: Date | null; submittedByName: string | null; canReview: boolean; versionId: string | null };
@@ -343,13 +345,21 @@ export async function coordinatorTodo(actor: Actor, tx: Tx, now: Date = new Date
 
   const flagRequests = (
     await tx
-      .select({ id: qualificationRequests.id, userId: qualificationRequests.userId, userName: users.name, qualificationName: qualifications.name, note: qualificationRequests.note, at: qualificationRequests.createdAt })
+      .select({ id: qualificationRequests.id, userId: qualificationRequests.userId, userName: users.name, userRole: users.role, qualificationName: qualifications.name, note: qualificationRequests.note, at: qualificationRequests.createdAt })
       .from(qualificationRequests)
       .innerJoin(users, eq(users.id, qualificationRequests.userId))
       .innerJoin(qualifications, eq(qualifications.id, qualificationRequests.qualificationId))
       .where(eq(qualificationRequests.status, "pending"))
       .orderBy(asc(qualificationRequests.createdAt))
-  ).map((r) => ({ id: r.id, userId: r.userId, userName: r.userName, qualificationName: r.qualificationName, note: r.note, requestedAt: r.at }));
+  ).map((r) => ({
+    id: r.id,
+    userId: r.userId,
+    userName: r.userName,
+    qualificationName: r.qualificationName,
+    note: r.note,
+    requestedAt: r.at,
+    canDecide: !(actsAsDeputyOnOwnRecord(actor.role) && r.userId === actor.userId) && mayTouchRole(actor, r.userRole),
+  }));
 
   const missingContract = (await upcomingMissingContract(tx, now)).map((m) => ({ jobId: m.id, number: m.number, title: m.title, vendorId: m.vendorId, vendorName: m.vendorName, startAt: m.startAt }));
 

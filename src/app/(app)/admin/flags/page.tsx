@@ -5,7 +5,7 @@ import { Card } from "@/ui/components/Card";
 import { EmptyState } from "@/ui/components/EmptyState";
 import { PageTitle } from "../../_personnel/TabLinks";
 import { dateLabel, plural } from "../../_personnel/format";
-import { CountSection, OwnRequestNote, Row, Rows } from "../../coordinate/_coordinator/ui";
+import { CountSection, DecidedAboveNote, OwnRequestNote, Row, Rows } from "../../coordinate/_coordinator/ui";
 import { isAgencyStaff } from "@/domain/auth/roles";
 import type { Actor } from "@/domain/actor";
 import { managementActor } from "../_admin/session";
@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "Special flags" };
 function flagActions(r: FlagRequestRow, viewer: Actor) {
   if (r.canDecide) return <FlagRequestActions id={r.id} who={r.userName} />;
   if (r.userId === viewer.userId) return <OwnRequestNote />;
-  return <span className="text-sm text-muted">{viewer.role === "assistant_coordinator" ? "A coordinator or admin decides this one" : "An admin decides this one"}</span>;
+  return <DecidedAboveNote viewerRole={viewer.role} />;
 }
 
 /**

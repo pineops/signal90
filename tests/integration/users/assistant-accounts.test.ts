@@ -11,6 +11,7 @@ import type { Db, Tx } from "@/db/client";
 import type { Actor, Role } from "@/domain/actor";
 import { flagOverview, flagRecord, userRecord } from "@/domain/admin/views";
 import { createInvite } from "@/domain/auth/invites";
+import { coordinatorTodo } from "@/domain/coordinator/views";
 import { decideQualificationRequest, grantQualification, requestQualification, revokeQualification } from "@/domain/jobs/qualifications";
 import { updateSettings } from "@/domain/settings/settings";
 import { agencyDayKey } from "@/domain/time/agency-time";
@@ -118,6 +119,8 @@ describe("what an assistant coordinator may do to accounts", () => {
     const flag = await run((tx) => requestQualification(coord, tx, flagId));
     expect((await run((tx) => flagOverview(asst, tx))).requests.find((r) => r.id === flag.id)?.canDecide).toBe(false);
     expect((await run((tx) => flagOverview(admin, tx))).requests.find((r) => r.id === flag.id)?.canDecide).toBe(true);
+    expect((await run((tx) => coordinatorTodo(asst, tx))).flagRequests.find((r) => r.id === flag.id)?.canDecide).toBe(false);
+    expect((await run((tx) => coordinatorTodo(admin, tx))).flagRequests.find((r) => r.id === flag.id)?.canDecide).toBe(true);
     await expect(run((tx) => decideQualificationRequest(asst, tx, flag.id, { approve: false, reason: "No" }))).rejects.toThrow(ACCOUNTS);
     const candidates = (await run((tx) => flagRecord(asst, tx, flagId))).candidates.map((c) => c.id);
     expect(candidates).toContain(other.userId);

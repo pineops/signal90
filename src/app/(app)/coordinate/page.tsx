@@ -23,7 +23,7 @@ import { clock, dateTime, dayLabel, hoursText, longDay, monthDay, plural, prefix
 import { coordinatorActor } from "./_coordinator/session";
 import { manageHref, todoCount, todoLine } from "./_coordinator/todo";
 import { uploadedBy } from "../_shared/w9";
-import { CountSection, OwnRequestNote, Row, Rows } from "./_coordinator/ui";
+import { CountSection, DecidedAboveNote, OwnRequestNote, Row, Rows } from "./_coordinator/ui";
 import { ApproveAddress, ApproveInvoiceButton, ChangeLift, FlagDecision, HireDateRequestDecision, LiftLock, LockedCancel, NoteReview, ShiftRequestDecision, SignupRequestDecision } from "./TodoActions";
 import type { SignupRequestRow } from "@/domain/shifts/requests";
 import type { ShiftRequestRow } from "@/domain/shifts/shift-requests";
@@ -331,6 +331,13 @@ function HireDateRequests({ rows, ownId }: Readonly<{ rows: HireDateRequestRow[]
   );
 }
 
+/** Grant and Deny, or who decides the request instead, as on Special flags. */
+function flagActions(f: Todo["flagRequests"][number], ownId: string | null, viewer: Actor) {
+  if (f.userId === ownId) return <OwnRequestNote />;
+  if (f.canDecide) return <FlagDecision requestId={f.id} who={f.userName} />;
+  return <DecidedAboveNote viewerRole={viewer.role} />;
+}
+
 /** An assistant coordinator's own requests and invoices show without Approve and Deny (owner decision 10). */
 function ownRecordId(actor: Actor): string | null {
   return actsAsDeputyOnOwnRecord(actor.role) ? actor.userId : null;
@@ -407,7 +414,7 @@ export default async function TodoPage() {
         <CountSection title="Flag requests" count={t.flagRequests.length}>
           <Rows>
             {t.flagRequests.map((f) => (
-              <Row key={f.id} title={`${f.userName}: ${f.qualificationName}`} meta={f.note ?? `Asked ${dateTime(f.requestedAt)}`} actions={f.userId === ownId ? <OwnRequestNote /> : <FlagDecision requestId={f.id} who={f.userName} />} />
+              <Row key={f.id} title={`${f.userName}: ${f.qualificationName}`} meta={f.note ?? `Asked ${dateTime(f.requestedAt)}`} actions={flagActions(f, ownId, actor)} />
             ))}
           </Rows>
         </CountSection>
