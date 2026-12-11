@@ -750,7 +750,8 @@ export function CancelDetail({
   const [applyPay, setApplyPay] = useState(false);
   const [cancelInvoices, setCancelInvoices] = useState(false);
   const { run, busy } = useCoordAction();
-  const paysAnyway = (started && startedPay) || (locked && latePayDefault);
+  // As on the server: once started, only the agency minimum pays; a hold matters only before the start.
+  const paysAnyway = started ? startedPay : locked && latePayDefault;
   const ownBlocked = ownSignup && paysAnyway;
   // Late cancellation pay: fixed by a hold inside the window, chosen on a hold outside it, or "the vendor canceled".
   // A render function, so the choice keeps its place in the form.
