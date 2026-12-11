@@ -44,8 +44,9 @@ export async function resolveAccess(env: NodeJS.ProcessEnv): Promise<Access> {
     const db = new Client({ connectionString: env.CAPTURE_DATABASE_URL });
     await db.connect();
     try {
-      const { rows } = await db.query<{ n: number }>("select count(*)::int as n from users where email = any($1)", [Object.values(PRACTICE_USER_EMAILS)]);
-      if (rows[0].n !== 4) throw new Refused("Refusing to capture: this database does not hold the demo agency (the practice accounts are missing).");
+      const practice = Object.values(PRACTICE_USER_EMAILS);
+      const { rows } = await db.query<{ n: number }>("select count(*)::int as n from users where email = any($1)", [practice]);
+      if (rows[0].n !== practice.length) throw new Refused("Refusing to capture: this database does not hold the demo agency (the practice accounts are missing).");
     } finally {
       await db.end();
     }
