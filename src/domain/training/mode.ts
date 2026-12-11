@@ -53,16 +53,31 @@ export type RequestContext = {
   run: TxRunner;
 };
 
-/** The demo user for `role` in the current (training) transaction, or null if the demo data is not loaded. */
+/** The role each practice role's demo account holds: Deputy practices as a personnel account. */
+const PRACTICE_ACCOUNT_ROLE: Record<PracticeRole, Role> = {
+  deputy: "personnel",
+  assistant_coordinator: "assistant_coordinator",
+  coordinator: "coordinator",
+  admin: "admin",
+  vendor: "vendor",
+};
+
+/**
+ * The demo user for `role` in the current (training) transaction, or null if the demo data is not loaded or the
+ * account no longer holds that role (someone practicing as Admin changed it), so the practice role is never a label
+ * on a higher account.
+ */
 export async function practiceActor(tx: Tx, role: PracticeRole): Promise<Actor | null> {
   const [u] = await tx.select({ id: users.id }).from(users).where(eq(users.email, PRACTICE_USER_EMAILS[role]));
-  return u ? loadActiveActor(tx, u.id) : null;
+  const actor = u ? await loadActiveActor(tx, u.id) : null;
+  return actor?.role === PRACTICE_ACCOUNT_ROLE[role] ? actor : null;
 }
 
 /**
  * The context for a signed-in session (null when the person is not active). Training applies only to staff, only as a
  * role their current role may practice as (a coordinator practicing as Admin who is made an assistant is back on
- * live), only where a training database is configured, and only while its demo user exists; anything else is live.
+ * live), only where a training database is configured, and only while its demo user exists with that role; anything
+ * else is live.
  */
 export async function contextForSession(session: { id: string; userId: string }): Promise<RequestContext | null> {
   const { user, row } = await liveDb.transaction(async (tx) => ({

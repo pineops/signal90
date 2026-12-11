@@ -10,7 +10,7 @@ import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
 import { files, sessions, users, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
-import { ForbiddenError } from "@/domain/errors";
+import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { contextForSession, PRACTICE_USER_EMAILS, practiceRolesFor, switchMode } from "@/domain/training/mode";
 import { canOpenOutbox } from "@/domain/training/outbox";
 import { resetTrainingData } from "@/domain/training/reset";
@@ -108,6 +108,24 @@ describe("training mode for assistant coordinators", () => {
     const ctx = (await contextForSession(session))!;
     expect(ctx.mode).toBe("live");
     expect(ctx.actor.userId).toBe(coord.userId);
+  });
+
+  test("a practice account whose role no longer matches the practice role is refused, and a session on it is live", async () => {
+    const tdb = dbFor("training");
+    const deputyEmail = PRACTICE_USER_EMAILS.deputy;
+    const session = await newSession(asst.userId);
+    await liveDb.transaction((tx) => switchMode(asst, tx, session.id, "training", "deputy"));
+    expect((await contextForSession(session))!.actor.role).toBe("personnel");
+    // Someone practicing as Admin promotes the shared deputy account.
+    await tdb.update(users).set({ role: "admin" }).where(eq(users.email, deputyEmail));
+    try {
+      expect(await contextForSession(session)).toMatchObject({ mode: "live", practiceRole: null, actor: asst });
+      const other = await newSession(asst.userId);
+      await expect(liveDb.transaction((tx) => switchMode(asst, tx, other.id, "training", "deputy"))).rejects.toBeInstanceOf(ValidationError);
+      expect((await liveDb.select({ mode: sessions.mode }).from(sessions).where(eq(sessions.id, other.id)))[0].mode).toBe("live");
+    } finally {
+      await tdb.update(users).set({ role: "personnel" }).where(eq(users.email, deputyEmail));
+    }
   });
 
   test("ensurePracticeUsers adds only missing accounts and changes nothing else", async () => {
