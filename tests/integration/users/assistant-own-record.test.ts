@@ -10,6 +10,7 @@ import type { Actor } from "@/domain/actor";
 import { approveAddressReview } from "@/domain/addresses/review";
 import { assignPerson, liftVendorRestriction, markNoShow, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
 import { cancelSignup } from "@/domain/assignments/cancel";
+import { assignReplacement, offerSpot } from "@/domain/assignments/giveaway";
 import { eligibilityFor, joinBackup, signUp } from "@/domain/assignments/signup";
 import { OWN_REQUEST } from "@/domain/auth/roles";
 import { overrideBillingLock } from "@/domain/billing/lock";
@@ -269,6 +270,34 @@ describe("an assistant coordinator's own record", () => {
     // A restriction that removes them from the vendor's details is the same removal.
     await expect(f.run((tx) => restrictFromVendor(asst, tx, peer.userId, f.vendorId, { reason: "Vendor asked", removeFromFutureDetails: true }))).rejects.toThrow(OFF);
     expect(await status(peers.id)).toBe("signed_up");
+  });
+
+  test("cannot replace an assistant's offered spot, their own included; a coordinator can, and they still replace a deputy's", async () => {
+    const asst = await assistant();
+    const peer = await assistant();
+    const deputy = await f.person();
+    const OFF = "A coordinator or admin takes an assistant coordinator off a detail.";
+    const offered = async (holder: Actor) => {
+      const d = await detail();
+      const [a] = await get().db.insert(assignments).values({ jobId: d.job.id, jobPositionId: d.positionId, userId: holder.userId, status: "signed_up" }).returning();
+      await f.run((tx) => offerSpot(holder, tx, a.id, "Family event", d.now));
+      return { id: a.id, now: d.now };
+    };
+    const replace = async (actor: Actor, spot: { id: string; now: Date }) => {
+      const taker = await f.person();
+      return f.run((tx) => assignReplacement(actor, tx, spot.id, taker.userId, { now: spot.now }));
+    };
+    const status = async (id: string) => (await get().db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, id)))[0].s;
+    const own = await offered(asst);
+    const peers = await offered(peer);
+    await expect(replace(asst, own)).rejects.toThrow(OFF);
+    await expect(replace(asst, peers)).rejects.toThrow(OFF);
+    expect([await status(own.id), await status(peers.id)]).toEqual(["signed_up", "signed_up"]);
+    await expect(replace(f.coord, own)).resolves.toMatchObject({ status: "signed_up" });
+    expect(await status(own.id)).toBe("canceled");
+    const deputys = await offered(deputy);
+    await expect(replace(asst, deputys)).resolves.toMatchObject({ status: "signed_up" });
+    expect(await status(deputys.id)).toBe("canceled");
   });
 
   test("withdraw only their own backup place, never another person's", async () => {
