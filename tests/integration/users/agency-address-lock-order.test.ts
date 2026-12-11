@@ -43,7 +43,7 @@ describe("setting every account to the agency address while a deputy is saved", 
       await waitForLockWaits(db, 2);
     } finally {
       releaseRow();
-      await holder;
+      await Promise.allSettled([holder, bulk, save]);
     }
     expect(await Promise.all([bulk, save])).toEqual(["done", "done"]);
     const [row] = await db.select({ name: users.name, address: users.mailingAddress }).from(users).where(eq(users.id, deputy.row.id));

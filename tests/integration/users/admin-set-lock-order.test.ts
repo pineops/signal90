@@ -91,17 +91,24 @@ describe("two changes to the admins at once", () => {
       rowTaken();
       await rowGate;
     });
-    await waitForLockWaits(db, 1);
-    const demotion = settle(demote(actor.userId)(x.userId));
-    await waitForLockWaits(db, 2);
-    commitPromotion();
-    await promotion;
-    await rowHeld;
-    // The other admin's removal starts once the person is an admin, so it locks them with the admins.
-    const removal = settle(demote(actor.userId)(y.userId));
-    await waitForLockWaits(db, 2);
-    releaseRow();
-    await holder;
+    let demotion: Promise<unknown> | undefined;
+    let removal: Promise<unknown> | undefined;
+    try {
+      await waitForLockWaits(db, 1);
+      demotion = settle(demote(actor.userId)(x.userId));
+      await waitForLockWaits(db, 2);
+      commitPromotion();
+      await promotion;
+      await rowHeld;
+      // The other admin's removal starts once the person is an admin, so it locks them with the admins.
+      removal = settle(demote(actor.userId)(y.userId));
+      await waitForLockWaits(db, 2);
+    } finally {
+      // Released even when a wait fails, so no transaction is left open; the commit is a no-op once it ran.
+      commitPromotion();
+      releaseRow();
+      await Promise.allSettled([promotion, holder, demotion, removal]);
+    }
     expect(await Promise.all([demotion, removal])).toEqual(["done", "done"]);
     const roleOf = async (id: string) => (await db.select({ role: users.role }).from(users).where(eq(users.id, id)))[0].role;
     expect([await roleOf(x.userId), await roleOf(y.userId)]).toEqual(["coordinator", "coordinator"]);
