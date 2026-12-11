@@ -24,6 +24,7 @@ export function isSuspended(user: Pick<User, "suspendedUntil" | "suspensionReaso
 
 export async function suspendUser(actor: Actor, tx: Tx, id: string, input: SuspensionInput): Promise<User> {
   assertCan(actor, "user.suspend");
+  assertNotOwnRecord(actor, id, "A coordinator or another assistant coordinator changes your suspension.");
   const reason = input.reason.trim();
   if (!reason) throw new ValidationError("A reason is required.");
   const now = new Date();

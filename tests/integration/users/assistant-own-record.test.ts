@@ -299,6 +299,24 @@ describe("an assistant coordinator's own record", () => {
     await expect(f.run((tx) => liftSuspension(other, tx, asst.userId))).resolves.toMatchObject({ suspensionReason: null });
   });
 
+  test("cannot change their own suspension by suspending themselves again", async () => {
+    const asst = await assistant();
+    await f.run((tx) => suspendUser(other, tx, asst.userId, { reason: "Pending review", until: null, removeFutureAssignments: false }));
+    const soon = new Date(Date.now() + 60_000);
+    await expect(f.run((tx) => suspendUser(asst, tx, asst.userId, { reason: "x", until: soon, removeFutureAssignments: false }))).rejects.toThrow(
+      "A coordinator or another assistant coordinator changes your suspension.",
+    );
+    const [row] = await get().db.select().from(users).where(eq(users.id, asst.userId));
+    expect(row).toMatchObject({ suspensionReason: "Pending review", suspendedUntil: null });
+    await expect(f.run((tx) => suspendUser(other, tx, asst.userId, { reason: "Changed", until: soon, removeFutureAssignments: false }))).resolves.toMatchObject({
+      suspensionReason: "Changed",
+    });
+    const coord = (await makeUser(get().db, "coordinator", `aor-coord${seq++}@example.test`)).actor;
+    await expect(f.run((tx) => suspendUser(coord, tx, coord.userId, { reason: "Own", until: soon, removeFutureAssignments: false }))).resolves.toMatchObject({
+      suspensionReason: "Own",
+    });
+  });
+
   test("on their own invoice's payment issue they act as the payee and cannot move or close it", async () => {
     const asst = await assistant();
     const inv = await invoiceFor(asst, "sent");
