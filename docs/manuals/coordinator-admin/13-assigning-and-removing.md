@@ -2,7 +2,7 @@
 
 1. Open the detail and choose **Manage this detail**. **Staffing** shows the positions, the people on it and the sign-up history.
 2. To add someone, choose **Assign someone**, pick the person and position, and choose **Assign**. If a rule is broken, the form lists it and you may override with a reason. Only assistant coordinators, coordinators and admins can override; a vendor manager can assign only people who pass every rule. An assistant coordinator cannot override a broken rule when assigning themselves, or a schedule conflict on their own sign-up when changing a detail's time. A coordinator, an admin or another assistant coordinator does it. See [Conflicts and overrides](09-conflicts-and-overrides.md).
-3. To take someone off, choose **Remove** beside their name and give the reason. Their spot opens and backups are offered it.
+3. To take someone off, choose **Remove** beside their name and give the reason. Their spot opens and backups are offered it. Only a coordinator or admin takes an assistant coordinator off a detail: an assistant coordinator does not see **Remove** or **Assign a replacement** on another assistant coordinator's row, and **Assign** is refused when it would take over an assistant coordinator's offered spot.
 
    ![Staffing on a detail](../images/coordinator-admin/13-assigning-and-removing-1-desktop.webp)
 

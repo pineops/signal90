@@ -9,4 +9,4 @@ When an edit moves a detail's time, Signal 90 checks every deputy on it again fo
 
 Assigning works the same way. If a placement breaks a rule, the form lists **This placement breaks these rules**, and you must tick **Assign anyway: I confirm overriding these rules** and give an **Override reason**. A vendor's restriction on a deputy cannot be overridden.
 
-> Only assistant coordinators, coordinators and admins can place a deputy into a conflict. Deputies are never allowed to.
+> Only assistant coordinators, coordinators and admins can place a deputy into a conflict. Deputies are never allowed to. An assistant coordinator cannot do it for their own sign-up; see [Assigning and removing people](13-assigning-and-removing.md).

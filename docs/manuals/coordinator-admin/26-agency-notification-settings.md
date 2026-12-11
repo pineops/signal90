@@ -20,7 +20,7 @@ While your agency does not use W-9s, the W-9 alert rows are hidden. Their switch
 - When a switch is on, each person's own alert choices still apply.
 - When a switch is off, their Profile shows that box greyed out with **Turned off by your agency**.
 - An assistant coordinator, coordinator or admin who works a detail gets the same alerts as a deputy about it, under the **Deputies and personnel** switches. For an alert both groups get (ops plans, messages, an invoice email that failed), one about their own work (their ops plan as Incident Commander, their invoice, a message to them) goes out if either their group's switch or the **Deputies and personnel** switch is on.
-- A deputy who manages a vendor gets that vendor's request alerts under the **Coordinators** switches.
+- A deputy who manages a vendor gets that vendor's request alerts under the **Coordinators** switches. A cancellation request is the exception: it goes to assistant coordinators, coordinators and admins only.
 - The in-app inbox always keeps a record.
 - Sign-in codes, invites, password resets and the invoice email itself are always on.
 - Messages from coordinators go by email and push whatever the switches and each person's own choices. Push reaches only devices where the person turned on **Push alerts** (see [Add Signal 90 to your phone](../deputy/28-add-to-phone.md)), and while outgoing email is paused the email is kept in the **Outbox** (only admins can open it) instead of sent.
