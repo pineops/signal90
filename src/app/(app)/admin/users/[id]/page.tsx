@@ -135,8 +135,11 @@ function LeftOpenWork({ rec }: Readonly<{ rec: UserRec }>) {
   );
 }
 
-/** The account's facts and status, with the edit form for those who may change it. `own`: no Rank (owner decision 10). */
-function AccountCard({ rec, ranks, roleChoices, own }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; roleChoices: Role[]; own: boolean }>) {
+/**
+ * The account's facts and status, with the edit form for those who may change it. `own`: no Rank (owner decision 10).
+ * `addressLocked`: their own address while the agency keeps addresses to coordinators and admins, as on Profile.
+ */
+function AccountCard({ rec, ranks, roleChoices, own, addressLocked }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; roleChoices: Role[]; own: boolean; addressLocked: boolean }>) {
   const u = rec.user;
   const status = accountStatus(rec);
   return (
@@ -166,7 +169,8 @@ function AccountCard({ rec, ranks, roleChoices, own }: Readonly<{ rec: UserRec; 
           { label: "Locked", value: lockedText(u) },
         ]}
       />
-      {rec.canChange && u.active ? <EditMailingAddress userId={u.id} mailingAddress={u.mailingAddress ?? ""} /> : null}
+      {rec.canChange && u.active && !addressLocked ? <EditMailingAddress userId={u.id} mailingAddress={u.mailingAddress ?? ""} /> : null}
+      {addressLocked ? <OwnRequestNote text="Your coordinator manages your mailing address. It prints on your invoices." /> : null}
       {rec.canChange && u.active ? (
         <EditAccount
           userId={u.id}
@@ -270,7 +274,8 @@ export default async function UserPage({ params }: Readonly<Props>) {
       const rec = await userRecord(actor, tx, id, now);
       // Turning an admin off stops the API keys they made: an admin deactivating them sees which.
       const apiKeys = actor.role === "admin" && rec.user.role === "admin" && rec.user.active ? await activeApiKeysOf(actor, tx, id, now) : [];
-      const w9mode = w9Mode(await getSettings(tx));
+      const settings = await getSettings(tx);
+      const w9mode = w9Mode(settings);
       const w9 = rec.user.role === "vendor" || w9mode === "off" ? [] : await w9History(actor, tx, id);
       const vendorList = rec.user.role === "personnel" ? await vendorDirectory(actor, tx, now) : [];
       const managed = rec.user.role === "personnel" ? await managedVendorIdsOf(tx, id) : [];
@@ -282,14 +287,14 @@ export default async function UserPage({ params }: Readonly<Props>) {
         request: await ownOpenShiftRequest(tx, id),
       };
       const hireRequest = await ownOpenHireDateRequest(tx, id);
-      return { rec, apiKeys, w9, w9mode, vendorList, managed, shift, hireRequest, ranks: (await listRanks(tx)).filter((r) => r.active), flags: (await listQualifications(actor, tx)).filter((f) => f.active) };
+      return { rec, apiKeys, w9, w9mode, addressSelfEdit: settings.staffAddressSelfEdit, vendorList, managed, shift, hireRequest, ranks: (await listRanks(tx)).filter((r) => r.active), flags: (await listQualifications(actor, tx)).filter((f) => f.active) };
     } catch (e) {
       if (e instanceof NotFoundError) return null;
       throw e;
     }
   });
   if (!data || data.rec.user.role === "vendor") notFound();
-  const { rec, apiKeys, ranks, flags, w9, w9mode, vendorList, managed, shift, hireRequest } = data;
+  const { rec, apiKeys, ranks, flags, w9, w9mode, addressSelfEdit, vendorList, managed, shift, hireRequest } = data;
   const u = rec.user;
   // An assistant coordinator's own shift, date of hire, rank, flags and W-9 are someone else's to change (owner decision 10).
   const own = actsAsDeputyOnOwnRecord(actor.role) && u.id === actor.userId;
@@ -305,7 +310,7 @@ export default async function UserPage({ params }: Readonly<Props>) {
       <LeftOpenWork rec={rec} />
       <div className="grid items-start gap-4.5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-4.5">
-          <AccountCard rec={rec} ranks={ranks} roleChoices={roleChoices(actor.role)} own={own} />
+          <AccountCard rec={rec} ranks={ranks} roleChoices={roleChoices(actor.role)} own={own} addressLocked={own && !addressSelfEdit} />
           <FlagsCard rec={rec} flags={flags} own={own} />
           <ShiftCard rec={rec} shift={shift} own={own} setsShifts={isAgencyStaff(actor.role)} />
           <HireDateCard rec={rec} request={hireRequest} today={agencyDayKey(now)} now={now} own={own} />
