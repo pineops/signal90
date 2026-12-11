@@ -755,7 +755,8 @@ admin("37-audit-log", 3, D, async (page) => {
   await main(page).getByLabel("Record ID").fill("AR-000001");
 });
 
-assistant("42-assistant-coordinators", 1, D, visit("/admin"), { stagingOnly: true });
+// Also in a training capture: the capture practices as the assistant coordinator like any other role.
+assistant("42-assistant-coordinators", 1, D, visit("/admin"));
 coord("42-assistant-coordinators", 2, D, async (page) => {
   await page.goto("/admin/users");
   // The practice deputy: a coordinator sees the Role picker on a deputy's account.
