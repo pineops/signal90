@@ -43,7 +43,9 @@ describe("two changes to the admins at once", () => {
     const admins = await get().db.select({ id: users.id }).from(users).where(eq(users.role, "admin"));
     expect(admins).toHaveLength(2);
     const results = await Promise.all([demote(x.userId)(y.userId), demote(y.userId)(x.userId)].map((p) => p.then(() => "done", (e: Error) => e.message)));
-    expect(results.sort()).toEqual(["At least one active admin is needed. Make someone else an admin first.", "done"]);
+    expect(results).toHaveLength(2);
+    expect(results).toContain("done");
+    expect(results).toContain("At least one active admin is needed. Make someone else an admin first.");
   });
 
   test("demoting two admins at once never deadlocks: both go through while another admin stays", async () => {
