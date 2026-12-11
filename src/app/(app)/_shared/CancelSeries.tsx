@@ -66,7 +66,7 @@ export function CancelSeries({
             />
             Cancel the {plural(invoices, "billed invoice")} not yet paid on the ticked dates. Each person bills again at the late cancellation hours.
           </label>
-          {ownInvoice ? <p className="m-0 text-sm text-muted">One of these is your own invoice. A coordinator or another assistant coordinator sends it back.</p> : null}
+          {ownInvoice ? <p className="m-0 text-sm text-muted">One of these is your own invoice, so you cannot send these back. To cancel with them sent back, ask a coordinator or another assistant coordinator to cancel.</p> : null}
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">

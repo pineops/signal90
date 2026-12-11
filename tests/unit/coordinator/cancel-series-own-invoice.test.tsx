@@ -38,7 +38,7 @@ describe("the series cancel invoice choice for an assistant coordinator's own in
   test("is turned off and says why when a ticked date holds their own invoice; canceling stays available", () => {
     const html = render([target("a", true), target("b", false)]);
     expect(invoiceBox(html)).toContain("disabled");
-    expect(html).toContain("One of these is your own invoice. A coordinator or another assistant coordinator sends it back.");
+    expect(html).toContain("One of these is your own invoice, so you cannot send these back. To cancel with them sent back, ask a coordinator or another assistant coordinator to cancel.");
     expect(html).toContain("Cancel 2 dates");
   });
 });

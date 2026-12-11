@@ -839,7 +839,7 @@ function BilledInvoices({ billed, checked, onChange }: Readonly<{ billed: Array<
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={checked && !own} disabled={own} onChange={(e) => onChange(e.target.checked)} className={check} />Cancel these invoices. Each person bills again at the late cancellation hours.
           </label>
-          {own ? <p className="m-0 text-sm text-muted">One of these is your own invoice. A coordinator or another assistant coordinator sends it back.</p> : null}
+          {own ? <p className="m-0 text-sm text-muted">One of these is your own invoice, so you cannot send these back. To cancel with them sent back, ask a coordinator or another assistant coordinator to cancel.</p> : null}
         </>
       ) : null}
     </fieldset>

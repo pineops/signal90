@@ -24,7 +24,7 @@ describe("the billed-invoice choice when canceling a detail that holds an assist
   test("is turned off and says why when one is their own; the decision stays available", () => {
     const html = render(true);
     expect(invoiceBox(html)).toContain("disabled");
-    expect(html).toContain("One of these is your own invoice. A coordinator or another assistant coordinator sends it back.");
+    expect(html).toContain("One of these is your own invoice, so you cannot send these back. To cancel with them sent back, ask a coordinator or another assistant coordinator to cancel.");
     expect(html).toContain("Approve");
   });
 });
