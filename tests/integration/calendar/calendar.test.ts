@@ -245,6 +245,12 @@ describe("agency calendar", () => {
       expect(list.gone.map((g) => g.job.id)).not.toContain(gone.job.id);
     }
     expect((await f.run((tx) => filterOptions(p, tx, range))).statuses).not.toContain("canceled");
+    // A filter saved with Canceled before this change, which the panel no longer offers to untick, reads without it,
+    // so the deputy gets their details instead of an empty list.
+    await get().db.update(users).set({ detailFilters: { mine: false, remember: true, filters: { ...NO_FILTERS, statuses: ["canceled"] } } }).where(eq(users.id, p.userId));
+    expect((await f.run((tx) => getFilterPrefs(p, tx))).filters?.statuses).toEqual([]);
+    const old = await f.run((tx) => calendarEntries(p, tx, range, { ...NO_FILTERS, statuses: ["canceled"] }, NOW));
+    expect(old.entries.map((e) => e.id)).toContain(live.job.id);
 
     const staff = await f.run((tx) => calendarEntries(f.coord, tx, range, NO_FILTERS, NOW));
     expect(staff.entries.find((e) => e.id === gone.job.id)?.status).toBe("canceled");

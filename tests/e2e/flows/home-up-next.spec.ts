@@ -1,8 +1,9 @@
 import { DESKTOP, agencyAt, expect, sql, test } from "../fixtures";
 
 /**
- * Home's My Schedule lists only what the person still works. Canceled, removed and job-canceled sign-ups stay out of it
- * (they remain on Details with My details and the Canceled filter); a backup spot shows under On backup.
+ * Home's My Schedule lists only what the person still works. Canceled, removed and job-canceled sign-ups stay out of it;
+ * the person's own canceled and removed sign-ups remain on Details with My details, but a canceled detail is never shown
+ * to a deputy (owner answer 2026-12-10). A backup spot shows under On backup.
  */
 test("My Schedule keeps to the details a deputy works, with backups apart and history on Details", async ({ agency, session }) => {
   const me = agency.deputy;
@@ -30,8 +31,9 @@ test("My Schedule keeps to the details a deputy works, with backups apart and hi
   await expect(page.getByRole("heading", { name: "On backup" })).toBeVisible();
   await expect(page.getByRole("list", { name: "On backup" }).getByText(backup.title)).toBeVisible();
 
-  // The history is still on Details: My details with the Canceled filter.
-  await page.goto("/jobs?mine=1&status=canceled");
-  for (const gone of [dropped, removed, jobGone]) await expect(page.getByRole("main").getByText(gone.title).first()).toBeVisible();
+  // The history is still on Details with My details; the canceled detail is not.
+  await page.goto("/jobs?mine=1");
+  for (const gone of [dropped, removed]) await expect(page.getByRole("main").getByText(gone.title).first()).toBeVisible();
   await expect(page.getByRole("main").getByText("Out of uniform")).toBeVisible();
+  await expect(page.getByRole("main").getByText(jobGone.title)).toHaveCount(0);
 });

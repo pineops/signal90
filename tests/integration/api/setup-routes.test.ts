@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { bearer, call, sessionToken, useApiDb } from "./helpers";
 import { setupFixture } from "../assignments/helpers";
-import { assignments, jobs, users } from "@/db/schema";
+import { makeUser } from "../users/helpers";
+import { assignments, jobs, users, vendorManagers, vendorUsers } from "@/db/schema";
 import { POST as seriesRoute } from "@/app/api/v1/jobs/series/route";
 import { POST as holdRoute } from "@/app/api/v1/jobs/[id]/hold/route";
 import { POST as assignRoute } from "@/app/api/v1/jobs/[id]/assign/route";
@@ -83,6 +84,29 @@ describe("setup and migration routes", () => {
     expect(removed.status, await removed.clone().text()).toBe(200);
     const [row] = await get().db.select().from(assignments).where(and(eq(assignments.id, a.id)));
     expect(row.status).not.toBe("signed_up");
+  });
+
+  test("deputies, vendor logins and a vendor manager of another vendor are refused, the same whether the position matches or not", async () => {
+    const { db } = get();
+    const { job, positionId } = await f.mkJob();
+    const elsewhere = await f.mkJob();
+    const vendor = await makeUser(db, "vendor", "mig-vendor@example.test");
+    await db.insert(vendorUsers).values({ userId: vendor.row.id, vendorId: f.vendorId });
+    const manager = await f.person();
+    await db.insert(vendorManagers).values({ userId: manager.userId, vendorId: f.otherVendorId });
+    const deputy = await f.person();
+    const placed = (await (await send(assignRoute, `/api/v1/jobs/${job.id}/assign`, "POST", { positionId, userId: deputy.userId, notify: false }, { id: job.id })).json()).data;
+    const series = { vendorId: f.vendorId, typeId, title: "Not theirs", startAt: "2035-10-01T23:00:00Z", endAt: "2035-10-02T03:00:00Z", positions: [{ positionTypeId: f.pos["Deputy Sheriff"], count: 1 }], dates: ["2035-10-01"] };
+
+    for (const as of [deputyToken, await sessionToken(db, vendor.row.id), await sessionToken(db, manager.userId)]) {
+      const assign = (pid: string) => send(assignRoute, `/api/v1/jobs/${job.id}/assign`, "POST", { positionId: pid, userId: deputy.userId, notify: false }, { id: job.id }, as);
+      expect((await assign(positionId)).status).toBe(403);
+      expect((await assign(elsewhere.positionId)).status).toBe(403);
+      expect((await send(holdRoute, `/api/v1/jobs/${job.id}/hold`, "POST", { scope: "one" }, { id: job.id }, as)).status).toBe(403);
+      expect((await send(removeRoute, `/api/v1/assignments/${placed.id}/remove`, "POST", { comment: "Not theirs" }, { id: placed.id }, as)).status).toBe(403);
+      expect((await send(seriesRoute, "/api/v1/jobs/series", "POST", series, {}, as)).status).toBe(403);
+    }
+    expect((await db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, placed.id)))[0].s).toBe("signed_up");
   });
 
   test("PUT /users/{id}/hire-date sets and clears a date of hire", async () => {

@@ -31,6 +31,7 @@ export function CancelSeries({
   const close = () => router.replace(closeHref, { scroll: false });
   // One invoice choice for every ticked date (owner answer 2026-12-10).
   const invoices = items.reduce((n, i) => n + (picked.has(i.id) ? (i.invoices ?? 0) : 0), 0);
+  const dates = picked.size === 1 ? "1 date" : `${picked.size} dates`;
   return (
     <form
       id="series-cancel"
@@ -47,7 +48,7 @@ export function CancelSeries({
       {canRecordVendor ? (
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={forVendor} onChange={(e) => setForVendor(e.target.checked)} className={check} />
-          The vendor canceled (late cancellation pay applies inside the window)
+          <span>The vendor canceled (late cancellation pay applies inside the window)</span>
         </label>
       ) : null}
       {invoices > 0 ? (
@@ -58,7 +59,7 @@ export function CancelSeries({
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="danger" busy={busy} disabled={picked.size === 0}>
-          {`Cancel ${picked.size === 1 ? "1 date" : `${picked.size} dates`}`}
+          {`Cancel ${dates}`}
         </Button>
         <Button type="button" variant="secondary" onClick={close}>
           Keep them

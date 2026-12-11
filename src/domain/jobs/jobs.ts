@@ -1268,22 +1268,25 @@ function filterConds(actor: Actor, tx: Tx, filter: JobFilter): SQL[] {
   const managed = actor.role === "personnel" ? [...(actor.managedVendorIds ?? [])] : [];
   // A vendor manager also sees their vendors' held details in the lists (owner decision 2026-11-27); requests stay on Manage.
   const theirVendors = managed.length ? inArray(jobs.vendorId, managed) : undefined;
-  if (actor.role === "personnel") {
-    conds.push(notInArray(jobs.state, HIDDEN_FROM_PERSONNEL));
-    // Canceled details stay off personnel lists, except a vendor manager's own vendors' (owner decisions 2026-12-10);
-    // the detail itself still opens from an alert or invoice link.
-    const live = ne(jobs.state, "canceled");
-    conds.push(theirVendors ? or(live, theirVendors)! : live);
-  }
+  if (actor.role === "personnel") conds.push(...personnelConds(tx, actor, filter, theirVendors));
   if (filter.typeIds?.length) conds.push(inArray(jobs.typeId, filter.typeIds));
   if (filter.vendorIds?.length) conds.push(inArray(jobs.vendorId, filter.vendorIds));
   const q = filter.text?.trim();
   const match = q ? textMatch(q) : undefined;
   if (match) conds.push(match);
-  const visible = actor.role === "personnel" && !filter.mine ? openListVisibility(tx, actor.userId) : undefined;
-  if (visible) conds.push(theirVendors ? or(visible, theirVendors)! : visible);
   conds.push(...confidentialConds(tx, actor, filter));
   return conds;
+}
+
+/** What a deputy's lists leave out; `theirVendors` (a vendor manager's own vendors) keeps those vendors' details in. */
+function personnelConds(tx: Tx, actor: Actor, filter: JobFilter, theirVendors: SQL | undefined): SQL[] {
+  // Canceled details stay off personnel lists, except a vendor manager's own vendors' (owner decisions 2026-12-10);
+  // the detail itself still opens from an alert or invoice link.
+  const live = ne(jobs.state, "canceled");
+  const out: SQL[] = [notInArray(jobs.state, HIDDEN_FROM_PERSONNEL), theirVendors ? or(live, theirVendors)! : live];
+  const visible = filter.mine ? undefined : openListVisibility(tx, actor.userId);
+  if (visible) out.push(theirVendors ? or(visible, theirVendors)! : visible);
+  return out;
 }
 
 /** Confidential details: only those the actor may see, and for staff the list's own choice (only or hide). */

@@ -180,28 +180,32 @@ export function ManageCard({ c }: Readonly<{ c: DetailContext }>) {
         </>
       ) : null}
       {quotable(c) ? <PrintQuote jobId={job.id} number={job.number} w9s={c.d.w9FilesInUse} /> : null}
-      {!closed && c.seriesCancel ? (
-        <CancelSeries jobId={job.id} items={c.seriesCancel.items} canRecordVendor={c.coordinator} closeHref={`/jobs/${job.number}?tab=manage`} />
-      ) : null}
-      {closed || c.seriesCancel ? null : (
-        <div className="flex flex-col gap-2">
-          <CancelDetail
-            jobId={job.id}
-            locked={admin.locked}
-            latePayDefault={admin.latePay}
-            started={started}
-            startedPay={c.d.options.minimumBillableMinutes > 0}
-            canRecordVendor={c.coordinator}
-            billed={billedRows(admin)}
-          />
-          {admin.laterInSeries > 1 ? (
-            <Link href={`/jobs/${job.number}?tab=manage&cancel=series#series-cancel`} data-button-link className={SERIES_LINK}>
-              Cancel this and later dates
-            </Link>
-          ) : null}
-        </div>
-      )}
+      {closed ? null : <CancelPart c={c} />}
     </Card>
+  );
+}
+
+/** Cancel one detail, with a link to cancel this and the later dates of its series, or that series form when asked. */
+function CancelPart({ c }: Readonly<{ c: DetailContext }>) {
+  const { job, admin } = c.d;
+  if (c.seriesCancel) return <CancelSeries jobId={job.id} items={c.seriesCancel.items} canRecordVendor={c.coordinator} closeHref={`/jobs/${job.number}?tab=manage`} />;
+  return (
+    <div className="flex flex-col gap-2">
+      <CancelDetail
+        jobId={job.id}
+        locked={admin.locked}
+        latePayDefault={admin.latePay}
+        started={c.started}
+        startedPay={c.d.options.minimumBillableMinutes > 0}
+        canRecordVendor={c.coordinator}
+        billed={billedRows(admin)}
+      />
+      {admin.laterInSeries > 1 ? (
+        <Link href={`/jobs/${job.number}?tab=manage&cancel=series#series-cancel`} data-button-link className={SERIES_LINK}>
+          Cancel this and later dates
+        </Link>
+      ) : null}
+    </div>
   );
 }
 

@@ -27,6 +27,8 @@ describe("the vendor form's vendor type", () => {
     await createVendorAction(wire("type-church"));
     expect(sent(createVendor).typeId).toBe("type-church");
     expect(await createVendorAction(wire(""))).toEqual({ ok: false, error: "Choose a vendor type." });
+    // A call that leaves the field out (an old page still open) gets the same message, not a server error.
+    expect(await createVendorAction({ ...wire(""), typeId: undefined } as unknown as ReturnType<typeof wire>)).toEqual({ ok: false, error: "Choose a vendor type." });
     expect(createVendor).toHaveBeenCalledTimes(1);
   });
 

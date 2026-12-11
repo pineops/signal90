@@ -177,6 +177,34 @@ export function PaymentHold({ vendorId, onHold }: Readonly<{ vendorId: string; o
   );
 }
 
+function statusButton(active: boolean, picked: number): string {
+  if (!active) return "Reactivate vendor";
+  if (picked === 0) return "Deactivate vendor";
+  return picked === 1 ? "Deactivate and cancel 1 detail" : `Deactivate and cancel ${picked} details`;
+}
+
+/** The vendor's upcoming details to tick for canceling, and whether the vendor canceled them. */
+function UpcomingToCancel({
+  upcoming,
+  picked,
+  onPick,
+  forVendor,
+  onForVendor,
+}: Readonly<{ upcoming: CancelItem[]; picked: Set<string>; onPick: (s: Set<string>) => void; forVendor: boolean; onForVendor: (on: boolean) => void }>) {
+  if (upcoming.length === 0) return <p className="m-0 text-sm text-muted">This vendor has no upcoming details.</p>;
+  return (
+    <>
+      <CancelChecklist legend={`Cancel upcoming details? Unticked ones stay on (${upcoming.length})`} items={upcoming} picked={picked} onChange={onPick} forVendor={forVendor} />
+      {picked.size ? (
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={forVendor} onChange={(e) => onForVendor(e.target.checked)} className="size-4.5 shrink-0 accent-accent" />
+          <span>The vendor canceled (late cancellation pay applies inside the window)</span>
+        </label>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * Deactivate (with a reason) or Reactivate. Deactivating opens with the vendor's upcoming details (`upcoming`, loaded
  * by the page when asked) to tick the ones to cancel; unticked details stay on. Its logins cannot sign in while off.
@@ -216,21 +244,10 @@ export function VendorActive({ vendorId, active, upcoming }: Readonly<{ vendorId
       <FormField label="Reason" hint={active ? "Kept in the audit log. Its logins cannot sign in until the vendor is reactivated." : "Kept in the audit log. Its logins can sign in again; canceled details stay canceled."}>
         <Input value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
       </FormField>
-      {active && upcoming?.length ? (
-        <>
-          <CancelChecklist legend={`Cancel upcoming details? Unticked ones stay on (${upcoming.length})`} items={upcoming} picked={picked} onChange={setPicked} forVendor={forVendor} />
-          {picked.size ? (
-            <label className="flex min-h-11 items-center gap-2 text-sm">
-              <input type="checkbox" checked={forVendor} onChange={(e) => setForVendor(e.target.checked)} className="size-4.5 shrink-0 accent-accent" />
-              The vendor canceled (late cancellation pay applies inside the window)
-            </label>
-          ) : null}
-        </>
-      ) : null}
-      {active && upcoming?.length === 0 ? <p className="m-0 text-sm text-muted">This vendor has no upcoming details.</p> : null}
+      {active && upcoming ? <UpcomingToCancel upcoming={upcoming} picked={picked} onPick={setPicked} forVendor={forVendor} onForVendor={setForVendor} /> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant={active ? "danger" : "primary"} busy={busy}>
-          {active ? (picked.size ? `Deactivate and cancel ${picked.size === 1 ? "1 detail" : `${picked.size} details`}` : "Deactivate vendor") : "Reactivate vendor"}
+          {statusButton(active, picked.size)}
         </Button>
         <Button type="button" variant="secondary" onClick={() => (active ? done() : setReactivating(false))}>
           Close

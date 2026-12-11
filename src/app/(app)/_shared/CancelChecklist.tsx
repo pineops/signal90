@@ -23,7 +23,8 @@ const check = "size-4.5 shrink-0 accent-accent";
 function payNote(item: CancelItem, forVendor: boolean): string | null {
   if (item.signedUp === 0) return null;
   const people = plural(item.signedUp, "person", "people");
-  return (forVendor ? item.latePay.vendor : item.latePay.agency) ? `Late cancellation pay for ${people}` : `${people} released, no pay`;
+  const late = forVendor ? item.latePay.vendor : item.latePay.agency;
+  return late ? `Late cancellation pay for ${people}` : `${people} released, no pay`;
 }
 
 /**

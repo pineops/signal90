@@ -44,7 +44,9 @@ export default async function VendorsPage({ searchParams }: Readonly<Props>) {
   const type = typeof sp.type === "string" && (sp.type === "none" || typeOptions.some(([id]) => id === sp.type)) ? sp.type : "";
   const ofType = (v: DirectoryVendor) => !type || (type === "none" ? !v.typeId : v.typeId === type);
   const list = all.filter(IN_LIST[show]).filter(ofType).filter((v) => !q || v.name.toLowerCase().includes(q));
-  const search = `${q ? `&q=${encodeURIComponent(q)}` : ""}${type ? `&type=${encodeURIComponent(type)}` : ""}`;
+  const qPart = q ? `&q=${encodeURIComponent(q)}` : "";
+  const typePart = type ? `&type=${encodeURIComponent(type)}` : "";
+  const search = qPart + typePart;
   const href = (s: string) => `/coordinate/vendors?show=${s}${search}`;
 
   return (

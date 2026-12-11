@@ -4,9 +4,9 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture, HOUR } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
-import { assignments, jobChangeRequests, jobSeries, jobs, notifications } from "@/db/schema";
+import { assignments, jobChangeRequests, jobSeries, jobs, notifications, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
-import { NotFoundError, ValidationError } from "@/domain/errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
 import { signUp } from "@/domain/assignments/signup";
 import { cancelSeries, seriesCancelTargets } from "@/domain/jobs/series-cancel";
 
@@ -87,23 +87,55 @@ describe("canceling a series from one detail on", () => {
     await expect(f.run((tx) => seriesCancelTargets(stranger, tx, b.job.id, now))).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  test("a vendor manager's dates inside the cutoff become requests; confidential dates are not theirs", async () => {
+  test("a vendor manager's dates inside the cutoff become requests, paid as the vendor's cancel; confidential dates stay hidden", async () => {
     const { f, b, c } = await series("sc4");
     const e = await f.mkJob();
     const [{ seriesId }] = await get().db.select({ seriesId: jobs.seriesId }).from(jobs).where(eq(jobs.id, b.job.id));
     await get().db.update(jobs).set({ seriesId, confidential: true }).where(eq(jobs.id, e.job.id));
     const manager: Actor = { ...(await f.person()), managedVendorIds: [f.vendorId] };
+    const p = await f.person();
+    await f.run((tx) => signUp(p, tx, b.positionId, { warningVersion: 1 }));
     const now = new Date(b.job.startAt.getTime() - 10 * HOUR);
 
     const t = await f.run((tx) => seriesCancelTargets(manager, tx, b.job.id, now));
-    expect(t.find((x) => x.id === b.job.id)).toMatchObject({ request: true, blocked: null });
-    expect(t.find((x) => x.id === c.job.id)).toMatchObject({ request: false, blocked: null });
-    expect(t.find((x) => x.id === e.job.id)?.blocked).toMatch(/confidential/i);
+    // A manager's cancel, and an approved request, count as the vendor's: inside the late window the people are paid.
+    expect(t.find((x) => x.id === b.job.id)).toMatchObject({ request: true, blocked: null, latePay: { agency: true, vendor: true } });
+    expect(t.find((x) => x.id === c.job.id)).toMatchObject({ request: false, blocked: null, latePay: { agency: false, vendor: false } });
+    // Not assigned to the confidential date, so it is not shown at all.
+    expect(t.map((x) => x.id)).toEqual([b.job.id, c.job.id]);
 
     const r = await f.run((tx) => cancelSeries(manager, tx, b.job.id, { jobIds: [b.job.id, c.job.id], reason: "Team folded" }, now));
     expect(r).toEqual({ canceled: 1, requested: 1 });
     expect((await stateOf(b.job.id)).s).toBe("scheduled");
     expect((await stateOf(c.job.id)).s).toBe("canceled");
     expect(await get().db.select().from(jobChangeRequests).where(and(eq(jobChangeRequests.jobId, b.job.id), eq(jobChangeRequests.status, "pending")))).toHaveLength(1);
+
+    // The waiting request blocks that date instead of failing the whole cancel.
+    const again = await f.run((tx) => seriesCancelTargets(manager, tx, b.job.id, now));
+    expect(again[0].blocked).toMatch(/already waiting/);
+    await expect(f.run((tx) => cancelSeries(manager, tx, b.job.id, { jobIds: [b.job.id], reason: "Again" }, now))).rejects.toThrow(/already waiting/);
+  });
+
+  test("a vendor login never sees a confidential date, is blocked on payment hold, and a plain deputy is refused", async () => {
+    const { f, b, c } = await series("sc5");
+    const e = await f.mkJob();
+    const [{ seriesId }] = await get().db.select({ seriesId: jobs.seriesId }).from(jobs).where(eq(jobs.id, b.job.id));
+    await get().db.update(jobs).set({ seriesId, confidential: true }).where(eq(jobs.id, e.job.id));
+    const login: Actor = { ...(await makeUser(get().db, "vendor", "sc5-vendor@example.test")).actor, vendorId: f.vendorId };
+    const now = new Date(b.job.startAt.getTime() - 72 * HOUR);
+
+    const t = await f.run((tx) => seriesCancelTargets(login, tx, b.job.id, now));
+    expect(t.map((x) => x.id)).toEqual([b.job.id, c.job.id]);
+    expect(t.every((x) => x.blocked === null)).toBe(true);
+    await expect(f.run((tx) => cancelSeries(login, tx, b.job.id, { jobIds: [e.job.id], reason: "Closed" }, now))).rejects.toBeInstanceOf(ValidationError);
+
+    await get().db.update(vendors).set({ paymentHold: true }).where(eq(vendors.id, f.vendorId));
+    const held = await f.run((tx) => seriesCancelTargets(login, tx, b.job.id, now));
+    expect(held.every((x) => /payment hold/i.test(x.blocked ?? ""))).toBe(true);
+    await get().db.update(vendors).set({ paymentHold: false }).where(eq(vendors.id, f.vendorId));
+
+    const deputy = await f.person();
+    await expect(f.run((tx) => seriesCancelTargets(deputy, tx, b.job.id, now))).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(f.run((tx) => cancelSeries(deputy, tx, b.job.id, { jobIds: [b.job.id], reason: "Mine" }, now))).rejects.toBeInstanceOf(ForbiddenError);
   });
 });

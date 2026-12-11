@@ -1,6 +1,6 @@
-import { and, asc, count, eq, gte, notInArray } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, notInArray } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { assignments, jobs } from "@/db/schema";
+import { assignments, jobChangeRequests, jobs, vendors } from "@/db/schema";
 import type { Actor } from "../actor";
 import { rowVendorId } from "../auth/scope";
 import { assertCan } from "../auth/policy";
@@ -8,7 +8,8 @@ import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { billedInvoicesOf } from "../invoices/review";
 import { getSettings } from "../settings/settings";
 import { cancelOrRequest, vendorCancelJob } from "../vendor-portal/requests";
-import { vendorEditAllowed } from "../vendor-portal/rules";
+import { cancelRequestReason, vendorEditAllowed } from "../vendor-portal/rules";
+import { confidentialVisible } from "./confidential";
 import { cancelJob, latePayIfCanceled } from "./jobs";
 
 type Job = typeof jobs.$inferSelect;
@@ -21,7 +22,10 @@ export type SeriesCancelTarget = {
   startAt: Date;
   endAt: Date;
   signedUp: number;
-  /** Late cancellation pay a cancel now would keep, as the agency's own cancel and as the vendor's. */
+  /**
+   * Late cancellation pay a cancel now would keep, as the agency's own cancel and as the vendor's. A vendor login's or
+   * vendor manager's cancel (and an approved request) always counts as the vendor's, so for them both are that rule.
+   */
   latePay: { agency: boolean; vendor: boolean };
   /** Coordinators and admins: billed invoices on it that a cancel can send back. */
   cancellableInvoices: number;
@@ -41,27 +45,54 @@ async function firstDetail(actor: Actor, tx: Tx, jobId: string): Promise<Job> {
   return job;
 }
 
-/** This detail and the later ones of its series that are not canceled or declined, soonest first. */
-async function laterDates(tx: Tx, first: Job): Promise<Job[]> {
+/**
+ * This detail and the later ones of its series that are not canceled or declined and that this person may see, soonest
+ * first: a vendor login only its own vendor's, and no one but staff a confidential date they are not assigned to.
+ */
+async function laterDates(actor: Actor, tx: Tx, first: Job): Promise<Job[]> {
   if (!first.seriesId) return first.state === "canceled" || first.state === "declined" ? [] : [first];
   return tx
     .select()
     .from(jobs)
-    .where(and(eq(jobs.seriesId, first.seriesId), gte(jobs.startAt, first.startAt), notInArray(jobs.state, ["canceled", "declined"])))
+    .where(
+      and(
+        eq(jobs.seriesId, first.seriesId),
+        gte(jobs.startAt, first.startAt),
+        notInArray(jobs.state, ["canceled", "declined"]),
+        confidentialVisible(tx, actor),
+        actor.role === "vendor" ? eq(jobs.vendorId, actor.vendorId ?? "") : undefined,
+      ),
+    )
     .orderBy(asc(jobs.startAt), asc(jobs.number));
 }
 
+type Context = { settings: Awaited<ReturnType<typeof getSettings>>; now: Date; onHold: boolean; waiting: Set<string> };
+
+/** The vendor's payment hold (vendor logins) and the dates with a cancel request already waiting (vendor managers). */
+async function blockContext(actor: Actor, tx: Tx, dates: Job[], now: Date): Promise<Context> {
+  const settings = await getSettings(tx);
+  const [v] = actor.role === "vendor" ? await tx.select({ hold: vendors.paymentHold }).from(vendors).where(eq(vendors.id, actor.vendorId ?? "")) : [];
+  const pending =
+    actor.role === "personnel" && dates.length
+      ? await tx.select({ jobId: jobChangeRequests.jobId, patch: jobChangeRequests.patch }).from(jobChangeRequests).where(and(inArray(jobChangeRequests.jobId, dates.map((d) => d.id)), eq(jobChangeRequests.status, "pending")))
+      : [];
+  return { settings, now, onHold: v?.hold === true, waiting: new Set(pending.filter((r) => cancelRequestReason(r.patch) !== null).map((r) => r.jobId)) };
+}
+
+/** A vendor manager inside the vendor cutoff sends a request instead of canceling. */
+const asRequest = (actor: Actor, job: Job, c: Context) => actor.role === "personnel" && job.startAt.getTime() - c.now.getTime() < c.settings.vendorCancelUntilHours * 3_600_000;
+
 /** Why `actor` cannot cancel `job` themselves, or null. Mirrors the single-detail cancel each role uses. */
-function blockedFor(actor: Actor, job: Job, settings: Awaited<ReturnType<typeof getSettings>>, now: Date): string | null {
+function blockedFor(actor: Actor, job: Job, c: Context): string | null {
   if (actor.role === "vendor") {
-    if (job.vendorId !== actor.vendorId || job.confidential) return "Not yours to cancel.";
+    if (c.onHold) return "Vendor on payment hold";
     if (job.state === "requested") return null;
-    const r = vendorEditAllowed({ now, job: { startAt: job.startAt, signedUpCount: 0 }, change: "cancel", s: settings });
+    const r = vendorEditAllowed({ now: c.now, job: { startAt: job.startAt, signedUpCount: 0 }, change: "cancel", s: c.settings });
     return r.allowed ? null : (r.reason ?? "This detail cannot be canceled.");
   }
   try {
     assertCan(actor, "job.cancel", { vendorId: rowVendorId(job) });
-    return null;
+    return asRequest(actor, job, c) && c.waiting.has(job.id) ? "A cancellation is already waiting for the coordinators." : null;
   } catch (e) {
     if (e instanceof ForbiddenError) return job.confidential ? "Confidential: only a coordinator can cancel it." : "Not yours to cancel.";
     throw e;
@@ -74,12 +105,14 @@ function blockedFor(actor: Actor, job: Job, settings: Awaited<ReturnType<typeof 
  */
 export async function seriesCancelTargets(actor: Actor, tx: Tx, jobId: string, now: Date = new Date()): Promise<SeriesCancelTarget[]> {
   const first = await firstDetail(actor, tx, jobId);
-  const settings = await getSettings(tx);
+  const dates = await laterDates(actor, tx, first);
+  const c = await blockContext(actor, tx, dates, now);
   const out: SeriesCancelTarget[] = [];
   // Sequential: each date's preview reads in this transaction.
-  for (const job of await laterDates(tx, first)) {
+  for (const job of dates) {
     const [{ n }] = await tx.select({ n: count() }).from(assignments).where(and(eq(assignments.jobId, job.id), eq(assignments.status, "signed_up"))); // NOSONAR: reads in one transaction
-    const blocked = blockedFor(actor, job, settings, now);
+    const blocked = blockedFor(actor, job, c);
+    const pay = await latePayIfCanceled(actor, tx, job, now); // NOSONAR: reads in one transaction
     out.push({
       id: job.id,
       number: job.number,
@@ -87,10 +120,10 @@ export async function seriesCancelTargets(actor: Actor, tx: Tx, jobId: string, n
       startAt: job.startAt,
       endAt: job.endAt,
       signedUp: n,
-      latePay: await latePayIfCanceled(actor, tx, job, now), // NOSONAR: reads in one transaction
+      latePay: isStaff(actor) ? pay : { agency: pay.vendor, vendor: pay.vendor },
       cancellableInvoices: isStaff(actor) ? (await billedInvoicesOf(tx, job.id)).filter((b) => b.cancellable).length : 0, // NOSONAR: reads in one transaction
       blocked,
-      request: !blocked && actor.role === "personnel" && job.startAt.getTime() - now.getTime() < settings.vendorCancelUntilHours * 3_600_000,
+      request: !blocked && asRequest(actor, job, c),
     });
   }
   return out;
@@ -106,31 +139,39 @@ export async function cancelSeries(
   tx: Tx,
   jobId: string,
   input: { jobIds: string[]; reason: string; forVendor?: boolean; cancelInvoices?: boolean },
-  now: Date = new Date(),
+  now?: Date,
 ): Promise<{ canceled: number; requested: number }> {
   const why = typeof input.reason === "string" ? input.reason.trim() : "";
   if (!why) throw new ValidationError("A cancellation reason is required.");
   const picked = new Set(Array.isArray(input.jobIds) ? input.jobIds : []);
   if (picked.size === 0) throw new ValidationError("Tick at least one date to cancel.");
-  const targets = await seriesCancelTargets(actor, tx, jobId, now);
+  const targets = await seriesCancelTargets(actor, tx, jobId, now ?? new Date());
   const chosen = targets.filter((t) => picked.has(t.id));
   if (chosen.length !== picked.size) throw new ValidationError("Some of those dates are not this detail or a later date of its series. Reload the page and try again.");
   const refused = chosen.find((t) => t.blocked);
   if (refused) throw new ValidationError(`#${refused.number}: ${refused.blocked}`);
   let canceled = 0;
   let requested = 0;
-  // Sequential: each cancel locks, writes and alerts in this transaction.
+  // Sequential, soonest first (one lock order for every series cancel): each cancel locks, writes and alerts in this
+  // transaction, and without a fixed `now` re-checks its own cutoff and late pay by the clock after its lock.
   for (const t of chosen) {
-    if (isStaff(actor)) {
-      const opts = { cancelInvoices: input.cancelInvoices === true };
-      if (input.forVendor === true) await vendorCancelJob(actor, tx, t.id, why, now, opts); // NOSONAR: cancels in one transaction
-      else await cancelJob(actor, tx, t.id, why, { ...opts, now }); // NOSONAR: cancels in one transaction
-      canceled++;
-    } else if (actor.role === "vendor") {
-      await vendorCancelJob(actor, tx, t.id, why, now); // NOSONAR: cancels in one transaction
-      canceled++;
-    } else if ("requested" in (await cancelOrRequest(actor, tx, t.id, why, { now }))) requested++; // NOSONAR: cancels in one transaction
+    if ((await cancelOne(actor, tx, t.id, why, input, now)) === "requested") requested++; // NOSONAR: cancels in one transaction
     else canceled++;
   }
   return { canceled, requested };
+}
+
+/** One date, through the single-detail cancel this person uses. */
+async function cancelOne(actor: Actor, tx: Tx, id: string, why: string, input: { forVendor?: boolean; cancelInvoices?: boolean }, now: Date | undefined): Promise<"canceled" | "requested"> {
+  if (isStaff(actor)) {
+    const opts = { cancelInvoices: input.cancelInvoices === true };
+    if (input.forVendor === true) await vendorCancelJob(actor, tx, id, why, now, opts);
+    else await cancelJob(actor, tx, id, why, { ...opts, now });
+    return "canceled";
+  }
+  if (actor.role === "vendor") {
+    await vendorCancelJob(actor, tx, id, why, now);
+    return "canceled";
+  }
+  return "requested" in (await cancelOrRequest(actor, tx, id, why, { now })) ? "requested" : "canceled";
 }

@@ -744,7 +744,7 @@ export const routes = define({
     response: record("The vendor."),
     status: 201,
   },
-  "PATCH /vendors/{id}": { tag: "Vendors", summary: "Change a vendor", description: "Vendor fields, or `{ active }` alone to deactivate or reactivate. `minimumBillableMinutes` is in minutes, 0 to 1440; null uses the agency minimum.", body: vendorBody.extend({ active: z.boolean().optional() }), response: record("The vendor.") },
+  "PATCH /vendors/{id}": { tag: "Vendors", summary: "Change a vendor", description: "Vendor fields, or `{ active }` alone to deactivate or reactivate. While a vendor is inactive, its vendor logins cannot sign in and their sessions and API keys stop working. This records no reason and cancels no details; Deactivate on the vendor page does both. `minimumBillableMinutes` is in minutes, 0 to 1440; null uses the agency minimum.", body: vendorBody.extend({ active: z.boolean().optional() }), response: record("The vendor.") },
   "GET /vendors/{id}/documents": { tag: "Vendors", summary: "A vendor's contracts and documents", response: list("A document.") },
   "POST /vendors/{id}/documents": {
     tag: "Vendors",

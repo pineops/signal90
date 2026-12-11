@@ -684,7 +684,7 @@ function minimumMinutes(raw: string): number | null {
 
 function vendorInput(w: VendorWire): VendorInput {
   // Required in the app on adding a vendor and on saving any edit; the API keeps it optional for existing callers.
-  const typeId = w.typeId.trim();
+  const typeId = typeof w.typeId === "string" ? w.typeId.trim() : "";
   if (!typeId) throw new ValidationError("Choose a vendor type.");
   return {
     name: w.name,
@@ -712,13 +712,17 @@ export async function updateVendorAction(input: VendorWire & { vendorId: string 
   });
 }
 
+function canceledNote(n: number): string {
+  if (n === 0) return "";
+  return n === 1 ? " 1 detail was canceled and the people on it told." : ` ${n} details were canceled and the people on them told.`;
+}
+
 /** Deactivate a vendor with a reason, canceling the upcoming details picked (late cancellation rules apply). */
 export async function deactivateVendorAction(input: { vendorId: string; reason: string; cancelJobIds: string[]; forVendor: boolean }): Promise<ActionResult> {
   return act(async (actor, tx) => {
     const ids = Array.isArray(input.cancelJobIds) ? input.cancelJobIds.filter((x) => typeof x === "string") : [];
     const { canceled } = await deactivateVendor(actor, tx, input.vendorId, { reason: input.reason, cancelJobIds: ids, forVendor: input.forVendor === true });
-    const also = canceled ? ` ${canceled === 1 ? "1 detail was" : `${canceled} details were`} canceled and the people on them told.` : "";
-    return { ok: true, message: `Vendor deactivated. Its logins cannot sign in.${also}` };
+    return { ok: true, message: `Vendor deactivated. Its logins cannot sign in.${canceledNote(canceled)}` };
   });
 }
 
