@@ -1075,19 +1075,21 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
   };
 }
 
-export type VendorListRow = { id: string; name: string; active: boolean; paymentHold: boolean; contactName: string | null; upcoming: number };
+export type VendorListRow = { id: string; name: string; typeId: string | null; typeName: string | null; active: boolean; paymentHold: boolean; contactName: string | null; upcoming: number };
 
 export async function vendorDirectory(actor: Actor, tx: Tx, now: Date = new Date()): Promise<VendorListRow[]> {
   assertCan(actor, "vendor.manage");
   const rows = await tx
     .select({
       v: vendors,
+      typeName: vendorTypes.name,
       // Named in full: Drizzle leaves a one-table select's columns unqualified, and a bare "id" here would be j.id.
       upcoming: sql<number>`(select count(*)::int from jobs j where j.vendor_id = vendors.id and j.start_at > ${now.toISOString()}::timestamptz and j.state in ('scheduled','active','requested'))`,
     })
     .from(vendors)
+    .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
     .orderBy(asc(vendors.name));
-  return rows.map(({ v, upcoming }) => ({ id: v.id, name: v.name, active: v.active, paymentHold: v.paymentHold, contactName: v.contactName, upcoming }));
+  return rows.map(({ v, typeName, upcoming }) => ({ id: v.id, name: v.name, typeId: v.typeId, typeName, active: v.active, paymentHold: v.paymentHold, contactName: v.contactName, upcoming }));
 }
 
 export type VendorRecord = {
@@ -1103,6 +1105,13 @@ export type VendorRecord = {
   restrictions: Array<{ id: string; userName: string; reason: string | null; placedBy: string | null; createdAt: Date }>;
   logins: Array<{ userId: string; name: string; email: string; lastSignInAt: Date | null; active: boolean }>;
 };
+
+/** The vendor form's Vendor type choices: the active types, plus `keepId` (the vendor's own type) if it was retired. */
+export async function vendorTypeChoices(actor: Actor, tx: Tx, keepId: string | null = null): Promise<Array<{ id: string; name: string }>> {
+  assertCan(actor, "vendor.manage");
+  const shown = keepId ? or(eq(vendorTypes.active, true), eq(vendorTypes.id, keepId)) : eq(vendorTypes.active, true);
+  return tx.select({ id: vendorTypes.id, name: vendorTypes.name }).from(vendorTypes).where(shown).orderBy(asc(vendorTypes.sortOrder), asc(vendorTypes.name));
+}
 
 /** Everything on a vendor's record, for coordinators and admins. Deputy notes stay staff-only. */
 export async function vendorRecord(actor: Actor, tx: Tx, vendorId: string, now: Date = new Date()): Promise<VendorRecord> {

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { and, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { PDFParse } from "pdf-parse";
 import { useTestDb } from "../../setup/test-db";
-import { assignments, auditLog, billingLockOverrides, invoices, jobChangeRequests, jobs, messages, opsPlans, paymentIssues, savedReports, seasons, users, vendorHolds } from "@/db/schema";
+import { assignments, auditLog, billingLockOverrides, invoices, jobChangeRequests, jobs, messages, opsPlans, paymentIssues, savedReports, seasons, users, vendorHolds, vendors, vendorTypes } from "@/db/schema";
 import { seed } from "@/db/seed";
 import { recordAudit } from "@/domain/audit/audit";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
@@ -48,6 +48,23 @@ describe("report engine", () => {
     expect(cell("2026-07", "eng0")).toBe(0);
     // A, B, C, D, G, H, I, J billed: 28000+42000+14000+35000+21000+7000+14000+7000.
     expect(r.totals.billed_cents).toBe(168000);
+  });
+
+  // Owner answer 2026-12-10: billing reports give totals by vendor type; a vendor with no type is "None".
+  test("invoices grouped by vendor type total each type, with None for vendors without one", async () => {
+    const { db } = get();
+    const [church] = await db.insert(vendorTypes).values({ name: "eng Church" }).returning();
+    await db.update(vendors).set({ typeId: church!.id }).where(eq(vendors.id, fx.vendorId));
+    try {
+      const r = await run((tx) => runReport(fx.coord, tx, base({ groupBy: ["vendor_type"], measures: ["billed_cents"] }), NOW));
+      expect(r.columns).toEqual(["vendor_type", "billed_cents"]);
+      // D 35000 and J 7000 are the other vendor's (no type); the rest are the typed vendor's.
+      expect(Object.fromEntries(r.rows.map((row) => [row[0], row[1]]))).toEqual({ "eng Church": 126000, None: 42000 });
+      const jobsByType = await run((tx) => runReport(fx.coord, tx, base({ dataset: "jobs", groupBy: ["vendor_type"], measures: ["count"] }), NOW));
+      expect(new Set(jobsByType.rows.map((row) => row[0]))).toEqual(new Set(["eng Church", "None"]));
+    } finally {
+      await db.update(vendors).set({ typeId: null }).where(eq(vendors.id, fx.vendorId));
+    }
   });
 
   test("agency time: a 11:30 PM Central detail on Nov 30 groups in November and on Nov 30", async () => {
@@ -240,6 +257,7 @@ describe("report engine", () => {
         "Agency paid by date received, by year",
         "Earnings by deputy for a period",
         "Billing by vendor",
+        "Billing by vendor type",
         "Unpaid invoices by responsible party and age",
         "Cancellations, late cancellations and no shows by deputy",
         "Fill rate by month (filled versus expired)",

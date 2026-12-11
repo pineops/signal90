@@ -17,7 +17,7 @@ vi.mock("@/domain/vendors/vendors", async (importOriginal) => ({ ...(await impor
 
 const { createVendorAction, updateVendorAction } = await import("@/app/(app)/coordinate/_coordinator/actions");
 
-const wire = (minimumHours: string) => ({ name: "Alpha", contactName: "", phone: "", billingEmails: "", rate: "", minimumHours, notes: "" });
+const wire = (minimumHours: string) => ({ name: "Alpha", typeId: "type-1", contactName: "", phone: "", billingEmails: "", rate: "", minimumHours, notes: "" });
 const sent = (fn: typeof createVendor) => (fn.mock.calls.at(-1) as unknown as [unknown, unknown, ...unknown[]]).at(-1) as Record<string, unknown>;
 
 beforeEach(() => vi.clearAllMocks());

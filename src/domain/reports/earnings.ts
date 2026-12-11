@@ -1,6 +1,6 @@
 import { and, asc, eq, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { assignments, invoices, jobs, users, vendors } from "@/db/schema";
+import { assignments, invoices, jobs, users, vendors, vendorTypes } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { assertCan } from "@/domain/auth/policy";
 import { NotFoundError } from "@/domain/errors";
@@ -48,6 +48,8 @@ export type UserInvoiceRow = {
   jobStartAt: Date;
   vendorId: string;
   vendorName: string;
+  /** The vendor's type; null when it has none. */
+  vendorTypeName: string | null;
   deputyPaidAt: Date | null;
   vendorPaidAt: Date | null;
   paid: { at: Date; source: PaidDateSource } | null;
@@ -59,16 +61,17 @@ export async function loadUserInvoices(actor: Actor, tx: Tx, userId: string, ext
   const [user] = await tx.select().from(users).where(eq(users.id, userId));
   if (!user) throw new NotFoundError("Person not found.");
   const rows = await tx
-    .select({ inv: invoices, job: jobs, vendorName: vendors.name, closedPaidAt: closedPaidAtMs.mapWith(fromMs) })
+    .select({ inv: invoices, job: jobs, vendorName: vendors.name, vendorTypeName: vendorTypes.name, closedPaidAt: closedPaidAtMs.mapWith(fromMs) })
     .from(invoices)
     .innerJoin(assignments, eq(assignments.id, invoices.assignmentId))
     .innerJoin(jobs, eq(jobs.id, assignments.jobId))
     .innerJoin(vendors, eq(vendors.id, invoices.vendorId))
+    .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
     .where(and(eq(invoices.payeeUserId, userId), extra))
     .orderBy(asc(jobs.startAt), asc(invoices.number));
   return {
     user,
-    rows: rows.map(({ inv, job, vendorName, closedPaidAt }) => ({
+    rows: rows.map(({ inv, job, vendorName, vendorTypeName, closedPaidAt }) => ({
       invoiceId: inv.id,
       number: inv.number,
       status: inv.status,
@@ -80,6 +83,7 @@ export async function loadUserInvoices(actor: Actor, tx: Tx, userId: string, ext
       jobStartAt: job.startAt,
       vendorId: inv.vendorId,
       vendorName,
+      vendorTypeName,
       deputyPaidAt: inv.deputyPaidAt,
       vendorPaidAt: inv.vendorPaidAt,
       paid: paidDate({ status: inv.status, deputyPaidAt: inv.deputyPaidAt, closedPaidAt }),

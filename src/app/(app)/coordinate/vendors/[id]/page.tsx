@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { withTx } from "@/ui/shell/request";
 import { STAFF_PAGE, recordTitle } from "@/ui/shell/record-title";
-import { staffDirectory, vendorRecord } from "@/domain/coordinator/views";
+import { staffDirectory, vendorRecord, vendorTypeChoices } from "@/domain/coordinator/views";
 import { NotFoundError } from "@/domain/errors";
 import { Card, CardTitle } from "@/ui/components/Card";
 import { MapsLink } from "@/ui/components/MapsLink";
@@ -76,7 +76,7 @@ function w9Text(w9s: boolean, currentYear: boolean): string | null {
 }
 
 /** The vendor's facts, edit, payment hold, send schedule and email choice. */
-function VendorCard({ rec, agencySchedule, w9s, w9Gaps, year }: Readonly<{ rec: VendorRec; agencySchedule: Parameters<typeof VendorSendSchedule>[0]["agency"]; w9s: boolean; w9Gaps: Awaited<ReturnType<typeof vendorW9Gaps>>; year: number }>) {
+function VendorCard({ rec, types, agencySchedule, w9s, w9Gaps, year }: Readonly<{ rec: VendorRec; types: Array<{ id: string; name: string }>; agencySchedule: Parameters<typeof VendorSendSchedule>[0]["agency"]; w9s: boolean; w9Gaps: Awaited<ReturnType<typeof vendorW9Gaps>>; year: number }>) {
   const v = rec.vendor;
   return (
     <Card>
@@ -115,7 +115,8 @@ function VendorCard({ rec, agencySchedule, w9s, w9Gaps, year }: Readonly<{ rec: 
       <div className="flex flex-wrap gap-2" id="hold">
         <EditVendor
           vendorId={v.id}
-          initial={{ name: v.name, contactName: v.contactName ?? "", phone: v.phone ?? "", billingEmails: v.billingEmails.join(", "), rate: v.defaultRateCents ? String(v.defaultRateCents / 100) : "", minimumHours: v.minimumBillableMinutes === null ? "" : String(Math.round((v.minimumBillableMinutes / 60) * 100) / 100), notes: v.notes ?? "" }}
+          types={types}
+          initial={{ name: v.name, typeId: v.typeId ?? "", contactName: v.contactName ?? "", phone: v.phone ?? "", billingEmails: v.billingEmails.join(", "), rate: v.defaultRateCents ? String(v.defaultRateCents / 100) : "", minimumHours: v.minimumBillableMinutes === null ? "" : String(Math.round((v.minimumBillableMinutes / 60) * 100) / 100), notes: v.notes ?? "" }}
         />
         <PaymentHold vendorId={v.id} onHold={v.paymentHold} />
       </div>
@@ -148,7 +149,8 @@ export default async function VendorPage({ params }: Readonly<Props>) {
   const data = await withTx(async (tx) => {
     try {
       const s = await getSettings(tx);
-      return { rec: await vendorRecord(actor, tx, id), people: await staffDirectory(actor, tx), agencySchedule: s.invoiceSendSchedule, w9s: s.w9Enabled, w9Gaps: s.w9Enabled ? await vendorW9Gaps(actor, tx, id) : [] };
+      const rec = await vendorRecord(actor, tx, id);
+      return { rec, types: await vendorTypeChoices(actor, tx, rec.vendor.typeId), people: await staffDirectory(actor, tx), agencySchedule: s.invoiceSendSchedule, w9s: s.w9Enabled, w9Gaps: s.w9Enabled ? await vendorW9Gaps(actor, tx, id) : [] };
     } catch (e) {
       if (e instanceof NotFoundError) return null;
       throw e;
@@ -165,7 +167,7 @@ export default async function VendorPage({ params }: Readonly<Props>) {
         <Icon name="chevronLeft" size={18} />
         Back to vendors
       </Link>
-      <VendorCard rec={rec} agencySchedule={data.agencySchedule} w9s={data.w9s} w9Gaps={data.w9Gaps} year={agencyDateParts(new Date()).year} />
+      <VendorCard rec={rec} types={data.types} agencySchedule={data.agencySchedule} w9s={data.w9s} w9Gaps={data.w9Gaps} year={agencyDateParts(new Date()).year} />
 
       <div className="grid gap-4.5 md:grid-cols-[minmax(0,1fr)_360px] md:items-start md:gap-6">
         <div className="flex min-w-0 flex-col gap-4.5">

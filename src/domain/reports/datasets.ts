@@ -22,6 +22,7 @@ import {
   vendorHolds,
   vendorLocations,
   vendors,
+  vendorTypes,
 } from "@/db/schema";
 import { DEPARTURE_REMOVE_ACTION, GAVE_AWAY_ACTION, SUSPENSION_REMOVAL_REASON, SUSPENSION_REMOVE_ACTION, TAKEN_OVER_ACTION } from "@/domain/assignments/history";
 import { seasonFor } from "@/domain/caps/seasons";
@@ -52,6 +53,7 @@ export type GroupBy =
   | "year"
   | "deputy"
   | "vendor"
+  | "vendor_type"
   | "job_type"
   | "location"
   | "status"
@@ -107,6 +109,8 @@ export type Fact = {
   userName: string | null;
   vendorId: string | null;
   vendorName: string | null;
+  /** The vendor's type (Church, School and so on); null when the vendor has none. */
+  vendorTypeName: string | null;
   typeId: string | null;
   /** The detail is confidential (owner decision 2026-11-27): staff reports include it, marked. */
   confidential: boolean;
@@ -147,6 +151,7 @@ const blank: Fact = {
   userName: null,
   vendorId: null,
   vendorName: null,
+  vendorTypeName: null,
   typeId: null,
   confidential: false,
   typeName: null,
@@ -181,7 +186,7 @@ export type Dataset = {
 };
 
 const TIME: GroupBy[] = ["day", "week", "month", "year"];
-const JOB_DIMS: GroupBy[] = ["vendor", "job_type", "location", "confidential"];
+const JOB_DIMS: GroupBy[] = ["vendor", "vendor_type", "job_type", "location", "confidential"];
 const ALL_FILTERS: FilterName[] = ["userIds", "vendorIds", "typeIds", "locationIds", "statuses"];
 const DAY_MS = 86_400_000;
 
@@ -197,8 +202,8 @@ function ageBucket(days: number): string {
   return "91+";
 }
 
-/** Job, vendor, type and location columns shared by the job-based datasets. */
-const jobDims = { vendorName: vendors.name, typeName: jobTypes.name, locationName: vendorLocations.name };
+/** Job, vendor, vendor type, type and location columns shared by the job-based datasets (each joins vendorTypes). */
+const jobDims = { vendorName: vendors.name, vendorTypeName: vendorTypes.name, typeName: jobTypes.name, locationName: vendorLocations.name };
 
 function jobFilters(spec: ReportSpec): (SQL | undefined)[] {
   return [list(jobs.vendorId, spec.filters.vendorIds), list(jobs.typeId, spec.filters.typeIds), list(jobs.locationId, spec.filters.locationIds)];
@@ -222,6 +227,7 @@ const assignmentRows = (statuses: readonly string[] | undefined) => async (tx: T
     .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
     .innerJoin(jobTypes, eq(jobTypes.id, jobs.typeId))
     .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
+    .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
     .innerJoin(users, eq(users.id, assignments.userId))
     .where(
       and(
@@ -234,7 +240,7 @@ const assignmentRows = (statuses: readonly string[] | undefined) => async (tx: T
     )
     .orderBy(asc(jobs.startAt), asc(assignments.id))
     .limit(MAX_ROWS + 1);
-  return rows.map(({ a, job, userName, vendorName, typeName, locationName }) => {
+  return rows.map(({ a, job, userName, vendorName, vendorTypeName, typeName, locationName }) => {
     const start = a.actualStartAt ?? a.plannedStartAt ?? job.startAt;
     const end = a.actualEndAt ?? a.plannedEndAt ?? job.endAt;
     return fact({
@@ -243,6 +249,7 @@ const assignmentRows = (statuses: readonly string[] | undefined) => async (tx: T
       userName,
       vendorId: job.vendorId,
       vendorName,
+      vendorTypeName,
       typeId: job.typeId, confidential: job.confidential,
       typeName,
       locationId: job.locationId,
@@ -267,6 +274,7 @@ async function invoiceRows(tx: Tx, spec: ReportSpec, where: (SQL | undefined)[],
     .innerJoin(vendors, eq(vendors.id, invoices.vendorId))
     .innerJoin(jobTypes, eq(jobTypes.id, jobs.typeId))
     .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
+    .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
     .innerJoin(users, eq(users.id, invoices.payeeUserId))
     .where(
       and(
@@ -280,7 +288,7 @@ async function invoiceRows(tx: Tx, spec: ReportSpec, where: (SQL | undefined)[],
     )
     .orderBy(...order)
     .limit(MAX_ROWS + 1);
-  return rows.map(({ inv, job, userName, closedPaidAt, vendorName, typeName, locationName }) => {
+  return rows.map(({ inv, job, userName, closedPaidAt, vendorName, vendorTypeName, typeName, locationName }) => {
     const paid = paidDate({ status: inv.status, deputyPaidAt: inv.deputyPaidAt, closedPaidAt });
     const billed = isBilled(inv.status);
     return {
@@ -292,6 +300,7 @@ async function invoiceRows(tx: Tx, spec: ReportSpec, where: (SQL | undefined)[],
         userName,
         vendorId: inv.vendorId,
         vendorName,
+        vendorTypeName,
         typeId: job.typeId, confidential: job.confidential,
         typeName,
         locationId: job.locationId,
@@ -333,6 +342,7 @@ export const DATASETS: Record<DatasetName, Dataset> = {
         .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
         .innerJoin(jobTypes, eq(jobTypes.id, jobs.typeId))
         .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
+    .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
         .where(
           and(
             gte(jobs.startAt, spec.from),
@@ -343,11 +353,12 @@ export const DATASETS: Record<DatasetName, Dataset> = {
         )
         .orderBy(asc(jobs.startAt), asc(jobs.id))
         .limit(MAX_ROWS + 1);
-      return rows.map(({ job, vendorName, typeName, locationName, status: st }) =>
+      return rows.map(({ job, vendorName, vendorTypeName, typeName, locationName, status: st }) =>
         fact({
           at: job.startAt,
           vendorId: job.vendorId,
           vendorName,
+          vendorTypeName,
           typeId: job.typeId, confidential: job.confidential,
           typeName,
           locationId: job.locationId,
@@ -482,12 +493,13 @@ export const DATASETS: Record<DatasetName, Dataset> = {
           .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
           .innerJoin(jobTypes, eq(jobTypes.id, jobs.typeId))
           .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
+    .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
           .innerJoin(users, eq(users.id, jobs.requestedByUserId))
           .where(and(gte(jobs.createdAt, spec.from), lte(jobs.createdAt, spec.to), list(jobs.requestedByUserId, spec.filters.userIds), ...jobFilters(spec), jobStatuses.length > 0 ? inArray(jobs.state, jobStatuses) : undefined))
           .orderBy(asc(jobs.createdAt), asc(jobs.id))
           .limit(MAX_ROWS + 1);
-        for (const { job, userName, vendorName, typeName, locationName } of rows) {
-          out.push(fact({ at: job.createdAt, userId: job.requestedByUserId, userName, vendorId: job.vendorId, vendorName, typeId: job.typeId, confidential: job.confidential, typeName, locationId: job.locationId, locationName, status: job.state }));
+        for (const { job, userName, vendorName, vendorTypeName, typeName, locationName } of rows) {
+          out.push(fact({ at: job.createdAt, userId: job.requestedByUserId, userName, vendorId: job.vendorId, vendorName, vendorTypeName, typeId: job.typeId, confidential: job.confidential, typeName, locationId: job.locationId, locationName, status: job.state }));
         }
       }
       if (wanted.length === 0 || changeStatuses.length > 0) {
@@ -498,6 +510,7 @@ export const DATASETS: Record<DatasetName, Dataset> = {
           .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
           .innerJoin(jobTypes, eq(jobTypes.id, jobs.typeId))
           .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
+    .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
           .innerJoin(users, eq(users.id, jobChangeRequests.requestedBy))
           .where(
             and(
@@ -512,8 +525,8 @@ export const DATASETS: Record<DatasetName, Dataset> = {
           )
           .orderBy(asc(jobChangeRequests.createdAt), asc(jobChangeRequests.id))
           .limit(MAX_ROWS + 1);
-        for (const { req, job, userName, vendorName, typeName, locationName } of rows) {
-          out.push(fact({ at: req.createdAt, userId: req.requestedBy, userName, vendorId: job.vendorId, vendorName, typeId: job.typeId, confidential: job.confidential, typeName, locationId: job.locationId, locationName, status: `change_${req.status}` }));
+        for (const { req, job, userName, vendorName, vendorTypeName, typeName, locationName } of rows) {
+          out.push(fact({ at: req.createdAt, userId: req.requestedBy, userName, vendorId: job.vendorId, vendorName, vendorTypeName, typeId: job.typeId, confidential: job.confidential, typeName, locationId: job.locationId, locationName, status: `change_${req.status}` }));
         }
       }
       return out;

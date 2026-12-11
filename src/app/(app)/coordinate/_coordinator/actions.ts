@@ -670,7 +670,8 @@ export async function changeLiftAction(input: { userId: string; days: number; re
   });
 }
 
-type VendorWire = { name: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
+/** `typeId` is a vendor type's id; the form requires one (owner answer 2026-12-10). */
+type VendorWire = { name: string; typeId: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
 
 /** Hours as typed, such as 4 or 4.5, in minutes; blank uses the agency minimum. */
 function minimumMinutes(raw: string): number | null {
@@ -681,9 +682,12 @@ function minimumMinutes(raw: string): number | null {
 }
 
 function vendorInput(w: VendorWire): VendorInput {
+  // Required in the app on adding a vendor and on saving any edit; the API keeps it optional for existing callers.
+  const typeId = w.typeId.trim();
+  if (!typeId) throw new ValidationError("Choose a vendor type.");
   return {
     name: w.name,
-    typeId: null,
+    typeId,
     contactName: w.contactName || null,
     phone: w.phone || null,
     billingEmails: w.billingEmails.split(/[,\s]+/).filter(Boolean),
@@ -702,10 +706,7 @@ export async function createVendorAction(input: VendorWire): Promise<ActionResul
 
 export async function updateVendorAction(input: VendorWire & { vendorId: string }): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    const patch: Partial<VendorInput> = vendorInput(input);
-    // This form does not edit the vendor type.
-    delete patch.typeId;
-    await updateVendor(actor, tx, input.vendorId, patch);
+    await updateVendor(actor, tx, input.vendorId, vendorInput(input));
     return { ok: true, message: "Vendor saved." };
   });
 }

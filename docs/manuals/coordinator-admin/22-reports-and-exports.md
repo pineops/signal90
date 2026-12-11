@@ -22,4 +22,4 @@ Pay is the invoice total once the invoice is billed or paid. Before that, it is 
 
 Confidential details are included and marked: **Confidential** on the page, Yes in the CSV's **Confidential** column, and "(confidential)" in the PDF. A roster printed in training mode keeps the training banner at the top.
 
-Dates and months are grouped in the agency time zone (Central unless an admin changed it). Reports on details, sign-ups and invoices include confidential details; **Group by** **Confidential** sets them apart.
+Dates and months are grouped in the agency time zone (Central unless an admin changed it). Reports on details, sign-ups and invoices include confidential details; **Group by** **Confidential** sets them apart. **Group by** **Vendor type** totals them by the vendor's type, with **None** for vendors without one; the built-in **Billing by vendor type** does this for invoices.

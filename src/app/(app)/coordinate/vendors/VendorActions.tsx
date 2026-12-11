@@ -22,14 +22,27 @@ import {
 } from "../_coordinator/actions";
 import { useCoordAction } from "../_coordinator/status";
 
-type VendorFields = { name: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
+type VendorFields = { name: string; typeId: string; contactName: string; phone: string; billingEmails: string; rate: string; minimumHours: string; notes: string };
+type VendorType = { id: string; name: string };
 
-function VendorFieldsForm({ value, onChange }: Readonly<{ value: VendorFields; onChange: (v: VendorFields) => void }>) {
-  const set = (k: keyof VendorFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...value, [k]: e.target.value });
+function VendorFieldsForm({ value, onChange, types }: Readonly<{ value: VendorFields; onChange: (v: VendorFields) => void; types: VendorType[] }>) {
+  const set = (k: keyof VendorFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => onChange({ ...value, [k]: e.target.value });
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <FormField label="Vendor name">
         <Input value={value.name} onChange={set("name")} required maxLength={200} />
+      </FormField>
+      <FormField label="Vendor type" hint="Deputies can filter details by it. Admins edit the list in Settings, Lists.">
+        <Select value={value.typeId} onChange={set("typeId")} required>
+          <option value="" disabled>
+            Choose a type
+          </option>
+          {types.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </Select>
       </FormField>
       <FormField label="Contact name">
         <Input value={value.contactName} onChange={set("contactName")} maxLength={200} />
@@ -53,10 +66,10 @@ function VendorFieldsForm({ value, onChange }: Readonly<{ value: VendorFields; o
   );
 }
 
-export function NewVendor() {
+export function NewVendor({ types }: Readonly<{ types: VendorType[] }>) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [v, setV] = useState<VendorFields>({ name: "", contactName: "", phone: "", billingEmails: "", rate: "", minimumHours: "", notes: "" });
+  const [v, setV] = useState<VendorFields>({ name: "", typeId: "", contactName: "", phone: "", billingEmails: "", rate: "", minimumHours: "", notes: "" });
   const { run, busy } = useCoordAction();
   if (!open)
     return (
@@ -74,7 +87,7 @@ export function NewVendor() {
           run(() => createVendorAction(v), (r) => router.push(`/coordinate/vendors/${r.value}`), { refresh: false });
         }}
       >
-        <VendorFieldsForm value={v} onChange={setV} />
+        <VendorFieldsForm value={v} onChange={setV} types={types} />
         <div className="flex gap-2">
           <Button type="submit" busy={busy}>
             Add vendor
@@ -88,7 +101,7 @@ export function NewVendor() {
   );
 }
 
-export function EditVendor({ vendorId, initial }: Readonly<{ vendorId: string; initial: VendorFields }>) {
+export function EditVendor({ vendorId, initial, types }: Readonly<{ vendorId: string; initial: VendorFields; types: VendorType[] }>) {
   const [open, setOpen] = useState(false);
   const [v, setV] = useState(initial);
   const { run, busy } = useCoordAction();
@@ -106,7 +119,7 @@ export function EditVendor({ vendorId, initial }: Readonly<{ vendorId: string; i
         run(() => updateVendorAction({ ...v, vendorId }), () => setOpen(false));
       }}
     >
-      <VendorFieldsForm value={v} onChange={setV} />
+      <VendorFieldsForm value={v} onChange={setV} types={types} />
       <div className="flex gap-2">
         <Button type="submit" busy={busy}>
           Save vendor
