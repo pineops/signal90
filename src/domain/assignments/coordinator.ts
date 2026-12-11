@@ -40,6 +40,9 @@ async function lockedRole(tx: Tx, userId: string): Promise<Role | undefined> {
   return sharedRole(tx, userId);
 }
 
+/** Ids in code-unit order, the same in every process. */
+const byId = (a: string, b: string) => Number(a > b) - Number(a < b);
+
 /** The person's role under a share lock; the caller holds their advisory lock. */
 async function sharedRole(tx: Tx, userId: string): Promise<Role | undefined> {
   const [person] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("share");
@@ -71,9 +74,9 @@ export async function offeredSpotGuard(
     .from(spotGiveaways)
     .innerJoin(assignments, eq(assignments.id, spotGiveaways.assignmentId))
     .where(and(eq(spotGiveaways.jobPositionId, jobPositionId), eq(spotGiveaways.status, "open")));
-  const givers = [...new Set([...open.map((g) => g.userId), ...(replaceGiverId ? [replaceGiverId] : [])])].sort();
+  const givers = [...new Set([...open.map((g) => g.userId), ...(replaceGiverId ? [replaceGiverId] : [])])].sort(byId);
   // Sequential and in id order, so two of these lock the same people in the same order; every person before any row.
-  for (const id of [...new Set([...givers, userId])].sort()) await lockUser(tx, id);
+  for (const id of [...new Set([...givers, userId])].sort(byId)) await lockUser(tx, id);
   const roles = new Map<string, Role | undefined>();
   for (const id of givers) roles.set(id, await sharedRole(tx, id));
   const mayReplace = (giverId: string) => {
