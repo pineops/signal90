@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { bearer, call, sessionToken, useApiDb } from "./helpers";
 import { makeUser } from "../users/helpers";
 import { addressReviews, auditLog, users } from "@/db/schema";
@@ -91,6 +91,7 @@ describe("a mailing address changed through PATCH /users/{id}", () => {
     const deputy = (await makeUser(get().db, "personnel", "ma-deputy@example.test")).actor;
     await get().db.transaction((tx) => updateOwnContact(deputy, tx, { phone: null, mailingAddress: "7 Wrong St", mailingCheck: "kept" }));
     const typed = "7 right sample st, miami, FL 33100";
+    const was = (await stored(deputy.userId)).mailingAddress;
     const res = await patch(adminKey, deputy.userId, { mailingAddress: typed });
     expect(res.status, await res.clone().text()).toBe(200);
     const cleaned = cleanMailingAddress(typed);
@@ -99,7 +100,11 @@ describe("a mailing address changed through PATCH /users/{id}", () => {
     expect((await res.json()).data.mailingAddress).toBe(cleaned);
     const [review] = await get().db.select().from(addressReviews).where(eq(addressReviews.userId, deputy.userId));
     expect(review.outcome).toBe("corrected");
-    const actions = (await get().db.select().from(auditLog).where(eq(auditLog.entityId, deputy.userId))).map((a) => a.action);
-    expect(actions).toContain("user.contact_update");
+    // The admin's own entry, not the deputy's from their Profile save above.
+    const byAdmin = await get().db
+      .select({ before: auditLog.before, after: auditLog.after })
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, deputy.userId), eq(auditLog.action, "user.contact_update"), eq(auditLog.actorUserId, admin.userId)));
+    expect(byAdmin).toEqual([{ before: { mailingAddress: was }, after: { mailingAddress: cleaned } }]);
   });
 });
