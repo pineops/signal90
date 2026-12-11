@@ -430,7 +430,7 @@ function HistoryRow({ r, c, canNameIc }: Readonly<{ r: RosterRow; c: DetailConte
           </span>
         ) : null}
       </span>
-      {!c.closed && r.active ? <RosterRowActions assignmentId={r.assignmentId} jobId={c.d.job.id} userId={r.userId} name={r.name} status={r.status} started={c.started} canNameIc={canNameIc} coordinator={c.coordinator} removable={r.removable} offered={r.offeredAt !== null} people={c.d.people} /> : null}
+      {!c.closed && r.active ? <RosterRowActions assignmentId={r.assignmentId} jobId={c.d.job.id} userId={r.userId} name={r.name} status={r.status} started={c.started} canNameIc={canNameIc} coordinator={c.coordinator} own={r.userId === c.d.ownId} removable={r.removable} offered={r.offeredAt !== null} people={c.d.people} /> : null}
     </li>
   );
 }
@@ -568,7 +568,7 @@ export function OpsPlanCard({ c, ops }: Readonly<{ c: DetailContext; ops: OpsPla
         </ul>
       ) : null}
       <OpsReview c={c} ops={ops} />
-      {c.coordinator && !c.closed ? <OpsPlanAdd jobId={c.d.job.id} again={ops.versions.length > 0} /> : null}
+      {c.coordinator && !c.closed && c.d.opsUploads.submit ? <OpsPlanAdd jobId={c.d.job.id} again={ops.versions.length > 0} agree={c.d.opsUploads.agree} /> : null}
     </Card>
   );
 }

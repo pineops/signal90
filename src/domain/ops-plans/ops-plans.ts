@@ -128,6 +128,15 @@ export function mayReview(actor: Actor, reviewerIds: readonly string[], submitte
   return reviewerIds.includes(actor.userId) && actor.userId !== submittedBy && actor.userId !== icId;
 }
 
+/**
+ * The plan uploads `actor` may make, as submitOpsPlan and addAgreedOpsPlan check them: adding a plan as agreed needs
+ * opsPlan.manage; submitting one for review needs that or being the detail's current Incident Commander (`icId`).
+ */
+export function opsPlanUploads(actor: Actor, icId: string | null): { submit: boolean; agree: boolean } {
+  const agree = can(actor, "opsPlan.manage");
+  return { agree, submit: agree || (can(actor, "opsPlan.submit") && icId !== null && icId === actor.userId) };
+}
+
 /** Who is alerted to review a plan: the settings list, minus the person who submitted the version and the job's current IC. */
 export async function eligibleReviewers(tx: Tx, jobId: string | null, submitterId: string | null): Promise<string[]> {
   const s = await getSettings(tx);

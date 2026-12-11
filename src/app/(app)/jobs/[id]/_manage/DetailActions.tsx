@@ -518,6 +518,8 @@ type RosterRowProps = {
   started: boolean;
   canNameIc: boolean;
   coordinator?: boolean;
+  /** The viewer's own row: an assistant coordinator never marks themselves a no-show. */
+  own?: boolean;
   /** False on an assistant coordinator's row unless the viewer is a coordinator or admin (owner decision 2026-12-11). */
   removable?: boolean;
   /** The deputy offers this spot to someone else: staff may cancel the offer or assign a replacement. */
@@ -565,7 +567,7 @@ function RowNoteForm({
  * Remove, no-show and Incident Commander for one roster row, plus Cancel the offer and Assign a replacement on a
  * spot its deputy offers. A vendor manager (`coordinator` false) can remove, cancel offers and assign replacements.
  */
-export function RosterRowActions({ assignmentId, jobId, userId, name, status, started, canNameIc, coordinator = true, removable = true, offered = false, people = [] }: Readonly<RosterRowProps>) {
+export function RosterRowActions({ assignmentId, jobId, userId, name, status, started, canNameIc, coordinator = true, own = false, removable = true, offered = false, people = [] }: Readonly<RosterRowProps>) {
   const [mode, setMode] = useState<"remove" | "noshow" | "replace" | null>(null);
   const { run, busy } = useCoordAction();
   const { panelRef: replacePanel, triggerRef: replaceTrigger } = usePanelFocus(mode === "replace");
@@ -598,7 +600,7 @@ export function RosterRowActions({ assignmentId, jobId, userId, name, status, st
           Remove
         </Button>
       ) : null}
-      {coordinator && started && status === "signed_up" ? (
+      {coordinator && !own && started && status === "signed_up" ? (
         <Button ref={noShowTrigger} size="sm" variant="secondary" onClick={() => setMode("noshow")} aria-label={`No-show, ${name}`}>
           No-show
         </Button>
@@ -1061,7 +1063,8 @@ async function postOpsPlan(jobId: string, file: File, agreedNote: string | null)
  * A coordinator or admin uploads the ops plan (owner decision 2026-12-02): Submit for review, or Add as agreed for a
  * plan approved outside the app, which needs a note saying who approved it.
  */
-export function OpsPlanAdd({ jobId, again }: Readonly<{ jobId: string; again: boolean }>) {
+/** `agree`: the viewer may add a plan as agreed (coordinators and admins); otherwise they only submit it for review. */
+export function OpsPlanAdd({ jobId, again, agree }: Readonly<{ jobId: string; again: boolean; agree: boolean }>) {
   const [file, setFile] = useState<File | null>(null);
   const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -1088,16 +1091,20 @@ export function OpsPlanAdd({ jobId, again }: Readonly<{ jobId: string; again: bo
       <FormField label={again ? "New version of the ops plan" : "Ops plan file"} hint="PDF, DOCX or DOC, up to 20 MB.">
         <Input key={key} type="file" accept=".pdf,.docx,.doc,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="py-2" />
       </FormField>
-      <FormField label="Approval note" hint="Required to add as agreed. For example, who approved it and how." error={noteError ?? undefined}>
-        <TextArea value={note} onChange={(e) => setNote(e.target.value)} maxLength={4000} />
-      </FormField>
+      {agree ? (
+        <FormField label="Approval note" hint="Required to add as agreed. For example, who approved it and how." error={noteError ?? undefined}>
+          <TextArea value={note} onChange={(e) => setNote(e.target.value)} maxLength={4000} />
+        </FormField>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="secondary" busy={busy} disabled={!file} onClick={() => send(false)}>
           Submit for review
         </Button>
-        <Button type="button" size="sm" busy={busy} disabled={!file} onClick={() => send(true)}>
-          Add as agreed
-        </Button>
+        {agree ? (
+          <Button type="button" size="sm" busy={busy} disabled={!file} onClick={() => send(true)}>
+            Add as agreed
+          </Button>
+        ) : null}
       </div>
     </form>
   );

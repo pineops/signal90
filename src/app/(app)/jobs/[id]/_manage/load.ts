@@ -6,7 +6,7 @@ import { NotFoundError } from "@/domain/errors";
 import { loadJobStatus } from "@/domain/jobs/status";
 import { openJob, reactivationPreview } from "@/domain/jobs/jobs";
 import { confidentialViews, seesAllConfidential } from "@/domain/jobs/confidential";
-import { getJobOpsPlan, mayReview } from "@/domain/ops-plans/ops-plans";
+import { getJobOpsPlan, mayReview, opsPlanUploads } from "@/domain/ops-plans/ops-plans";
 import { jobActivity } from "@/domain/personnel/views";
 import { getSettings } from "@/domain/settings/settings";
 import { w9Mode } from "@/domain/w9/in-use";
@@ -36,6 +36,7 @@ export async function loadDetail(actor: Actor, id: string, now: Date) {
       admin,
       ops,
       canReview,
+      opsUploads: opsPlanUploads(actor, ops?.incidentCommanderId ?? null),
       people: people.filter((p) => p.role !== "vendor"),
       notes: await deputyNotesForJob(actor, tx, id),
       activity: await jobActivity(actor, tx, id, 20),
