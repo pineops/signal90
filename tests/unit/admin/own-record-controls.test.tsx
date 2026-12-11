@@ -43,3 +43,20 @@ describe("Edit account on an assistant coordinator's own page", () => {
     expect(actions.updateUserAction).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1", rankId: "r-1" }));
   });
 });
+
+describe("the role on Edit account", () => {
+  test("a hidden role picker leaves the role out of the save, so a role changed meanwhile is not sent back stale", () => {
+    const s = mount(EditAccount, { userId: "u-1", initial, ranks, roleChoices: [] }, ["AccountFields"]);
+    s.click("Edit account");
+    s.submit();
+    expect(actions.updateUserAction).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1", name: "Pat Example", phone: "", badgeNumber: "7" }));
+    expect(vi.mocked(actions.updateUserAction).mock.calls[0][0]).not.toHaveProperty("role");
+  });
+
+  test("a shown role picker saves the chosen role", () => {
+    const s = mount(EditAccount, { userId: "u-1", initial, ranks, roleChoices: ["personnel", "assistant_coordinator"] }, ["AccountFields"]);
+    s.click("Edit account");
+    s.submit();
+    expect(actions.updateUserAction).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1", role: "assistant_coordinator" }));
+  });
+});

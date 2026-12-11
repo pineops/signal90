@@ -95,10 +95,13 @@ export async function inviteUserAction(input: UserFields & { qualificationIds: s
   });
 }
 
-/** `rankId` left out (an assistant coordinator's own account) keeps the rank as it is. */
-export async function updateUserAction(input: Omit<UserFields, "email" | "rankId"> & { id: string; rankId?: string }): Promise<ActionResult> {
+/**
+ * `rankId` left out (an assistant coordinator's own account) keeps the rank as it is; `role` left out (no role picker)
+ * keeps the role. updateUser still checks any role sent.
+ */
+export async function updateUserAction(input: Omit<UserFields, "email" | "rankId" | "role"> & { id: string; rankId?: string; role?: Role }): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    if (!STAFF_ROLES.has(input.role)) throw new ValidationError("Choose a role.");
+    if (input.role !== undefined && !STAFF_ROLES.has(input.role)) throw new ValidationError("Choose a role.");
     const rankId = input.rankId === undefined ? undefined : blank(input.rankId);
     await updateUser(actor, tx, input.id, { name: input.name, phone: blank(input.phone), role: input.role, rankId, badgeNumber: blank(input.badgeNumber) });
     return { ok: true, message: "Account saved." };

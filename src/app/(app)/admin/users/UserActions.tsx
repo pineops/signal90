@@ -203,9 +203,10 @@ export function EditAccount({ userId, initial, ranks, roleChoices }: Readonly<{ 
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        // Their own account leaves the rank out, so a rank someone else changed meanwhile is not sent back stale.
-        const { name, phone, role, badgeNumber } = v;
-        const fields = ranks ? v : { name, phone, role, badgeNumber };
+        // Their own account leaves the rank out, and a hidden role picker the role, so a rank or role someone else
+        // changed meanwhile is not sent back stale.
+        const { name, phone, role, rankId, badgeNumber } = v;
+        const fields = { name, phone, badgeNumber, ...(ranks ? { rankId } : {}), ...(roleChoices.length ? { role } : {}) };
         run(() => updateUserAction({ ...fields, id: userId }), () => setOpen(false));
       }}
     >
