@@ -290,6 +290,8 @@ async function checkDeparture(actor: Actor, tx: Tx, id: string, input: Partial<D
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
   if (!reason) throw new ValidationError("A reason is required.");
   const last = parseLastDay(input.lastDay, now);
+  // Removing their sign-ups takes the person's lock, which comes before their row as everywhere (see lockUser).
+  await lockUser(tx, id);
   const before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   if (before.id === actor.userId) throw new ValidationError("You cannot deactivate your own account.");
@@ -338,7 +340,6 @@ export async function deactivateUser(actor: Actor, tx: Tx, id: string, input: De
   await revokeResetTokens(tx, id);
   await forgetTrustedDevices(tx, id);
 
-  await lockUser(tx, id);
   const removed = await signupsAfter(tx, id, last.after, now);
   // Not assertMayTakeOff (owner decision 2026-12-11): deactivation by an assistant coordinator still ends an assistant
   // coordinator's future sign-ups.
