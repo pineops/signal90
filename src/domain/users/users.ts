@@ -202,11 +202,14 @@ function auditExtras(after: User, audit: { bulkId?: string; reason?: string }): 
   return { after: audit.bulkId ? { ...after, bulkId: audit.bulkId } : after, ...(audit.reason ? { reason: audit.reason } : {}) };
 }
 
-/** A role change for updateUser: a known role, one `actor` may give, and never the agency's last active admin. */
-async function checkedRole(actor: Actor, tx: Tx, before: User, role: Role): Promise<Role> {
+/**
+ * A role change for updateUser: a known role, one `actor` may give, and never the agency's last active admin. `admins`
+ * are the active admins updateUser locked before the person's row.
+ */
+function checkedRole(actor: Actor, before: User, role: Role, admins: string[]): Role {
   if (!ROLES.has(role)) throw new ValidationError("Role is not valid.");
   assertMayGiveRole(actor, before.role, role);
-  if (before.role === "admin" && role !== "admin" && before.active) await assertAnotherAdmin(tx, before.id);
+  if (before.role === "admin" && role !== "admin" && before.active) assertAnotherAdmin(admins, before.id);
   return role;
 }
 
@@ -236,7 +239,8 @@ async function saveAddressOnUpdate(actor: Actor, tx: Tx, before: User, address: 
 /** `audit` ties the entry to a bulk change and carries its reason (rank and role changes from Users and the access review). */
 export async function updateUser(actor: Actor, tx: Tx, id: string, input: UpdateUserInput, audit: { bulkId?: string; reason?: string } = {}): Promise<User> {
   assertCan(actor, "user.manage");
-  if (input.role !== undefined && input.role !== "admin") await lockAdminsIfAdmin(tx, id);
+  // Every role change takes the active admins before the person's row (see lockActiveAdmins).
+  const admins = input.role === undefined ? [] : await lockActiveAdmins(tx);
   let before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   const patch: Partial<typeof users.$inferInsert> = {};
@@ -246,7 +250,7 @@ export async function updateUser(actor: Actor, tx: Tx, id: string, input: Update
     if (!name) throw new ValidationError("Name is required.");
     patch.name = name;
   }
-  if (input.role !== undefined) patch.role = await checkedRole(actor, tx, before, input.role);
+  if (input.role !== undefined) patch.role = checkedRole(actor, before, input.role, admins);
   if (input.rankId !== undefined) {
     // An assistant coordinator's own rank is set by a coordinator or another assistant coordinator (owner decision 10).
     if (input.rankId !== before.rankId) assertNotOwnRecord(actor, id, "You cannot change your own rank.");
@@ -275,28 +279,28 @@ async function endShiftRequestOffPersonnel(actor: Actor, tx: Tx, before: User, a
 
 /**
  * Refuses to leave the agency with no active admin (only admins reach the email server and security settings).
- * The active admin rows are locked, so two admins demoting each other at once cannot both pass.
+ * `admins` are the rows lockActiveAdmins locked, which stay active admins until the commit, so two admins demoting
+ * each other at once cannot both pass. Someone made an admin after that lock is not counted, so a race refuses
+ * rather than lets the last admin go.
  */
-async function assertAnotherAdmin(tx: Tx, leavingId: string): Promise<void> {
-  if (!(await lockActiveAdmins(tx)).some((id) => id !== leavingId)) throw new ValidationError("At least one active admin is needed. Make someone else an admin first.");
+function assertAnotherAdmin(admins: string[], leavingId: string): void {
+  if (!admins.some((id) => id !== leavingId)) throw new ValidationError("At least one active admin is needed. Make someone else an admin first.");
 }
 
 /**
- * Locks every active admin row, in id order, and returns their ids. A change that may take away an admin (a role
- * change or deactivation of one) takes this before the person's own row, so two such changes never deadlock.
+ * Locks every active admin row, in id order, and returns their ids. Every role change and every deactivation takes
+ * this before the person's own row, whatever their role reads as, so a change racing a promotion keeps the same order
+ * and two such changes never deadlock. "No key update", so rows that refer to an admin (an audit entry, an alert)
+ * still pass their foreign-key checks.
  */
-async function lockActiveAdmins(tx: Tx): Promise<string[]> {
-  const admins = await tx.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.active, true))).orderBy(asc(users.id)).for("update");
+export async function lockActiveAdmins(tx: Tx): Promise<string[]> {
+  const admins = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.role, "admin"), eq(users.active, true)))
+    .orderBy(asc(users.id))
+    .for("no key update");
   return admins.map((a) => a.id);
-}
-
-/**
- * Takes the admin lock (lockActiveAdmins) when the person is an active admin now. Unlocked: it only picks the lock
- * order. The last-admin check runs again on the locked row, so a role that changed in between is still checked.
- */
-async function lockAdminsIfAdmin(tx: Tx, id: string): Promise<void> {
-  const [row] = await tx.select({ role: users.role, active: users.active }).from(users).where(eq(users.id, id));
-  if (row?.role === "admin" && row.active) await lockActiveAdmins(tx);
 }
 
 export type DeactivateInput = { reason: string; lastDay: string };
@@ -310,11 +314,11 @@ async function checkDeparture(actor: Actor, tx: Tx, id: string, input: Partial<D
   const last = parseLastDay(input.lastDay, now);
   // Removing their sign-ups takes the person's lock, which comes before their row as everywhere (see lockUser).
   await lockUser(tx, id);
-  await lockAdminsIfAdmin(tx, id);
+  const admins = await lockActiveAdmins(tx);
   const before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   if (before.id === actor.userId) throw new ValidationError("You cannot deactivate your own account.");
-  return { reason, last, before };
+  return { reason, last, before, admins };
 }
 
 /**
@@ -338,9 +342,9 @@ export async function departureChecklist(actor: Actor, tx: Tx, id: string, lastD
  * sign-in sessions, reset links and trusted devices end and stay ended.
  */
 export async function deactivateUser(actor: Actor, tx: Tx, id: string, input: DeactivateInput, now: Date = new Date()): Promise<DeactivationResult> {
-  const { reason, last, before } = await checkDeparture(actor, tx, id, input, now);
+  const { reason, last, before, admins } = await checkDeparture(actor, tx, id, input, now);
   if (!before.active) return { user: before, removed: [], unbilled: await unbilledWork(tx, id, now), unpaid: await unpaidInvoices(tx, id) };
-  if (before.role === "admin") await assertAnotherAdmin(tx, id);
+  if (before.role === "admin") assertAnotherAdmin(admins, id);
 
   const [after] = await tx
     .update(users)

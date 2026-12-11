@@ -11,7 +11,7 @@ import { grantQualification, revokeQualification } from "../jobs/qualifications"
 import { shiftClashesFor, type ShiftClash } from "../shifts/clashes";
 import { currentShiftText, currentShiftTexts, setUserShift, shiftChoiceText } from "../shifts/manage";
 import { sendStaffPasswordReset } from "./staff-access";
-import { ASSISTANT_ACCOUNTS, mayTouchRole, ROLE_GIVERS, updateUser, type User } from "./users";
+import { ASSISTANT_ACCOUNTS, lockActiveAdmins, mayTouchRole, ROLE_GIVERS, updateUser, type User } from "./users";
 
 /**
  * Bulk changes on Management, Users (owner request 2026-11-28): one action for many people. Each person is changed in
@@ -248,6 +248,8 @@ async function runOne(actor: Actor, runTx: <T>(fn: (tx: Tx) => Promise<T>) => Pr
   let who: BulkPerson = loaded;
   try {
     const change = await runTx(async (tx) => {
+      // A role change takes the active admins before the person's row, as updateUser does.
+      if (action.kind === "role") await lockActiveAdmins(tx);
       const [u] = await tx.select().from(users).where(eq(users.id, id)).for("update");
       if (!u) throw new NotFoundError("User not found.");
       who = person(u);
@@ -294,6 +296,8 @@ export async function runBulk(
 export async function applyUserChange(actor: Actor, tx: Tx, userId: string, action: BulkUserAction, bulkId: string, now: Date = new Date()): Promise<boolean> {
   assertCan(actor, "user.manage");
   const ctx = await checkAction(actor, tx, action);
+  // A role change takes the active admins before the person's row, as updateUser does.
+  if (action.kind === "role") await lockActiveAdmins(tx);
   const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
   if (!u || u.role === "vendor") throw new NotFoundError("User not found.");
   const reason = await skipReason(actor, tx, u, action, ctx);
