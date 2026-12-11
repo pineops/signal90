@@ -8,7 +8,7 @@ import { HOUR, setupFixture } from "../assignments/helpers";
 import { addressReviews, assignments, files, invoiceEvents, invoices, jobs, qualifications, shiftTeams, shiftTimes, users, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { approveAddressReview } from "@/domain/addresses/review";
-import { assignPerson, liftVendorRestriction, restrictFromVendor } from "@/domain/assignments/coordinator";
+import { assignPerson, liftVendorRestriction, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
 import { eligibilityFor, signUp } from "@/domain/assignments/signup";
 import { OWN_REQUEST } from "@/domain/auth/roles";
 import { overrideBillingLock } from "@/domain/billing/lock";
@@ -207,6 +207,30 @@ describe("an assistant coordinator's own record", () => {
       userId: asst.userId,
       status: "signed_up",
     });
+  });
+
+  // Owner decision 2026-12-11: taking an assistant coordinator off a detail needs a coordinator or admin.
+  test("cannot take themselves or another assistant off a detail; a coordinator can, and they still remove a deputy", async () => {
+    const asst = await assistant();
+    const peer = await assistant();
+    const deputy = await f.person();
+    const OFF = "A coordinator or admin takes an assistant coordinator off a detail.";
+    const signedUp = async (userId: string) => {
+      const { job, positionId } = await f.mkJob();
+      return (await get().db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId, status: "signed_up" }).returning())[0];
+    };
+    const own = await signedUp(asst.userId);
+    const peers = await signedUp(peer.userId);
+    await expect(f.run((tx) => removePerson(asst, tx, own.id, "Leaving early"))).rejects.toThrow(OFF);
+    await expect(f.run((tx) => removePerson(asst, tx, peers.id, "Not needed"))).rejects.toThrow(OFF);
+    const status = async (id: string) => (await get().db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, id)))[0].s;
+    expect([await status(own.id), await status(peers.id)]).toEqual(["signed_up", "signed_up"]);
+    await expect(f.run((tx) => removePerson(f.coord, tx, own.id, "Leaving early"))).resolves.toMatchObject({ status: "removed" });
+    const deputys = await signedUp(deputy.userId);
+    await expect(f.run((tx) => removePerson(asst, tx, deputys.id, "Not needed"))).resolves.toMatchObject({ status: "removed" });
+    // A restriction that removes them from the vendor's details is the same removal.
+    await expect(f.run((tx) => restrictFromVendor(asst, tx, peer.userId, f.vendorId, { reason: "Vendor asked", removeFromFutureDetails: true }))).rejects.toThrow(OFF);
+    expect(await status(peers.id)).toBe("signed_up");
   });
 
   test("cannot lift their own billing lock", async () => {

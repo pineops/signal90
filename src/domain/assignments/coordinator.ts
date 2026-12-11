@@ -1,13 +1,13 @@
 import { and, asc, eq, gt, inArray, isNull } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { assignments, jobs, vendorRestrictions } from "@/db/schema";
+import { assignments, jobs, users, vendorRestrictions } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
-import { actsAsDeputyOnOwnRecord, assertNotOwnRecord, isStaff } from "../auth/roles";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRecord, isAgencyStaff, isStaff } from "../auth/roles";
 import { assignmentVendorId, positionVendorId } from "../auth/scope";
 import { ASSIGNMENT_ONLY, evaluateSignup } from "../eligibility/eligibility";
-import { NotFoundError, RuleViolation, ValidationError, type CheckResult } from "../errors";
+import { ForbiddenError, NotFoundError, RuleViolation, ValidationError, type CheckResult } from "../errors";
 import { getSettings } from "../settings/settings";
 import { endSurplusOffers, leaveAssignment } from "./backups";
 import { isRestricted } from "./restrictions";
@@ -21,6 +21,17 @@ export type VendorRestriction = typeof vendorRestrictions.$inferSelect;
 const RESTRICTED_ABSOLUTE = "Restricted people cannot be assigned, even with an override.";
 const STAFF_OVERRIDE = "Only a coordinator or admin can assign someone past these rules.";
 const OWN_OVERRIDE = "A coordinator or another assistant coordinator assigns you past these rules.";
+const ASSISTANT_OFF_DETAIL = "A coordinator or admin takes an assistant coordinator off a detail.";
+
+/**
+ * Taking an assistant coordinator off a detail, themselves included, needs a coordinator or admin (owner decision
+ * 2026-12-11). `userId` is the person on the detail.
+ */
+async function assertMayTakeOff(actor: Actor, tx: Tx, userId: string): Promise<void> {
+  if (isAgencyStaff(actor.role)) return;
+  const [person] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId));
+  if (person?.role === "assistant_coordinator") throw new ForbiddenError(ASSISTANT_OFF_DETAIL);
+}
 
 /**
  * Puts a person in a position. Failing checks need `overrideReason`; a vendor restriction cannot be overridden. Only
@@ -98,6 +109,9 @@ export async function removePerson(actor: Actor, tx: Tx, assignmentId: string, c
   assertCan(actor, "assignment.remove", { vendorId: await assignmentVendorId(tx, assignmentId) });
   const why = comment?.trim();
   if (!why) throw new ValidationError("A comment is required.");
+  const [row] = await tx.select({ userId: assignments.userId }).from(assignments).where(eq(assignments.id, assignmentId));
+  if (!row) throw new NotFoundError("Assignment not found.");
+  await assertMayTakeOff(actor, tx, row.userId);
   const after = await leaveAssignment(actor, tx, assignmentId, {
     status: "removed",
     auditAction: "assignment.remove",
@@ -155,6 +169,7 @@ export async function restrictFromVendor(
         ),
       )
       .orderBy(asc(assignments.jobId), asc(assignments.id));
+    if (future.length) await assertMayTakeOff(actor, tx, userId);
     // Sequential: each sign-up is ended in this transaction, in order.
     for (const a of future) {
       await leaveAssignment(actor, tx, a.id, {

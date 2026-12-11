@@ -367,7 +367,7 @@ export const routes = define({
   "POST /assignments/{id}/remove": {
     tag: "Jobs",
     summary: "Take a person off a detail",
-    description: "Coordinators and admins, and vendor managers for their vendors, with a comment the person sees.",
+    description: "Staff, and vendor managers for their vendors, with a comment the person sees. Only a coordinator or admin takes an assistant coordinator off a detail: otherwise 403.",
     body: z.object({ comment: text }),
     response: record("The assignment."),
   },
