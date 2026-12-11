@@ -19,7 +19,7 @@ Someone covered by more than one chip, for example by name and by a detail's ros
    ![Require acknowledgement in New message](../images/coordinator-admin/33-messages-2-desktop.webp)
 
 2. Each recipient sees a banner on **Home** and a thin bar on every page until they press **I have read and understand**, which they can do only after reaching the end of the message. The time is recorded, audited and final.
-3. Open the message from **Sent** to track it: **Acknowledged N of M**, who has not acknowledged it and who has (with the time). **Remind those who haven't** sends them an alert through the usual notification settings ("Acknowledgement reminder" under Management, Notifications, with its own email message). **Download CSV** exports the list; each export is audited.
+3. Open the message from **Sent** to track it: **Acknowledged N of M**, who has not acknowledged it and who has (with the time). **Remind those who haven't** sends them an alert through the usual notification settings ("Acknowledgement reminder" under Management, Notifications, with its own email message). **Download CSV** exports the list; each export is audited. Coordinators and admins can track any message that asks for acknowledgement; an assistant coordinator tracks only one they sent or received.
 
    ![Tracking acknowledgements](../images/coordinator-admin/33-messages-3-desktop.webp)
 

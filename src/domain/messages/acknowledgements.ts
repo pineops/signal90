@@ -112,6 +112,14 @@ async function ackMessage(actor: Actor, tx: Tx, messageId: string) {
   if (typeof messageId !== "string" || !UUID.test(messageId)) throw new NotFoundError("Message not found.");
   const [m] = await tx.select().from(messages).where(eq(messages.id, messageId));
   if (!m?.requiresAck) throw new NotFoundError("Message not found.");
+  // Coordinators and admins track any message; an assistant coordinator only one they sent or received (owner decision 2026-12-11).
+  if (actor.role === "assistant_coordinator" && m.senderUserId !== actor.userId) {
+    const [mine] = await tx
+      .select({ id: messageRecipients.id })
+      .from(messageRecipients)
+      .where(and(eq(messageRecipients.messageId, m.id), eq(messageRecipients.userId, actor.userId)));
+    if (!mine) throw new NotFoundError("Message not found.");
+  }
   return m;
 }
 

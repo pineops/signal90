@@ -59,6 +59,19 @@ describe("an assistant coordinator messages as staff", () => {
     expect(t).toBeTruthy();
   });
 
+  // Owner decision 2026-12-11: coordinators and admins track any message; an assistant only one they sent or received.
+  test("an assistant tracks only a message they sent or received; an admin tracks any", async () => {
+    const a = await f.person();
+    const other = (await makeUser(get().db, "assistant_coordinator", "am-asst2@example.test")).actor;
+    const m = await run((tx) => sendMessage(admin, tx, { audiences: [{ kind: "users", userIds: [a.userId, assistant.userId] }], subject: "Roll call", body: "Reply.", ack: {} }));
+    await expect(run((tx) => ackTracking(other, tx, m.id))).rejects.toThrow("Message not found.");
+    await expect(run((tx) => ackTracking(assistant, tx, m.id))).resolves.toMatchObject({ total: 2 });
+    await expect(run((tx) => ackTracking(admin, tx, m.id))).resolves.toMatchObject({ total: 2 });
+    const mine = await run((tx) => sendMessage(other, tx, { audiences: [{ kind: "users", userIds: [a.userId] }], subject: "Mine", body: "Read.", ack: {} }));
+    await expect(run((tx) => ackTracking(other, tx, mine.id))).resolves.toMatchObject({ total: 1 });
+    await expect(run((tx) => ackTracking(f.coord, tx, mine.id))).resolves.toMatchObject({ total: 1 });
+  });
+
   test("an assistant chosen as ops plan reviewer may review", () => {
     expect(mayReview(assistant, [assistant.userId], "someone", "ic")).toBe(true);
     expect(mayReview(assistant, [], "someone", "ic")).toBe(false);
