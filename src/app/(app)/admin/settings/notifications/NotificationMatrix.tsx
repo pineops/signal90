@@ -33,11 +33,12 @@ function ChannelSwitch({ on, label, disabled, onToggle, children }: Readonly<{ o
   );
 }
 
-function Locked() {
+/** In the phone and tablet list, which have no channel columns, the channel is named. */
+function Locked({ channel }: Readonly<{ channel?: string }>) {
   return (
     <span className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-muted">
       <Icon name="lock" size={16} aria-hidden />
-      Always on
+      {channel ? `${channel} always on` : "Always on"}
     </span>
   );
 }
@@ -104,7 +105,7 @@ export function NotificationMatrix({ initial, w9s }: Readonly<{ initial: AgencyC
 
   const cell = (key: CatalogKey, entry: CatalogEntry, group: RecipientGroup, channel: Channel, phone = false) => {
     if (!channelsFor(entry, group).includes(channel)) return phone ? null : <NotSent />;
-    if (entry.locked) return <Locked />;
+    if (entry.locked) return <Locked channel={phone ? CHANNEL_LABEL[channel] : undefined} />;
     const on = agencyChannelOn(channels, key, group, channel);
     return (
       <ChannelSwitch
@@ -185,7 +186,9 @@ export function NotificationMatrix({ initial, w9s }: Readonly<{ initial: AgencyC
                       <div key={group} className="flex flex-wrap items-center justify-between gap-x-3">
                         <dt className="text-sm text-muted">{GROUP_LABEL[group]}</dt>
                         <dd className="m-0 flex items-center gap-3">
-                          {entry.locked ? <Locked /> : (["email", "push"] as const).map((ch) => <span key={ch}>{cell(key, entry, group, ch, true)}</span>)}
+                          {(["email", "push"] as const).map((ch) => (
+                            <span key={ch}>{cell(key, entry, group, ch, true)}</span>
+                          ))}
                         </dd>
                       </div>
                     ))}

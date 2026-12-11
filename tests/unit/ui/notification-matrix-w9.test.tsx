@@ -36,3 +36,21 @@ describe("staff groups on Management, Notifications", () => {
     expect(html).toContain("lg:hidden");
   });
 });
+
+describe("locked alerts on Management, Notifications", () => {
+  /** The phone and tablet list item for one alert. */
+  const item = (html: string, label: string) => {
+    const at = html.indexOf(`<span class="font-semibold">${label}</span>`, html.indexOf("lg:hidden"));
+    return html.slice(at, html.indexOf("</li>", at));
+  };
+
+  test("the phone and tablet list names each locked channel, as the table does", () => {
+    const html = renderToStaticMarkup(<NotificationMatrix initial={{}} w9s />);
+    const invite = item(html, "Invitation");
+    expect(invite).toContain("Email always on");
+    expect(invite).not.toContain("Push always on");
+    const backup = item(html, "Backup overdue");
+    expect(backup).toContain("Email always on");
+    expect(backup).toContain("Push always on");
+  });
+});
