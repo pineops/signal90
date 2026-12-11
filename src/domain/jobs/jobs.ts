@@ -806,9 +806,10 @@ export async function latePayIfCanceled(actor: Actor, tx: Tx, job: Job, now: Dat
 export async function cancelJobUnchecked(actor: Actor, tx: Tx, id: string, reason: string, opts: CancelOptions & CancelBy = {}): Promise<Job> {
   const why = reason?.trim();
   if (!why) throw new ValidationError("A cancellation reason is required.");
-  const now = opts.now ?? new Date();
-  // Decided from the locked row: a concurrent cancel or reactivation waits here, then sees this one's result.
+  // Decided from the locked row: a concurrent cancel or reactivation waits here, then sees this one's result. The
+  // clock is read once the lock is held, so a cancel that waited judges late pay by when it actually happens.
   const before = await lockJob(tx, id);
+  const now = opts.now ?? new Date();
   if (before.state === "canceled" || before.state === "declined") throw new ValidationError("This job is already closed.");
   const settings = await getSettings(tx);
   const late = await keepsLateCancelPay(actor, tx, before, opts, settings, now);

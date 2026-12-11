@@ -137,5 +137,55 @@ describe("canceling a series from one detail on", () => {
     const deputy = await f.person();
     await expect(f.run((tx) => seriesCancelTargets(deputy, tx, b.job.id, now))).rejects.toBeInstanceOf(ForbiddenError);
     await expect(f.run((tx) => cancelSeries(deputy, tx, b.job.id, { jobIds: [b.job.id], reason: "Mine" }, now))).rejects.toBeInstanceOf(ForbiddenError);
+    // A confidential detail the deputy may not see answers as a missing one does: nothing says it exists.
+    await expect(f.run((tx) => seriesCancelTargets(deputy, tx, e.job.id, now))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(f.run((tx) => cancelSeries(deputy, tx, e.job.id, { jobIds: [e.job.id], reason: "Mine" }, now))).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  /** Holds the detail's row lock in another transaction until `release` is called. */
+  async function holdRow(jobId: string) {
+    let reached!: () => void;
+    const holding = new Promise<void>((resolve) => (reached = resolve));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const done = get().db.transaction(async (tx) => {
+      await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).for("update");
+      reached();
+      await gate;
+    });
+    await holding;
+    return { release, done };
+  }
+
+  test("each date's late pay is judged by the clock once its lock is held, not when the cancel started waiting", async () => {
+    const { f, b, c } = await series("sc6");
+    const p = await f.person();
+    await f.run((tx) => signUp(p, tx, b.positionId, { warningVersion: 1 }));
+    await f.run((tx) => signUp(p, tx, c.positionId, { warningVersion: 1 }));
+    const status = async (jobId: string) => (await get().db.select({ s: assignments.status }).from(assignments).where(and(eq(assignments.jobId, jobId), eq(assignments.userId, p.userId))))[0].s;
+    const startIn = async (jobId: string, ms: number) => {
+      const startAt = new Date(Date.now() + ms);
+      await get().db.update(jobs).set({ startAt, endAt: new Date(startAt.getTime() + 4 * HOUR) }).where(eq(jobs.id, jobId));
+    };
+
+    // The vendor's cancel: the late window (24 hours) opens while the cancel waits for the lock.
+    await startIn(b.job.id, 24 * HOUR + 1_500);
+    const first = await holdRow(b.job.id);
+    const asVendor = get().db.transaction((tx) => cancelSeries(f.coord, tx, b.job.id, { jobIds: [b.job.id], reason: "Season over", forVendor: true }));
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    first.release();
+    await first.done;
+    await asVendor;
+    expect(await status(b.job.id)).toBe("late_canceled");
+
+    // The agency's own cancel: the detail starts while the cancel waits, so the people keep their pay.
+    await startIn(c.job.id, 1_500);
+    const second = await holdRow(c.job.id);
+    const asAgency = get().db.transaction((tx) => cancelSeries(f.coord, tx, c.job.id, { jobIds: [c.job.id], reason: "Season over" }));
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    second.release();
+    await second.done;
+    await asAgency;
+    expect(await status(c.job.id)).toBe("late_canceled");
   });
 });

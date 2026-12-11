@@ -342,7 +342,7 @@ export const DATASETS: Record<DatasetName, Dataset> = {
         .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
         .innerJoin(jobTypes, eq(jobTypes.id, jobs.typeId))
         .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
-    .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
+        .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
         .where(
           and(
             gte(jobs.startAt, spec.from),
@@ -493,7 +493,7 @@ export const DATASETS: Record<DatasetName, Dataset> = {
           .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
           .innerJoin(jobTypes, eq(jobTypes.id, jobs.typeId))
           .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
-    .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
+          .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
           .innerJoin(users, eq(users.id, jobs.requestedByUserId))
           .where(and(gte(jobs.createdAt, spec.from), lte(jobs.createdAt, spec.to), list(jobs.requestedByUserId, spec.filters.userIds), ...jobFilters(spec), jobStatuses.length > 0 ? inArray(jobs.state, jobStatuses) : undefined))
           .orderBy(asc(jobs.createdAt), asc(jobs.id))
@@ -510,7 +510,7 @@ export const DATASETS: Record<DatasetName, Dataset> = {
           .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
           .innerJoin(jobTypes, eq(jobTypes.id, jobs.typeId))
           .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
-    .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
+          .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
           .innerJoin(users, eq(users.id, jobChangeRequests.requestedBy))
           .where(
             and(

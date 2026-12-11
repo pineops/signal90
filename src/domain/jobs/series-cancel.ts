@@ -37,10 +37,13 @@ export type SeriesCancelTarget = {
 
 const isStaff = (a: Actor) => a.role === "coordinator" || a.role === "admin";
 
-/** The detail as this person may reach it: a vendor login gets NotFound for another vendor's or a confidential one. */
+/**
+ * The detail as this person may reach it: a confidential one they may not see, and for a vendor login another vendor's,
+ * is NotFound, as a missing one is.
+ */
 async function firstDetail(actor: Actor, tx: Tx, jobId: string): Promise<Job> {
-  const [job] = await tx.select().from(jobs).where(eq(jobs.id, jobId));
-  if (!job || (actor.role === "vendor" && (actor.vendorId !== job.vendorId || job.confidential))) throw new NotFoundError("Job not found.");
+  const [job] = await tx.select().from(jobs).where(and(eq(jobs.id, jobId), confidentialVisible(tx, actor)));
+  if (!job || (actor.role === "vendor" && actor.vendorId !== job.vendorId)) throw new NotFoundError("Job not found.");
   assertCan(actor, actor.role === "vendor" ? "vendorJob.cancel" : "job.cancel", { vendorId: actor.role === "vendor" ? job.vendorId : rowVendorId(job) });
   return job;
 }

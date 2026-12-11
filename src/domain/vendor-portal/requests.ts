@@ -618,11 +618,13 @@ export async function vendorCancelJob(
   tx: Tx,
   jobId: string,
   reason: string,
-  now: Date = new Date(),
+  at?: Date,
   opts: Pick<CancelOptions, "applyLateCancelPay" | "cancelInvoices"> = {},
 ): Promise<Job> {
-  // The job row lock, so the state and start that admit the cancel are the ones cancelJobUnchecked then reads.
+  // The job row lock, so the state and start that admit the cancel are the ones cancelJobUnchecked then reads. The
+  // clock is read once it is held, so a cancel that waited is judged by when it actually happens.
   const job = await lockJob(tx, jobId);
+  const now = at ?? new Date();
   authorizeJob(actor, job, "vendorJob.cancel");
   if (actor.role === "vendor") await assertNotOnHold(tx, job.vendorId);
   const why = reason?.trim();

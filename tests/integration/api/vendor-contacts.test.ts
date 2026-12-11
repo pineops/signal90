@@ -45,6 +45,18 @@ describe("vendor site contacts through the API", () => {
     expect((await after.json()).data[0].active).toBe(false);
   });
 
+  test("a contact is changed only under its own vendor's path", async () => {
+    const { db } = get();
+    const otherId = (await db.insert(vendors).values({ name: "Other Contact Vendor" }).returning())[0].id;
+    const added = await send(addRoute, base(), "POST", { name: "Path Contact", phone: "(305) 555-0143" }, { id: vendorId });
+    const c = (await added.json()).data;
+    const wrong = `/api/v1/vendors/${otherId}/contacts/${c.id}`;
+    expect((await send(changeRoute, wrong, "PATCH", { notes: "Wrong vendor" }, { id: otherId, contactId: c.id })).status).toBe(404);
+    expect((await send(activeRoute, `${wrong}/active`, "PUT", { active: false }, { id: otherId, contactId: c.id })).status).toBe(404);
+    const listed = await send(listRoute, base(), "GET", undefined, { id: vendorId });
+    expect((await listed.json()).data.find((x: { id: string }) => x.id === c.id)).toMatchObject({ notes: null, active: true });
+  });
+
   test("refuses a contact without a valid phone, and a deputy", async () => {
     expect((await send(addRoute, base(), "POST", { name: "No Phone", phone: "555" }, { id: vendorId })).status).toBe(400);
     expect((await send(addRoute, base(), "POST", { name: "Deputy Try", phone: "850-555-1234" }, { id: vendorId }, deputy)).status).toBe(403);
