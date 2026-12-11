@@ -89,8 +89,8 @@ const released = (job: Job, now: Date) => !!job.releaseAt && job.releaseAt.getTi
 /** When the detail opens for sign-up, or why it does not. */
 
 /** The detail's billed invoices, as the cancel choices list them. */
-function billedRows(admin: { billedInvoices: Array<{ invoiceId: string; number: string; payee: string; cancellable: boolean; status: string }> }) {
-  return admin.billedInvoices.map((b) => ({ id: b.invoiceId, label: `${b.number} from ${b.payee}`, cancellable: b.cancellable, status: b.status }));
+function billedRows(admin: { billedInvoices: Array<{ invoiceId: string; number: string; payee: string; cancellable: boolean; status: string; own: boolean }> }) {
+  return admin.billedInvoices.map((b) => ({ id: b.invoiceId, label: `${b.number} from ${b.payee}`, cancellable: b.cancellable, status: b.status, own: b.own }));
 }
 export function releaseStatusText(job: Job, now: Date): string {
   if (job.confidential) return "Confidential: never released. A coordinator assigns people.";

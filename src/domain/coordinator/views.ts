@@ -910,8 +910,11 @@ export type JobAdmin = {
   /** A locked detail whose hold came inside the late cancellation window: canceling pays the people signed up. */
   latePay: boolean;
   lateCanceled: number;
-  /** Coordinators and admins: the detail's billed invoices, which Cancel detail may cancel with it. Empty for others. */
-  billedInvoices: Awaited<ReturnType<typeof billedInvoicesOf>>;
+  /**
+   * Coordinators and admins: the detail's billed invoices, which Cancel detail may cancel with it. Empty for others.
+   * `own`: an assistant coordinator's own invoice, which a coordinator or another assistant coordinator sends back.
+   */
+  billedInvoices: Array<Awaited<ReturnType<typeof billedInvoicesOf>>[number] & { own: boolean }>;
   /** Coordinators and admins: backup turns open now, soonest deadline first. Empty for others. */
   backupTurns: BackupTurnRow[];
   /** The detail's own turn length for every backup turn, in minutes; null uses the agency ranges. */
@@ -1083,7 +1086,7 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
     locked,
     latePay: locked && !!hold && row.job.startAt.getTime() - hold.placedAt.getTime() <= settings.lateVendorCancelHours * HOUR_MS,
     lateCanceled: people.filter((x) => x.a.status === "late_canceled").length,
-    billedInvoices: isStaff(actor.role) ? await billedInvoicesOf(tx, jobId) : [],
+    billedInvoices: isStaff(actor.role) ? (await billedInvoicesOf(tx, jobId)).map((b) => ({ ...b, own: actsAsDeputyOnOwnRecord(actor.role) && b.payeeUserId === actor.userId })) : [],
     backupTurns: isStaff(actor.role) ? await backupTurnsOf(tx, jobId) : [],
     backupTurnMinutes: row.job.backupTurnMinutes,
     authors: isStaff(actor.role) ? await detailAuthors(tx, row.job) : null,

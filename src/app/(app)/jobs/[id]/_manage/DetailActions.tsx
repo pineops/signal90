@@ -94,7 +94,7 @@ export function ChangeDecision({
   jobId,
   cancel = false,
   billed = [],
-}: Readonly<{ requestId: string; jobId: string; cancel?: boolean; billed?: Array<{ id: string; label: string; cancellable: boolean; status: string }> }>) {
+}: Readonly<{ requestId: string; jobId: string; cancel?: boolean; billed?: Array<{ id: string; label: string; cancellable: boolean; status: string; own?: boolean }> }>) {
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState("");
   const [cancelInvoices, setCancelInvoices] = useState(false);
@@ -139,7 +139,7 @@ export function ChangeDecision({
           onClick={() => {
             guard.submitted();
             run(
-              () => decideChangeAction({ requestId, approve: true, reason: "", jobId, cancelInvoices: cancel && cancelInvoices, ...(guard.override ? { conflictOverride: guard.override } : {}) }),
+              () => decideChangeAction({ requestId, approve: true, reason: "", jobId, cancelInvoices: cancel && cancelInvoices && !ownBilled(billed), ...(guard.override ? { conflictOverride: guard.override } : {}) }),
               guard.reset,
             );
           }}
@@ -735,7 +735,7 @@ export function CancelDetail({
   startedPay?: boolean;
   canRecordVendor?: boolean;
   /** Coordinators and admins: the detail's billed invoices, which may be canceled with it. */
-  billed?: Array<{ id: string; label: string; cancellable: boolean; status: string }>;
+  billed?: Array<{ id: string; label: string; cancellable: boolean; status: string; own?: boolean }>;
 }>) {
   const [open, setOpen] = useState(false);
   const { panelRef, triggerRef } = usePanelFocus<HTMLFormElement>(open);
@@ -781,7 +781,7 @@ export function CancelDetail({
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => cancelDetailAction({ jobId, reason, forVendor: !locked && !started && forVendor, applyLateCancelPay: locked ? latePayDefault || applyPay : undefined, cancelInvoices }), () => {
+        run(() => cancelDetailAction({ jobId, reason, forVendor: !locked && !started && forVendor, applyLateCancelPay: locked ? latePayDefault || applyPay : undefined, cancelInvoices: cancelInvoices && !ownBilled(billed) }), () => {
           setOpen(false);
           setReason(locked ? "Vendor on payment hold" : "");
         });
@@ -806,8 +806,12 @@ export function CancelDetail({
 
 const CANNOT: Record<string, string> = { paid: "Paid, cannot be canceled", written_off: "Written off, cannot be canceled" };
 
+/** An assistant coordinator: one of the invoices that could be canceled is their own, which someone else sends back. */
+const ownBilled = (billed: ReadonlyArray<{ cancellable: boolean; own?: boolean }>) => billed.some((b) => b.cancellable && b.own);
+
 /** The billed invoices of a detail being canceled, and the choice to cancel them so each person bills the minimum. */
-function BilledInvoices({ billed, checked, onChange }: Readonly<{ billed: Array<{ id: string; label: string; cancellable: boolean; status: string }>; checked: boolean; onChange: (v: boolean) => void }>) {
+function BilledInvoices({ billed, checked, onChange }: Readonly<{ billed: Array<{ id: string; label: string; cancellable: boolean; status: string; own?: boolean }>; checked: boolean; onChange: (v: boolean) => void }>) {
+  const own = ownBilled(billed);
   return (
     <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
       <legend className="mb-1 text-sm font-semibold">Billed invoices</legend>
@@ -820,9 +824,12 @@ function BilledInvoices({ billed, checked, onChange }: Readonly<{ billed: Array<
         ))}
       </ul>
       {billed.some((b) => b.cancellable) ? (
-        <label className="flex min-h-11 items-center gap-2">
-          <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className={check} />Cancel these invoices. Each person bills again at the late cancellation hours.
-        </label>
+        <>
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" checked={checked && !own} disabled={own} onChange={(e) => onChange(e.target.checked)} className={check} />Cancel these invoices. Each person bills again at the late cancellation hours.
+          </label>
+          {own ? <p className="m-0 text-sm text-muted">One of these is your own invoice. A coordinator or another assistant coordinator sends it back.</p> : null}
+        </>
       ) : null}
     </fieldset>
   );
