@@ -1,7 +1,8 @@
 import type { Tx } from "@/db/client";
 import type { Actor } from "../actor";
 import { assertCan } from "../auth/policy";
-import { NotFoundError, ValidationError } from "../errors";
+import { isAgencyStaff } from "../auth/roles";
+import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { assignments } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { leaveAssignment, type LeaveOptions } from "./backups";
@@ -22,6 +23,8 @@ export async function cancelSignup(actor: Actor, tx: Tx, assignmentId: string, r
   const [row] = await tx.select().from(assignments).where(eq(assignments.id, assignmentId));
   if (!row) throw new NotFoundError("Assignment not found.");
   assertCan(actor, "assignment.cancelOwn", { ownerUserId: row.userId });
+  // The policy's owner check covers deputies only; an assistant coordinator takes others off through Remove.
+  if (!isAgencyStaff(actor.role) && row.userId !== actor.userId) throw new ForbiddenError("Only the person on the sign-up can withdraw it.");
   const why = reason?.trim();
   if (!why) throw new ValidationError("A reason is required.");
   const opts: LeaveOptions = {

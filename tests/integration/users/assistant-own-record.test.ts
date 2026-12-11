@@ -9,7 +9,8 @@ import { addressReviews, assignments, files, invoiceEvents, invoices, jobs, qual
 import type { Actor } from "@/domain/actor";
 import { approveAddressReview } from "@/domain/addresses/review";
 import { assignPerson, liftVendorRestriction, markNoShow, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
-import { eligibilityFor, signUp } from "@/domain/assignments/signup";
+import { cancelSignup } from "@/domain/assignments/cancel";
+import { eligibilityFor, joinBackup, signUp } from "@/domain/assignments/signup";
 import { OWN_REQUEST } from "@/domain/auth/roles";
 import { overrideBillingLock } from "@/domain/billing/lock";
 import { applyResponsibility, coordinatorCloseInvoice } from "@/domain/billing/payments";
@@ -231,6 +232,24 @@ describe("an assistant coordinator's own record", () => {
     // A restriction that removes them from the vendor's details is the same removal.
     await expect(f.run((tx) => restrictFromVendor(asst, tx, peer.userId, f.vendorId, { reason: "Vendor asked", removeFromFutureDetails: true }))).rejects.toThrow(OFF);
     expect(await status(peers.id)).toBe("signed_up");
+  });
+
+  test("withdraw only their own backup place, never another person's", async () => {
+    const asst = await assistant();
+    const peer = await assistant();
+    const deputy = await f.person();
+    const d = await detail();
+    const warn = { warningVersion: await wv(), now: d.now, jobId: d.job.id };
+    await f.run(async (tx) => signUp(await f.person(), tx, d.positionId, warn));
+    const own = await f.run((tx) => joinBackup(asst, tx, d.positionId, warn));
+    const peers = await f.run((tx) => joinBackup(peer, tx, d.positionId, warn));
+    const deputys = await f.run((tx) => joinBackup(deputy, tx, d.positionId, warn));
+    for (const id of [peers.id, deputys.id]) {
+      await expect(f.run((tx) => cancelSignup(asst, tx, id, "Not needed", d.now))).rejects.toThrow("Only the person on the sign-up can withdraw it.");
+    }
+    const status = async (id: string) => (await get().db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, id)))[0].s;
+    expect([await status(peers.id), await status(deputys.id)]).toEqual(["backup", "backup"]);
+    await expect(f.run((tx) => cancelSignup(asst, tx, own.id, "Plans changed", d.now))).resolves.toMatchObject({ status: "canceled" });
   });
 
   test("a suspension that takes an assistant off their details needs a coordinator or admin", async () => {
