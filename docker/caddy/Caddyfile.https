@@ -31,6 +31,13 @@
 		# as settled above.
 		header_up X-Forwarded-For {client_ip}
 	}
+
+	# When the app cannot answer (a 502 while web restarts), Caddy writes the error itself and the header above is not
+	# applied: the error response carries the HTTPS-only header too, and keeps its status.
+	handle_errors {
+		header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
 }
 
 # Every other plain-HTTP request, including one made to this machine's IP address, is sent to the HTTPS site.

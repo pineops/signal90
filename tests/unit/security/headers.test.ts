@@ -78,13 +78,24 @@ describe("security headers", () => {
     const https = await readFile("docker/caddy/Caddyfile.https", "utf8");
     const site = https.slice(https.indexOf("{$SITE_DOMAIN} {"), https.indexOf("http:// {"));
     expect(site).toContain(`header ?Strict-Transport-Security "${HSTS}"`);
-    expect(https.match(/Strict-Transport-Security/g)).toHaveLength(1);
+    expect(https.match(/Strict-Transport-Security/g)).toHaveLength(2);
     expect(https.slice(https.indexOf("http:// {"))).not.toMatch(/Strict-Transport-Security/i);
     expect(await readFile("docker/caddy/Caddyfile.lan", "utf8")).not.toMatch(/Strict-Transport-Security/i);
     // The shared Caddy example in the self-hosting guide copies Caddyfile.https, with the same "?" form.
     const guide = await readFile("docs/self-hosting.md", "utf8");
     expect(guide).toContain(`header ?Strict-Transport-Security "${HSTS}"`);
-    expect(guide).not.toMatch(/header Strict-Transport-Security/i);
+    // The plain form only where Caddy writes an error itself, so the app's own responses still carry it once.
+    for (const file of [site, guide]) {
+      const plain = [...file.matchAll(/header Strict-Transport-Security/gi)];
+      expect(plain).toHaveLength(1);
+      expect(file.slice(file.lastIndexOf("handle_errors {", plain[0].index), plain[0].index)).toMatch(/^handle_errors \{\s*$/);
+    }
+  });
+
+  test("an error Caddy writes itself, when the app cannot answer, carries HSTS and keeps its status", async () => {
+    for (const text of [await readFile("docker/caddy/Caddyfile.https", "utf8"), await readFile("docs/self-hosting.md", "utf8")]) {
+      expect(text).toContain(`handle_errors {\n\t\theader Strict-Transport-Security "${HSTS}"\n\t\trespond "{err.status_code} {err.status_text}" {err.status_code}\n\t}`);
+    }
   });
 
   test("Caddy answers anything but GET and HEAD on Next's static files with 405, before the app (ZAP 2026-12-01)", async () => {

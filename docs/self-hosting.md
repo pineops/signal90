@@ -887,7 +887,8 @@ volumes:
 
 Its `Caddyfile` keeps the rules from `docker/caddy/Caddyfile.https` for every site: the 405 for writes to Next's
 static files, the one client address passed to the app, and the HTTPS-only header in its `?` form, which Caddy
-writes only when the app has not sent it (without the `?`, a response carries it twice). Behind
+writes only when the app has not sent it (without the `?`, a response carries it twice), plus the same header on
+the errors Caddy writes itself when the app cannot answer. Behind
 Cloudflare, also copy the
 global `servers` block from the top of `Caddyfile.https`, with the ranges written in (see "The visitor's address
 behind Cloudflare"):
@@ -903,6 +904,10 @@ behind Cloudflare"):
 	respond @staticWrite 405
 	reverse_proxy {args[0]} {
 		header_up X-Forwarded-For {client_ip}
+	}
+	handle_errors {
+		header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 }
 
