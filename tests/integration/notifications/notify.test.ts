@@ -173,11 +173,12 @@ describe("notification core", () => {
     await drain();
     expect(mail.sent).toHaveLength(0);
     expect(push.sendNotification).toHaveBeenCalledTimes(1);
-    // An explicit choice overrides the default.
-    await get().db.insert(notificationPrefs).values({ userId: a.row.id, type: "spot.offer_ended", email: true, push: false });
-    await run(ev([a.row.id], { type: "spot.offer_ended" }));
+    // An explicit choice for an alert on the person's list overrides the default.
+    await get().db.insert(notificationPrefs).values({ userId: a.row.id, type: "message.received", email: true, push: false });
+    await run(ev([a.row.id], { type: "message.received" }));
     await drain();
     expect(mail.sent).toHaveLength(1);
+    expect(push.sendNotification).toHaveBeenCalledTimes(1);
   });
 
   test("markRead refuses a malformed id with a validation error", async () => {

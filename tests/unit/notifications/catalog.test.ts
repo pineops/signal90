@@ -216,10 +216,22 @@ describe("notification catalog", () => {
       });
     });
 
+    test("an older read sent back after another save changes only the staff groups sent, not every staff group", () => {
+      // Read while only admin email was off, so the read-only staff value is off too.
+      const read = withLegacyStaff({ "invoice.review_waiting": { admin: { email: false } } });
+      expect(read).toEqual({ "invoice.review_waiting": { admin: { email: false }, staff: { email: false } } });
+      // Another save turned admin email back on before this one.
+      const stored: AgencyChannels = { "invoice.review_waiting": { admin: { email: true } } };
+      expect(legacyStaffOnSave(read, stored)).toEqual({ patch: { "invoice.review_waiting": { admin: { email: false } } } });
+      // The same with every staff group in the read.
+      const whole = legacy({ "deputyNote.submitted": { ...ALL_ON, admin: { email: false }, staff: { email: false } } });
+      expect(legacyStaffOnSave(whole, { "deputyNote.submitted": ALL_ON })).toEqual({ patch: { "deputyNote.submitted": { ...ALL_ON, admin: { email: false } } } });
+    });
+
     test("a staff group sent changed to a value other than staff is refused, naming the type", () => {
-      const stored: AgencyChannels = { "deputyNote.submitted": ALL_ON };
-      const both = legacy({ "deputyNote.submitted": { ...ALL_ON, admin: { email: false }, staff: { email: false } } });
-      expect(legacyStaffOnSave(both, stored)).toEqual({ patch: { "deputyNote.submitted": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } } });
+      // Changed to the staff value next to an unchanged group that is off: staff is the change and applies to all.
+      const agree = legacy({ "deputyNote.submitted": { assistant: { email: true }, coordinator: { email: false }, staff: { email: true } } });
+      expect(legacyStaffOnSave(agree, { "deputyNote.submitted": { assistant: { email: false }, coordinator: { email: false } } })).toEqual({ patch: { "deputyNote.submitted": ALL_ON } });
       const clash = legacy({ "deputyNote.submitted": { coordinator: { email: false }, staff: { email: true } } });
       expect(legacyStaffOnSave(clash, { "deputyNote.submitted": { assistant: { email: false }, coordinator: { email: true }, admin: { email: true } } })).toEqual({
         problem: "Deputy note submitted: the email switch sent for Coordinators does not match the one sent for Coordinators and admins. Send one of them.",

@@ -7,6 +7,7 @@ import { NOTIFY_EMAIL_QUEUE, NOTIFY_PUSH_QUEUE, EMAIL_QUEUE_OPTIONS, getBoss, tx
 import { decryptSecret, encryptSecret } from "@/lib/crypto/secrets";
 import { getSettings } from "../settings/settings";
 import { agencyChannelOn, CATALOG, groupFor, type AgencyChannels, type CatalogKey, type Channel, type RecipientGroup } from "./catalog";
+import { storedChoiceApplies } from "./personal";
 import { quietHoursEnd } from "./prefs";
 import { ALERT_FALLBACK_BODY, MESSAGES, alertMessageKey, type MessageKey } from "../email-messages/catalog";
 import { alertFacts } from "../email-messages/facts";
@@ -136,7 +137,8 @@ export async function emit(tx: Tx, event: NotificationEvent, now: Date = new Dat
     }
   };
   for (const p of active) {
-    const pref = prefs.get(p.id);
+    // A choice the person's own Alerts list no longer shows (after a role change) does not apply: the defaults do.
+    const pref = storedChoiceApplies(p.role, event.type) ? prefs.get(p.id) : undefined;
     if (p.email && agencyOn(p, "email") && (event.mandatory || (pref?.email ?? DEFAULT_CHANNELS[event.type].email))) {
       await attempt(p, "email", NOTIFY_EMAIL_QUEUE, null, async (sp) => job(p, { rendered: await rendered(sp, p) })); // NOSONAR: savepoints of one transaction
     }

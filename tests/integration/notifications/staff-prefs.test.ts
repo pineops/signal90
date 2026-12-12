@@ -7,7 +7,7 @@ vi.mock("web-push", () => ({ ...push, default: push }));
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { makeUser } from "../users/helpers";
-import { notificationPrefs, notifications, pushSubscriptions } from "@/db/schema";
+import { notificationPrefs, notifications, pushSubscriptions, users } from "@/db/schema";
 import type { Actor, Role } from "@/domain/actor";
 import { saveAgencyNotifications } from "@/domain/notifications/agency";
 import { decodeNotifyJob, emit, type NotifyJob } from "@/domain/notifications/notify";
@@ -120,6 +120,29 @@ describe("staff members' own alert choices", () => {
     await get().db.transaction((tx) => saveAgencyNotifications(admin, tx, Object.fromEntries(types.map((t) => [t, { personnel: { email: false } }]))));
     const offBoth = (await get().db.transaction((tx) => alertSettings(coord.actor, tx))).agencyOff;
     for (const t of types) expect(offBoth[t]).toEqual({ email: true, push: false });
+  });
+
+  test("a choice hidden by a role change no longer applies, and applies again when the role lists it again", async () => {
+    const coord = await person("coordinator");
+    await get().db.transaction((tx) => setAllPreferences(coord.actor, tx, false));
+    const setRole = (role: Role) => get().db.update(users).set({ role }).where(eq(users.id, coord.row.id));
+    const ownWork = (type: NotificationType) => get().db.transaction((tx) => emit(tx, { type, recipients: [coord.row.id], ownWork: [coord.row.id], title: "T", body: "B", link: "/x" }));
+    await setRole("personnel");
+    const deputy: Actor = { ...coord.actor, role: "personnel" };
+    const list = (await get().db.transaction((tx) => alertSettings(deputy, tx))).types.map((t) => t.type);
+    expect(list).not.toContain("invoice.email_failed");
+    expect(list).not.toContain("ops_plan.agreed");
+    // Not on the deputy list, so the stored off choice cannot be changed there: the defaults apply.
+    await ownWork("invoice.email_failed");
+    await ownWork("ops_plan.agreed");
+    expect(await queued(coord.row.id)).toEqual({ email: 2, push: 2 });
+    // A choice still on the list keeps applying.
+    await run("job.changed", [coord.row.id]);
+    expect(await queued(coord.row.id)).toEqual({ email: 2, push: 2 });
+    // Made a coordinator again, the stored choice is on the list and applies again.
+    await setRole("coordinator");
+    await ownWork("invoice.email_failed");
+    expect(await queued(coord.row.id)).toEqual({ email: 2, push: 2 });
   });
 
   test("staff cannot switch off the assignment alerts, which always go out", async () => {

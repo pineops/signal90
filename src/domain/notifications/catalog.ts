@@ -328,14 +328,17 @@ type GroupSwitches = Record<string, Record<string, unknown>>;
 /**
  * One channel of a sent `staff` value, applied to the staff groups in `out` that have the channel. Sent next to a
  * staff group's value for the channel and equal to the value a read gives (on only when every such group is stored
- * on), it is that read-only value sent back and is ignored; sent alone, it always applies. A staff group sent with it
- * keeps `staff` when unchanged from storage; changed to the other value, it is refused.
+ * on), it is that read-only value sent back and is ignored. It is ignored too when it equals the value the staff
+ * groups sent with it give (a group not sent counts as on, as in a read): that is an older read sent back, and taking
+ * it as a staff-wide edit would turn the channel off for groups nobody changed. Sent alone, it always applies. A staff
+ * group sent with it keeps `staff` when unchanged from storage; changed to the other value, it is refused.
  */
 function applyStaffChannel(entry: CatalogEntry, stored: GroupSwitches, out: GroupSwitches, channel: string, on: unknown): string | null {
   const having = entry.groups.filter(isStaffGroup).filter((g) => (channelsFor(entry, g) as readonly string[]).includes(channel));
   if (!having.length) return `${entry.label} has no ${channel} for ${LEGACY_STAFF_LABEL}.`;
   const storedOn = (g: StaffGroup) => stored[g]?.[channel] ?? true;
-  const echo = having.some((g) => out[g]?.[channel] !== undefined) && on === having.every((g) => storedOn(g) !== false);
+  const sentOn = (g: StaffGroup) => out[g]?.[channel] ?? true;
+  const echo = having.some((g) => out[g]?.[channel] !== undefined) && (on === having.every((g) => storedOn(g) !== false) || on === having.every((g) => sentOn(g) !== false));
   if (echo) return null;
   for (const g of having) {
     const sent = out[g]?.[channel];

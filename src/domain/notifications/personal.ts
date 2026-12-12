@@ -1,4 +1,4 @@
-import type { Actor } from "../actor";
+import type { Actor, Role } from "../actor";
 import { isVendorManager } from "../auth/policy";
 import { isStaff } from "../auth/roles";
 import { CATALOG, channelsFor, groupOfRole, isW9Alert, type Category } from "./catalog";
@@ -57,8 +57,8 @@ const ALWAYS_SENT: ReadonlySet<NotificationType> = new Set<NotificationType>(["a
  * since they work details too. Never in-app-only, email-only, unused or always-sent alerts, and never W-9 alerts while
  * the agency does not use W-9s.
  */
-function staffAlertTypes(actor: Actor, w9s: boolean): PersonalAlertType[] {
-  const group = groupOfRole(actor.role);
+function staffAlertTypes(role: Role, w9s: boolean): PersonalAlertType[] {
+  const group = groupOfRole(role);
   return Object.entries(CATALOG).flatMap(([key, entry]) => {
     if (!isNotificationType(key) || entry.inAppOnly || entry.emailOnly || entry.unused || entry.locked || ALWAYS_SENT.has(key)) return [];
     if (!w9s && isW9Alert(key)) return [];
@@ -73,6 +73,30 @@ function staffAlertTypes(actor: Actor, w9s: boolean): PersonalAlertType[] {
  * 0.18.0 lists.
  */
 export function personalAlertTypes(actor: Actor, opts: { w9s: boolean }): PersonalAlertType[] {
-  if (isStaff(actor.role)) return staffAlertTypes(actor, opts.w9s);
+  if (isStaff(actor.role)) return staffAlertTypes(actor.role, opts.w9s);
   return isVendorManager(actor) ? [...WORK_ALERTS, ...VENDOR_REQUEST_ALERTS] : WORK_ALERTS;
+}
+
+/**
+ * The types each role lists on its own Alerts list. A staff member's W-9 alerts, hidden while the agency does not use
+ * W-9s, and a deputy's vendor request alerts, listed only while they manage a vendor, count as listed: the role does
+ * not hide them.
+ */
+const listedFor = (role: Role): ReadonlySet<NotificationType> => (isStaff(role) ? new Set(staffAlertTypes(role, true).map((t) => t.type)) : OWN_WORK_TYPES);
+const LISTED_BY_ROLE: Record<Role, ReadonlySet<NotificationType>> = {
+  admin: listedFor("admin"),
+  coordinator: listedFor("coordinator"),
+  assistant_coordinator: listedFor("assistant_coordinator"),
+  personnel: listedFor("personnel"),
+  vendor: listedFor("vendor"),
+};
+
+/**
+ * Whether a person's stored email and push choice for this type applies when it is sent: only while their role lists
+ * the type on their own Alerts list. A choice the list does not show (a coordinator made a deputy keeps one for a
+ * failed invoice email) cannot be changed there, so the defaults apply instead; it applies again if their role lists
+ * the type again.
+ */
+export function storedChoiceApplies(role: Role, type: NotificationType): boolean {
+  return LISTED_BY_ROLE[role].has(type);
 }
