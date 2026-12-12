@@ -5,12 +5,13 @@ import { invites, qualifications, ranks, userQualifications, users } from "@/db/
 import type { Actor } from "../actor";
 import { createInvite } from "../auth/invites";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord } from "../auth/roles";
 import { DomainError, NotFoundError, ValidationError } from "../errors";
 import { grantQualification, revokeQualification } from "../jobs/qualifications";
 import { shiftClashesFor, type ShiftClash } from "../shifts/clashes";
 import { currentShiftText, currentShiftTexts, setUserShift, shiftChoiceText } from "../shifts/manage";
 import { sendStaffPasswordReset } from "./staff-access";
-import { updateUser, type User } from "./users";
+import { ASSISTANT_ACCOUNTS, lockForRoleChange, mayTouchRole, ROLE_GIVERS, updateUser, type User } from "./users";
 
 /**
  * Bulk changes on Management, Users (owner request 2026-11-28): one action for many people. Each person is changed in
@@ -18,7 +19,7 @@ import { updateUser, type User } from "./users";
  * skipped with the reason. Every person changed gets their own audit entry carrying the same bulk id.
  */
 
-export type StaffRole = "personnel" | "coordinator" | "admin";
+export type StaffRole = "personnel" | "coordinator" | "admin" | "assistant_coordinator";
 export type BulkUserAction =
   | { kind: "flag_add"; qualificationId: string }
   | { kind: "flag_remove"; qualificationId: string }
@@ -36,14 +37,17 @@ export type BulkResult = { bulkId: string; summary: string; changed: Array<BulkP
 /** The most people one bulk action takes. */
 export const BULK_MAX = 500;
 const MAX_REASON = 500;
-const STAFF_ROLES: ReadonlySet<StaffRole> = new Set<StaffRole>(["personnel", "coordinator", "admin"]);
-const ROLE_WORD: Record<string, string> = { personnel: "Personnel", coordinator: "Coordinator", admin: "Admin", vendor: "Vendor" };
+const STAFF_ROLES: ReadonlySet<StaffRole> = new Set<StaffRole>(["personnel", "coordinator", "admin", "assistant_coordinator"]);
+const ROLE_WORD: Record<string, string> = { personnel: "Personnel", coordinator: "Coordinator", assistant_coordinator: "Assistant coordinator", admin: "Admin", vendor: "Vendor" };
 
 /** What the action needs to know once, for every person. */
 type Ctx = { flagName?: string; rankName?: string | null; shiftText?: string; ranks: Map<string, string> };
 
-/** Checks the action itself (not the people): known kind, a flag or rank that exists, a reason where one is required. */
-async function checkAction(tx: Tx, a: BulkUserAction): Promise<Ctx> {
+/**
+ * Checks the action itself (not the people): known kind, a flag or rank that exists, a reason where one is required,
+ * and for a shift the right to set one (coordinators and admins), so an assistant is refused once, not per person.
+ */
+async function checkAction(actor: Actor, tx: Tx, a: BulkUserAction): Promise<Ctx> {
   const ranksById = new Map((await tx.select({ id: ranks.id, name: ranks.name }).from(ranks)).map((r) => [r.id, r.name]));
   switch (a?.kind) {
     case "flag_add":
@@ -65,6 +69,7 @@ async function checkAction(tx: Tx, a: BulkUserAction): Promise<Ctx> {
     case "resend_invite":
       return { ranks: ranksById };
     case "shift":
+      assertCan(actor, "shiftTeams.manage");
       return { shiftText: await shiftChoiceText(tx, a), ranks: ranksById };
     default:
       throw new ValidationError("Choose what to change.");
@@ -112,23 +117,36 @@ async function hasSignedIn(tx: Tx, u: User): Promise<boolean> {
 
 type SkipCheck = (actor: Actor, tx: Tx, u: User, a: BulkUserAction, ctx: Ctx) => Promise<string | null> | string | null;
 
+const OWN_ROW = "You cannot change your own rank, flags or shift.";
+/** An assistant coordinator's own row: their rank, flags and shift are set by someone else (owner decision 10). */
+const ownRow = (actor: Actor, u: User) => actsAsDeputyOnOwnRecord(actor.role) && u.id === actor.userId;
+
 /** Each action's own reason to skip a person, after the checks every action shares. */
 const SKIP: Record<BulkUserAction["kind"], SkipCheck> = {
-  flag_add: async (_actor, tx, u, a, ctx) => ((await holdsFlag(tx, u.id, (a as { qualificationId: string }).qualificationId)) ? `Already has ${ctx.flagName}.` : null),
-  flag_remove: async (_actor, tx, u, a, ctx) => ((await holdsFlag(tx, u.id, (a as { qualificationId: string }).qualificationId)) ? null : `Does not have ${ctx.flagName}.`),
-  rank: (_actor, _tx, u, a, ctx) => {
+  flag_add: async (actor, tx, u, a, ctx) => {
+    if (ownRow(actor, u)) return OWN_ROW;
+    return (await holdsFlag(tx, u.id, (a as { qualificationId: string }).qualificationId)) ? `Already has ${ctx.flagName}.` : null;
+  },
+  flag_remove: async (actor, tx, u, a, ctx) => {
+    if (ownRow(actor, u)) return OWN_ROW;
+    return (await holdsFlag(tx, u.id, (a as { qualificationId: string }).qualificationId)) ? null : `Does not have ${ctx.flagName}.`;
+  },
+  rank: (actor, _tx, u, a, ctx) => {
+    if (ownRow(actor, u)) return OWN_ROW;
     if (u.rankId !== (a as { rankId: string | null }).rankId) return null;
     return ctx.rankName ? `Already ${ctx.rankName}.` : "Already has no rank.";
   },
   role: (actor, _tx, u, a) => {
     const role = (a as { role: StaffRole }).role;
+    if (actor.role === "assistant_coordinator") return ROLE_GIVERS;
     if (u.id === actor.userId) return "You cannot change your own role.";
     if (u.role === role) return `Already ${ROLE_WORD[role]}.`;
     return role === "admin" && actor.role !== "admin" ? "Only admins can make someone an admin." : null;
   },
   password_reset: () => null,
   resend_invite: async (_actor, tx, u) => ((await hasSignedIn(tx, u)) ? "Has already signed in, so there is no invite to resend." : null),
-  shift: (_actor, _tx, u, a) => {
+  shift: (actor, _tx, u, a) => {
+    if (ownRow(actor, u)) return OWN_ROW;
     const s = a as { shiftTeamId: string | null; shiftTimeId: string | null };
     return u.shiftTeamId === s.shiftTeamId && u.shiftTimeId === s.shiftTimeId ? "Already on this shift." : null;
   },
@@ -137,7 +155,7 @@ const SKIP: Record<BulkUserAction["kind"], SkipCheck> = {
 /** Why the action does not apply to this person (or a rule blocks it), or null when it does. No writes. */
 async function skipReason(actor: Actor, tx: Tx, u: User, a: BulkUserAction, ctx: Ctx): Promise<string | null> {
   if (!u.active) return "The account is turned off.";
-  if (u.role === "admin" && actor.role !== "admin") return "Only admins can change admin accounts.";
+  if (!mayTouchRole(actor, u.role)) return actor.role === "assistant_coordinator" ? ASSISTANT_ACCOUNTS : "Only admins can change admin accounts.";
   return SKIP[a.kind](actor, tx, u, a, ctx);
 }
 
@@ -180,7 +198,7 @@ async function shiftFacts(tx: Tx, a: BulkUserAction, people: User[]): Promise<{ 
 export async function planBulk(actor: Actor, tx: Tx, ids: unknown, action: BulkUserAction): Promise<BulkPlan> {
   assertCan(actor, "user.manage");
   const list = cleanIds(ids);
-  const ctx = await checkAction(tx, action);
+  const ctx = await checkAction(actor, tx, action);
   const plan: BulkPlan = { summary: actionSummary(action, ctx), apply: [], skip: [] };
   const applies: User[] = [];
   // Sequential: reads in this transaction.
@@ -230,7 +248,9 @@ async function runOne(actor: Actor, runTx: <T>(fn: (tx: Tx) => Promise<T>) => Pr
   let who: BulkPerson = loaded;
   try {
     const change = await runTx(async (tx) => {
-      const [u] = await tx.select().from(users).where(eq(users.id, id)).for("update");
+      // A role change takes the person's lock, then the active admins, before the person's row, as updateUser does.
+      if (action.kind === "role") await lockForRoleChange(tx, id);
+      const [u] = await tx.select().from(users).where(eq(users.id, id)).for("no key update");
       if (!u) throw new NotFoundError("User not found.");
       who = person(u);
       const reason = await skipReason(actor, tx, u, action, ctx);
@@ -261,7 +281,7 @@ export async function runBulk(
 ): Promise<BulkResult> {
   assertCan(actor, "user.manage");
   const list = cleanIds(ids);
-  const { ctx, people } = await runTx(async (tx) => ({ ctx: await checkAction(tx, action), people: (await staffAccounts(tx, list)).map(person) }));
+  const { ctx, people } = await runTx(async (tx) => ({ ctx: await checkAction(actor, tx, action), people: (await staffAccounts(tx, list)).map(person) }));
   const result: BulkResult = { bulkId: uuidv7(), summary: actionSummary(action, ctx), changed: [], skipped: [] };
   // Sequential: one transaction per person, in order, so each result is final before the next starts.
   for (const p of people) await runOne(actor, runTx, p, action, ctx, result, now); // NOSONAR: one transaction per person, in order
@@ -275,8 +295,10 @@ export async function runBulk(
  */
 export async function applyUserChange(actor: Actor, tx: Tx, userId: string, action: BulkUserAction, bulkId: string, now: Date = new Date()): Promise<boolean> {
   assertCan(actor, "user.manage");
-  const ctx = await checkAction(tx, action);
-  const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+  const ctx = await checkAction(actor, tx, action);
+  // A role change takes the person's lock, then the active admins, before the person's row, as updateUser does.
+  if (action.kind === "role") await lockForRoleChange(tx, userId);
+  const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("no key update");
   if (!u || u.role === "vendor") throw new NotFoundError("User not found.");
   const reason = await skipReason(actor, tx, u, action, ctx);
   if (reason?.startsWith("Already") || reason?.startsWith("Does not have")) return false;

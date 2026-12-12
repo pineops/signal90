@@ -10,9 +10,10 @@ import { accounts, auditLog, authThrottle, invites, ranks, sessions, trainingOut
 import type { Actor } from "@/domain/actor";
 import { acceptInvite, createInvite } from "@/domain/auth/invites";
 import { deactivateUser, reactivateUser } from "@/domain/users/users";
+import { sendStaffPasswordReset } from "@/domain/users/staff-access";
 import { getActor, requireActor } from "@/domain/auth/session";
 import { ForbiddenError, UnauthenticatedError, ValidationError } from "@/domain/errors";
-import { applySignInCodeRule, countPasswordFailure, MAX_EMAIL_LENGTH, pruneThrottle, THROTTLE_WINDOW_MS } from "@/domain/auth/sign-in-policy";
+import { applySignInCodeRule, countPasswordFailure, MAX_EMAIL_LENGTH, pruneThrottle, revokeEarlierResetTokens, THROTTLE_WINDOW_MS } from "@/domain/auth/sign-in-policy";
 import { DEFAULT_SETTINGS } from "@/domain/settings/defaults";
 import { updateSettings } from "@/domain/settings/settings";
 import { createAuth, getAuth, sendSignInCode, type Auth } from "@/lib/auth";
@@ -495,6 +496,16 @@ describe("authentication", () => {
         .map((m) => /\/api\/auth\/reset-password\/([A-Za-z0-9_-]+)\?callbackURL=/.exec(m.text)?.[1] ?? "");
     }
     const resetRequest = (email: string) => auth.api.requestPasswordReset({ body: { email, redirectTo: "/reset-password" } });
+    /**
+     * A reset request, then its email: the request answers before its email is sent, and a second request made before
+     * the first email went out rightly ends that link with no email. Waiting keeps two requests one after the other.
+     */
+    async function resetRequestSent(email: string): Promise<void> {
+      const sent = () => mailTo(email).filter((m) => m.subject === "Reset your password").length;
+      const before = sent();
+      await resetRequest(email);
+      await vi.waitFor(() => expect(sent()).toBe(before + 1), { timeout: 5_000 });
+    }
     const deactivate = (id: string) => get().db.transaction((tx) => deactivateUser(coordinator, tx, id, { reason: "Left the agency", lastDay: "2026-01-02" }));
 
     test("a deactivated account gets no reset email, the answer matches an unknown address, and the block is audited", async () => {
@@ -565,14 +576,63 @@ describe("authentication", () => {
     test("a completed reset ends the account's other reset links and its unused invite", async () => {
       const email = "reset-others@example.test";
       const { id, token: inviteToken } = await invite(email);
-      await resetRequest(email);
-      await resetRequest(email);
+      await resetRequestSent(email);
+      await resetRequestSent(email);
       const [older, newer] = await resetLinks(email);
       expect(older && newer && older !== newer).toBe(true);
+      // The newer request already ended the older link; this one stays live until the reset completes.
+      const { db } = get();
+      await db.insert(verifications).values({ identifier: "reset-password:still-live-other-link", value: id, expiresAt: new Date(Date.now() + 60 * 60 * 1000) });
       await auth.api.resetPassword({ body: { newPassword: "a brand new password", token: newer } });
+      expect(await db.select().from(verifications).where(and(eq(verifications.value, id), like(verifications.identifier, "reset-password:%")))).toHaveLength(0);
       expect((await authError(auth.api.resetPassword({ body: { newPassword: "someone else's password", token: older } }))).code).toBe("INVALID_TOKEN");
       await expect(acceptInvite(inviteToken, "someone else's password")).rejects.toBeInstanceOf(ValidationError);
       expect(await get().db.select().from(invites).where(eq(invites.userId, id))).toHaveLength(0);
+      const jar = await fullSignIn(email, "a brand new password");
+      expect(await getActor(jar.headers())).toMatchObject({ userId: id });
+    });
+
+    test("a newer reset link ends the older one before either is used: the old link fails, the new one works", async () => {
+      const email = "reset-newer@example.test";
+      const id = await makeUser(email);
+      await resetRequestSent(email);
+      await resetRequestSent(email);
+      const [older, newer] = await resetLinks(email);
+      expect(older && newer && older !== newer).toBe(true);
+      // The earlier link is removed before the newer email goes out.
+      const rows = await get().db.select().from(verifications).where(and(eq(verifications.value, id), like(verifications.identifier, "reset-password:%")));
+      expect(rows.map((r) => r.identifier)).toEqual([`reset-password:${newer}`]);
+      expect((await authError(auth.api.resetPassword({ body: { newPassword: "someone else's password", token: older } }))).code).toBe("INVALID_TOKEN");
+      await auth.api.resetPassword({ body: { newPassword: "a brand new password", token: newer } });
+      const jar = await fullSignIn(email, "a brand new password");
+      expect(await getActor(jar.headers())).toMatchObject({ userId: id });
+    });
+
+    test("a reset link already removed by a newer request is reported gone, so its email is not sent", async () => {
+      const email = "reset-dead-link@example.test";
+      const id = await makeUser(email);
+      await resetRequestSent(email);
+      await resetRequestSent(email);
+      const [older, newer] = await resetLinks(email);
+      // The older request's send ran late: a newer request already removed its link.
+      expect(await revokeEarlierResetTokens(get().db, id, older)).toBe(false);
+      expect(await revokeEarlierResetTokens(get().db, id, newer)).toBe(true);
+    });
+
+    test("a staff-sent reset ends an earlier Forgot password link: the old link fails, the staff link works", async () => {
+      const email = "reset-staff-after@example.test";
+      const id = await makeUser(email);
+      await resetRequest(email);
+      const [older] = await resetLinks(email);
+      expect(older).toBeTruthy();
+      await get().db.transaction((tx) => sendStaffPasswordReset(coordinator, tx, id));
+      await drain();
+      const [, staff] = await resetLinks(email);
+      expect(staff && staff !== older).toBe(true);
+      const rows = await get().db.select().from(verifications).where(and(eq(verifications.value, id), like(verifications.identifier, "reset-password:%")));
+      expect(rows.map((r) => r.identifier)).toEqual([`reset-password:${staff}`]);
+      expect((await authError(auth.api.resetPassword({ body: { newPassword: "someone else's password", token: older } }))).code).toBe("INVALID_TOKEN");
+      await auth.api.resetPassword({ body: { newPassword: "a brand new password", token: staff } });
       const jar = await fullSignIn(email, "a brand new password");
       expect(await getActor(jar.headers())).toMatchObject({ userId: id });
     });
@@ -1031,7 +1091,7 @@ describe("authentication", () => {
   describe("sign-in codes per role", () => {
     const codes = (o: Partial<Record<"coordinator" | "personnel" | "vendor", boolean>>) => ({
       ...DEFAULT_SETTINGS.security,
-      signInCodes: { admin: true as const, coordinator: true, personnel: true, vendor: true, ...o },
+      signInCodes: { admin: true as const, coordinator: true, assistant_coordinator: true, personnel: true, vendor: true, ...o },
     });
     const authWith = (security: ReturnType<typeof codes>) => createAuth({ db: get().db, emailSender: { send: (m) => getEmailSender().send(m) }, security });
     let vendorId: string;
@@ -1048,7 +1108,7 @@ describe("authentication", () => {
     }
 
     test("every role needs a code by default, admins included", () => {
-      expect(DEFAULT_SETTINGS.security.signInCodes).toEqual({ admin: true, coordinator: true, personnel: true, vendor: true });
+      expect(DEFAULT_SETTINGS.security.signInCodes).toEqual({ admin: true, coordinator: true, assistant_coordinator: true, personnel: true, vendor: true });
     });
 
     for (const role of ["coordinator", "personnel", "vendor"] as const) {
@@ -1135,10 +1195,10 @@ describe("authentication", () => {
       );
       await expect(db.transaction((tx) => updateSettings(coordinator, tx, { security: { signInCodes: { personnel: false } } }))).rejects.toBeInstanceOf(ForbiddenError);
       const out = await db.transaction((tx) => updateSettings(admin, tx, { security: { signInCodes: { personnel: false } } }));
-      expect(out.security.signInCodes).toEqual({ admin: true, coordinator: true, personnel: false, vendor: true });
+      expect(out.security.signInCodes).toEqual({ admin: true, assistant_coordinator: true, coordinator: true, personnel: false, vendor: true });
       const [entry] = await db.select().from(auditLog).where(and(eq(auditLog.action, "settings.sign_in_codes"), eq(auditLog.actorUserId, a.id)));
-      expect(entry.before).toEqual({ signInCodes: { admin: true, coordinator: true, personnel: true, vendor: true } });
-      expect(entry.after).toEqual({ signInCodes: { admin: true, coordinator: true, personnel: false, vendor: true } });
+      expect(entry.before).toEqual({ signInCodes: { admin: true, assistant_coordinator: true, coordinator: true, personnel: true, vendor: true } });
+      expect(entry.after).toEqual({ signInCodes: { admin: true, assistant_coordinator: true, coordinator: true, personnel: false, vendor: true } });
       await db.transaction((tx) => updateSettings(admin, tx, { security: { signInCodes: { personnel: true } } }));
     });
   });

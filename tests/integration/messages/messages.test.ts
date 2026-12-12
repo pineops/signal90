@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 const push = vi.hoisted(() => ({ setVapidDetails: vi.fn(), sendNotification: vi.fn() }));
 vi.mock("web-push", () => ({ ...push, default: push }));
 
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
@@ -86,6 +87,20 @@ describe("message center", () => {
     await expect(send(deputy, [{ kind: "all" }])).rejects.toBeInstanceOf(ForbiddenError);
     await expect(send(f.coord, [{ kind: "all" }])).resolves.toBeDefined();
     await expect(send(deputy, [{ kind: "users", userIds: [live.userId] }])).resolves.toBeDefined();
+  });
+
+  test("a message to everyone sent while an admin turns that off waits for the save and is refused", async () => {
+    const { db } = get();
+    const deputy = await person();
+    await person();
+    let sent: Promise<unknown> | undefined;
+    await db.transaction(async (tx) => {
+      await updateSettings(admin, tx, { personnelCanMessageAll: false });
+      // The send starts while the save is not yet committed, then waits on the settings row until it is.
+      sent = send(deputy, [{ kind: "all" }]);
+      await waitForLockWaits(db, 1, 3000);
+    });
+    await expect(sent!).rejects.toThrow("Messaging all users is turned off.");
   });
 
   test("every rank at once follows the rule for all: refused to a deputy when it is off, in one audience or several", async () => {

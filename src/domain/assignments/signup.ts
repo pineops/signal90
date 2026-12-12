@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, isNull, lte, max, notExists, sql } from "dr
 import { withTx, type Tx } from "@/db/client";
 import {
   assignments,
+  auditLog,
   jobPositions,
   jobs,
   jobWatches,
@@ -16,9 +17,10 @@ import {
   users,
   vendors,
 } from "@/db/schema";
-import type { Actor } from "../actor";
+import type { Actor, Role } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord, isAgencyStaff } from "../auth/roles";
 import { realBillingLockReader } from "../billing/lock";
 import { evaluateCaps } from "../caps/caps";
 import { personalReleaseAt } from "../release/seniority";
@@ -117,7 +119,14 @@ export async function lockUser(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
 }
 
-async function tryLockUser(tx: Tx, userId: string): Promise<boolean> {
+/** Several people's locks in one query, taken in the order given (callers pass ids in code-unit order). */
+export async function lockUsers(tx: Tx, userIds: readonly string[]): Promise<void> {
+  if (userIds.length === 0) return;
+  const ids = sql.join(userIds.map((id) => sql`${id}`), sql`, `);
+  await tx.execute(sql`select count(pg_advisory_xact_lock(hashtext(t.id))) from (select id, ord from unnest(array[${ids}]::text[]) with ordinality as u(id, ord) order by ord) t`);
+}
+
+export async function tryLockUser(tx: Tx, userId: string): Promise<boolean> {
   const res = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${userId})) as ok`);
   return (res.rows[0] as { ok: boolean }).ok;
 }
@@ -154,6 +163,16 @@ export async function openGiveaways(tx: Tx, positionId: string): Promise<SpotGiv
   return rows.map((r) => r.g);
 }
 
+/** The people whose open offers on the position still hold the spot. */
+async function openGiverIds(tx: Tx, positionId: string): Promise<string[]> {
+  const rows = await tx
+    .select({ userId: assignments.userId })
+    .from(spotGiveaways)
+    .innerJoin(assignments, eq(assignments.id, spotGiveaways.assignmentId))
+    .where(and(eq(spotGiveaways.jobPositionId, positionId), eq(spotGiveaways.status, "open"), eq(assignments.status, "signed_up")));
+  return rows.map((r) => r.userId);
+}
+
 const dayText = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: agencyTimeZone(), dateStyle: "medium" }).format(d);
 
 /**
@@ -161,7 +180,9 @@ const dayText = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: agency
  * replaced, or the one `giveawayId` names (staff assigning a replacement). `rule` (the agency's giveawayTakeover
  * unless given; owner decision 2026-12-01): "fill_empty_first" replaces only when more people are now signed up than
  * the position holds, "take_over_first" whenever an offer is open. Their sign-up ends as given away, which frees their hours and calendar. Both people are
- * told, and the vendor too when vendors see who is assigned. Returns whether someone was replaced.
+ * told, and the vendor too when vendors see who is assigned. Returns whether someone was replaced. `mayReplace` runs
+ * with the giver's user id before they are replaced and throws to refuse it. Offers whose sign-up `keep` names are
+ * passed over.
  */
 export async function takeOverOffered(
   actor: Actor | "system",
@@ -170,10 +191,10 @@ export async function takeOverOffered(
   position: PositionInfo,
   taker: Assignment,
   now: Date,
-  opts: { giveawayId?: string; rule?: AgencySettings["giveawayTakeover"] } = {},
+  opts: { giveawayId?: string; rule?: AgencySettings["giveawayTakeover"]; mayReplace?: (giverId: string) => void; keep?: ReadonlySet<string> } = {},
 ): Promise<boolean> {
   if (taker.status !== "signed_up") return false;
-  const open = await openGiveaways(tx, position.id);
+  const open = (await openGiveaways(tx, position.id)).filter((g) => !opts.keep?.has(g.assignmentId));
   if (open.length === 0) return false;
   const { giveawayId } = opts;
   const rule = opts.rule ?? (await getSettings(tx)).giveawayTakeover;
@@ -184,6 +205,7 @@ export async function takeOverOffered(
   const g = giveawayId ? open.find((x) => x.id === giveawayId) : open[0];
   if (!g || (!giveawayId && rule === "fill_empty_first" && held.length <= position.count)) return false;
   const [giver] = await tx.select().from(assignments).where(eq(assignments.id, g.assignmentId));
+  opts.mayReplace?.(giver.userId);
   const names = new Map<string, string>(
     (await tx.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, [giver.userId, taker.userId]))).map((u): [string, string] => [u.id, u.name]),
   );
@@ -352,7 +374,7 @@ export async function buildContext(tx: Tx, a: ContextArgs): Promise<EligibilityC
     rollingWindowHours: settings.rollingCapWindowHours,
     shift,
     restHours,
-    shiftMissing: await missingShiftMessage(tx, a.userId, settings.shiftRequired, assigned !== null, user.role !== "personnel"),
+    shiftMissing: await missingShiftMessage(tx, a.userId, settings.shiftRequired, assigned !== null, !actsAsDeputyOnOwnRecord(user.role)),
   };
 }
 
@@ -463,14 +485,15 @@ export type SignUpForInput = {
 
 /**
  * Signs `req.userId` up the way `signUp` does, minus the checks named in `waive`, for a coordinator approving a
- * sign-up request. The assignment stores the waived checks so later planned-time checks skip them too.
+ * sign-up request. The assignment stores the waived checks so later planned-time checks skip them too. `mayReplace`
+ * (from offeredSpotGuard) refuses taking over a giver's spot the approver may not take them off.
  */
-export async function signUpFor(actor: Actor, tx: Tx, req: SignUpForInput, now: Date): Promise<Assignment> {
+export async function signUpFor(actor: Actor, tx: Tx, req: SignUpForInput, now: Date, mayReplace?: (giverId: string) => void): Promise<Assignment> {
   assertCan(actor, "signupRequest.decide");
-  return signUpBody(actor, tx, req, now);
+  return signUpBody(actor, tx, req, now, mayReplace);
 }
 
-async function signUpBody(actor: Actor, tx: Tx, req: SignUpForInput & { jobId?: string }, now: Date): Promise<Assignment> {
+async function signUpBody(actor: Actor, tx: Tx, req: SignUpForInput & { jobId?: string }, now: Date, mayReplace?: (giverId: string) => void): Promise<Assignment> {
   const { userId, waive } = req;
   await lockUser(tx, userId);
   const { position, job } = await loadLocked(tx, req.jobPositionId, req.jobId, actor);
@@ -491,6 +514,10 @@ async function signUpBody(actor: Actor, tx: Tx, req: SignUpForInput & { jobId?: 
 
   const windowOpensAt = job.startAt.getTime() - settings.shortShiftWindowHours * HOUR_MS;
   const status = shorter && now.getTime() < windowOpensAt ? "pending_short" : "signed_up";
+  // A pending shorter shift takes over an open offer only when the system confirms it. So the approver's removal rule
+  // is applied now to every offer open on the position, and their role is kept on the audit entry for the confirm
+  // step (see keptOffers).
+  if (status === "pending_short" && mayReplace) for (const giverId of await openGiverIds(tx, position.id)) mayReplace(giverId);
   const row = await insertAssignment(tx, {
       jobId: job.id,
       jobPositionId: position.id,
@@ -504,9 +531,9 @@ async function signUpBody(actor: Actor, tx: Tx, req: SignUpForInput & { jobId?: 
       waivedChecks: waive.length ? waive : null,
     });
   await endOpenWatches(tx, actor, job.id, now, userId);
-  const after = req.requestId ? { ...row, requestId: req.requestId, waived: waive } : row;
+  const after = req.requestId ? { ...row, requestId: req.requestId, waived: waive, approverRole: actor.role } : row;
   await recordAudit(tx, { actor, action: "assignment.signup", entityType: "assignment", entityId: row.id, before: null, after });
-  await takeOverOffered(actor, tx, job, position, row, now);
+  await takeOverOffered(actor, tx, job, position, row, now, { mayReplace });
   return row;
 }
 
@@ -555,7 +582,7 @@ function withOfferGate(r: EligibilityResult): EligibilityResult {
 }
 
 /**
- * `canRequest`: a deputy can ask a coordinator to approve this spot (it is open to them by count and only the shift,
+ * `canRequest`: a deputy or assistant coordinator can ask another staff member to approve this spot (it is open to them by count and only the shift,
  * rest or flag checks fail). `openRequestId`: their open request on the detail, if any.
  */
 export type JobEligibility = EligibilityResult & { jobPositionId: string; backupPosition: number; canRequest: boolean; openRequestId: string | null };
@@ -596,7 +623,7 @@ export async function eligibilityByPosition(actor: Actor, tx: Tx, jobId: string,
     if (free > 0 && free - (await heldByOffers(tx, position.id, actor.userId)) <= 0) r = withOfferGate(r);
     const problems = failing(r);
     const canRequest =
-      actor.role === "personnel" && !openRequestId && free > 0 && problems.length > 0 && problems.every((c) => REQUESTABLE_CHECKS.has(c.check as CheckName));
+      actsAsDeputyOnOwnRecord(actor.role) && !openRequestId && free > 0 && problems.length > 0 && problems.every((c) => REQUESTABLE_CHECKS.has(c.check as CheckName));
     evaluated.push({ ...r, jobPositionId: position.id, backupPosition: r.canBackup ? await nextBackupPosition(tx, position.id) : 0, canRequest, openRequestId }); // NOSONAR: reads in one transaction
   }
   return evaluated;
@@ -744,10 +771,10 @@ async function declineShort(tx: Tx, job: Job, a: typeof assignments.$inferSelect
   await emit(tx, { recipients: [a.userId], type: "signup.short_declined", title: `Shorter shift declined: #${job.number} ${job.title}`, body: reason, link: jobHref(job) });
 }
 
-async function confirmShort(tx: Tx, job: Job, position: PositionInfo, a: typeof assignments.$inferSelect, now: Date): Promise<void> {
+async function confirmShort(tx: Tx, job: Job, position: PositionInfo, a: typeof assignments.$inferSelect, now: Date, keep?: ReadonlySet<string>): Promise<void> {
   const [after] = await tx.update(assignments).set({ status: "signed_up", updatedAt: now }).where(eq(assignments.id, a.id)).returning();
   await recordAudit(tx, { actor: "system", action: "assignment.short_confirmed", entityType: "assignment", entityId: a.id, before: a, after });
-  await takeOverOffered("system", tx, job, position, after, now);
+  await takeOverOffered("system", tx, job, position, after, now, { keep });
   await emit(tx, { recipients: [a.userId],
     type: "signup.short_confirmed",
     title: `Shorter shift confirmed: #${job.number} ${job.title}`,
@@ -756,7 +783,50 @@ async function confirmShort(tx: Tx, job: Job, position: PositionInfo, a: typeof 
   });
 }
 
-/** For one pending_short row: skip it until the next tick, or decline it for `reason`, or confirm it (reason null). */
+/**
+ * The open offers on the position, by the giver's sign-up id, that a confirmed shorter sign-up may not take over: an
+ * assistant coordinator's, when the request for it was approved by someone below coordinator. Only a coordinator or
+ * admin takes an assistant coordinator off a detail (see offeredSpotGuard); the approver's role is on the sign-up's
+ * audit entry, and an approval without it counts as below. A deputy's own shorter sign-up takes an offered spot as a
+ * plain sign-up does. Null when a giver is busy in another transaction: the row waits for the next tick, as the confirm
+ * step never waits for a person lock while it holds the job. Each giver's lock keeps their role as read until commit.
+ */
+async function keptOffers(tx: Tx, a: typeof assignments.$inferSelect, positionId: string): Promise<Set<string> | null> {
+  const kept = new Set<string>();
+  const [entry] = await tx
+    .select({ after: auditLog.after })
+    .from(auditLog)
+    .where(and(eq(auditLog.action, "assignment.signup"), eq(auditLog.entityType, "assignment"), eq(auditLog.entityId, a.id)))
+    .limit(1);
+  const signup = entry?.after as { requestId?: string; approverRole?: Role } | null | undefined;
+  if (!signup?.requestId || (signup.approverRole && isAgencyStaff(signup.approverRole))) return kept;
+  const givers = await tx
+    .select({ id: assignments.id, userId: assignments.userId })
+    .from(spotGiveaways)
+    .innerJoin(assignments, eq(assignments.id, spotGiveaways.assignmentId))
+    .where(and(eq(spotGiveaways.jobPositionId, positionId), eq(spotGiveaways.status, "open"), eq(assignments.status, "signed_up")));
+  // Sequential: each giver is locked before their role is read, in this transaction.
+  for (const g of givers) {
+    if (!(await tryLockUser(tx, g.userId))) return null; // NOSONAR: locks in one transaction, in order
+    const [giver] = await tx.select({ role: users.role }).from(users).where(eq(users.id, g.userId)); // NOSONAR: read under the lock just taken
+    if (giver?.role === "assistant_coordinator") kept.add(g.id);
+  }
+  return kept;
+}
+
+/** Whether a sign-up can still join the position when the offers `kept` names are passed over: an empty spot, or another offer. */
+async function roomPast(tx: Tx, position: PositionInfo, kept: ReadonlySet<string>): Promise<boolean> {
+  const held = await tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(and(eq(assignments.jobPositionId, position.id), eq(assignments.status, "signed_up")));
+  return held.length < position.count || (await openGiveaways(tx, position.id)).some((g) => !kept.has(g.assignmentId));
+}
+
+/**
+ * For one pending_short row: skip it until the next tick, or decline it for `reason`, or confirm it (reason null)
+ * passing over the offers `kept` names (see keptOffers).
+ */
 async function shortDecision(
   tx: Tx,
   job: Job,
@@ -764,7 +834,7 @@ async function shortDecision(
   position: PositionInfo,
   settings: AgencySettings,
   now: Date,
-): Promise<{ skip: true } | { skip: false; reason: string | null }> {
+): Promise<{ skip: true } | { skip: false; reason: string | null; kept?: ReadonlySet<string> }> {
   const free = position.count - (await signedUpCount(tx, position.id));
   if (job.startAt.getTime() <= now.getTime()) return { skip: false, reason: "This detail has started" };
   if (free <= 0) return { skip: false, reason: SHORT_DECLINED };
@@ -773,7 +843,12 @@ async function shortDecision(
   const check = await shortCheck(tx, a, { job, position, free, settings, now });
   // Held while the person is suspended, not declined: the tick confirms it if the suspension is lifted in time.
   if (check.suspended) return { skip: true };
-  return { skip: false, reason: check.problems };
+  if (check.problems) return { skip: false, reason: check.problems };
+  const kept = await keptOffers(tx, a, position.id);
+  if (!kept) return { skip: true };
+  // An offer the sign-up may not take over holds its spot: with no other spot, the position is full for it.
+  if (kept.size > 0 && !(await roomPast(tx, position, kept))) return { skip: false, reason: SHORT_DECLINED };
+  return { skip: false, reason: null, kept };
 }
 
 /**
@@ -799,7 +874,7 @@ async function confirmJob(tx: Tx, job: Job, settings: AgencySettings, now: Date)
       await declineShort(tx, job, a, decision.reason, now); // NOSONAR: writes in one transaction, in request order
       declined++;
     } else {
-      await confirmShort(tx, job, position, a, now);
+      await confirmShort(tx, job, position, a, now, decision.kept);
       confirmed++;
     }
   }

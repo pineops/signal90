@@ -1,6 +1,6 @@
-import { and, asc, count, eq, gt, isNotNull, isNull, like, lte, min, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, isNotNull, isNull, like, lt, lte, min, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
-import { accounts, authThrottle, invites, users, vendorUsers, verifications } from "@/db/schema";
+import { accounts, authThrottle, invites, users, vendors, vendorUsers, verifications } from "@/db/schema";
 import { managedVendorIdsOf } from "../vendors/managers";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
@@ -135,15 +135,28 @@ async function passwordSetAt(tx: Tx, userId: string): Promise<Date | null> {
   return acct?.updatedAt ?? null;
 }
 
+/** A vendor login's vendor (its first, as the actor uses) and whether that vendor is turned on. */
+export async function loginVendor(tx: Tx, userId: string): Promise<{ vendorId: string; active: boolean } | null> {
+  const [row] = await tx
+    .select({ vendorId: vendorUsers.vendorId, active: vendors.active })
+    .from(vendorUsers)
+    .innerJoin(vendors, eq(vendors.id, vendorUsers.vendorId))
+    .where(eq(vendorUsers.userId, userId))
+    .orderBy(asc(vendorUsers.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
 /**
  * Runs before any session is created (after the password, and again after the
- * code). Deactivated accounts are refused. An account inactive past
+ * code). Deactivated accounts, and logins of a deactivated vendor (owner answer 2026-12-10), are refused. An account inactive past
  * `inactivityLockDays` is locked here (audited as system) and refused.
  */
 export function checkSessionAllowed(db: Db, userId: string, now = new Date()): Promise<SessionBlock | null> {
   return db.transaction(async (tx) => {
     const [u] = await tx.select().from(users).where(eq(users.id, userId));
     if (!u?.active) return "ACCOUNT_DISABLED";
+    if (u.role === "vendor" && (await loginVendor(tx, userId))?.active === false) return "ACCOUNT_DISABLED";
     if (u.lockedAt) return "ACCOUNT_LOCKED";
     const { inactivityLockDays } = await getSettings(tx);
     const dates = { lastSignInAt: u.lastSignInAt, createdAt: u.createdAt, passwordSetAt: await passwordSetAt(tx, userId) };
@@ -169,7 +182,7 @@ export function checkSessionAllowed(db: Db, userId: string, now = new Date()): P
   });
 }
 
-/** Actor for an active, unlocked user; null otherwise. */
+/** Actor for an active, unlocked user; null otherwise, and for a login of a deactivated vendor, so its sessions stop. */
 export async function loadActiveActor(tx: Tx, userId: string): Promise<Actor | null> {
   const [u] = await tx
     .select({ id: users.id, role: users.role, rankId: users.rankId, active: users.active, lockedAt: users.lockedAt })
@@ -178,12 +191,8 @@ export async function loadActiveActor(tx: Tx, userId: string): Promise<Actor | n
   if (!u?.active || u.lockedAt) return null;
   let vendorId: string | null = null;
   if (u.role === "vendor") {
-    const [vu] = await tx
-      .select({ vendorId: vendorUsers.vendorId })
-      .from(vendorUsers)
-      .where(eq(vendorUsers.userId, userId))
-      .orderBy(asc(vendorUsers.createdAt))
-      .limit(1);
+    const vu = await loginVendor(tx, userId);
+    if (vu?.active === false) return null;
     vendorId = vu?.vendorId ?? null;
   }
   if (u.role === "personnel") {
@@ -264,6 +273,20 @@ export async function revokeResetTokens(tx: Db | Tx, userId: string): Promise<vo
   await tx.delete(verifications).where(and(eq(verifications.value, userId), like(verifications.identifier, `${RESET_TOKEN_PREFIX}%`)));
 }
 
+/**
+ * Removes the account's reset links made before the one for `token`, so only the newest link works. Earlier ones
+ * only: two requests at once never remove each other's link. Ids are time-ordered (uuidv7). False when the link for
+ * `token` is already gone (a newer request removed it), so the caller sends no email with a dead link.
+ */
+export async function revokeEarlierResetTokens(db: Db, userId: string, token: string): Promise<boolean> {
+  const [mine] = await db.select({ id: verifications.id }).from(verifications).where(eq(verifications.identifier, `${RESET_TOKEN_PREFIX}${token}`));
+  if (!mine) return false;
+  await db
+    .delete(verifications)
+    .where(and(eq(verifications.value, userId), like(verifications.identifier, `${RESET_TOKEN_PREFIX}%`), lt(verifications.id, mine.id)));
+  return true;
+}
+
 /** Whether an account may get or use a reset link: only one that is turned on. A locked account may (the reset unlocks it). */
 async function mayReset(db: Db | Tx, userId: string): Promise<boolean> {
   const [u] = await db.select({ active: users.active }).from(users).where(eq(users.id, userId));
@@ -300,7 +323,7 @@ export async function mayGetSignInCode(db: Db, userId: string): Promise<boolean>
 
 /** Whether this role must enter an emailed code at sign-in (Security settings). Admins always must. */
 export function signInCodeRequired(role: string, codes: AgencySettings["security"]["signInCodes"]): boolean {
-  if (role === "coordinator" || role === "personnel" || role === "vendor") return codes[role];
+  if (role === "coordinator" || role === "assistant_coordinator" || role === "personnel" || role === "vendor") return codes[role];
   return true;
 }
 

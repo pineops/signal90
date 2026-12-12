@@ -70,10 +70,10 @@ describe("personnel views", () => {
     expect(onBackup.map((d) => d.job.id)).toEqual([backup]);
     for (const gone of [canceledByMe, removed, jobGone]) expect(upNext.map((d) => d.job.id)).not.toContain(gone);
 
-    // My details with the Canceled filter still lists the history, with the reasons.
+    // My details still lists the person's own ended sign-ups with the reasons; a canceled detail is never listed (owner decision 2026-12-10).
     const range = { from: SIGNUP_AT, to: new Date(SIGNUP_AT.getTime() + 400 * 24 * HOUR), runningAt: SIGNUP_AT };
     const history = await f.run((tx) => detailCards(who, tx, range, { ...NO_FILTERS, mine: true, statuses: ["canceled"] }, SIGNUP_AT));
-    expect(history.gone.map((g) => g.job.id).sort((a, b) => a.localeCompare(b))).toEqual([canceledByMe, removed, jobGone].sort((a, b) => a.localeCompare(b)));
+    expect(history.gone.map((g) => g.job.id).sort((a, b) => a.localeCompare(b))).toEqual([canceledByMe, removed].sort((a, b) => a.localeCompare(b)));
     expect(history.gone.find((g) => g.job.id === removed)?.reason).toBe("Out of uniform");
   });
 

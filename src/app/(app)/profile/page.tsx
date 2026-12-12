@@ -8,6 +8,7 @@ import { hireDateText, lastDeniedHireDateRequest, ownOpenHireDateRequest, type H
 import { hireDateOf } from "@/domain/release/seniority";
 import { alertSettings } from "@/domain/personnel/views";
 import { appUrl } from "@/domain/auth/invites";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { getCalendarFeedStatus } from "@/domain/planning/calendar";
 import { calendarTokenStatus } from "@/domain/planning/ics-feed";
 import { getEarningsGoal, listHiddenVendors } from "@/domain/planning/preferences";
@@ -288,9 +289,9 @@ function HireDateCard({ data, deputy, today, now, userId }: Readonly<{ data: Hir
 }
 
 /** The W-9 card, only for an agency that uses W-9s. */
-/** Deputies only: staff grant flags on the user page. */
+/** Deputies and assistant coordinators only: coordinators and admins grant their own flags on the user page. */
 function flagsOnProfile(actor: Actor, tx: Tx): Promise<MyFlag[] | null> {
-  return actor.role === "personnel" ? myFlags(actor, tx) : Promise.resolve(null);
+  return actsAsDeputyOnOwnRecord(actor.role) ? myFlags(actor, tx) : Promise.resolve(null);
 }
 
 /** A deputy's flags: the ones they hold, and a request for any other active flag (a coordinator decides on To-do). */
@@ -311,7 +312,8 @@ function FlagsCard({ flags }: Readonly<{ flags: MyFlag[] | null }>) {
               </span>
               {f.state === "held" ? <Chip tone="success">You have this flag</Chip> : null}
               {f.state === "requested" ? <Chip tone="attention">Requested</Chip> : null}
-              {f.state === "none" || f.state === "denied" ? <RequestFlag qualificationId={f.id} name={f.name} /> : null}
+              {/* Kept while Requested, so the confirmation of a request just sent stays after the page redraws. */}
+              {f.state === "held" ? null : <RequestFlag qualificationId={f.id} name={f.name} requestable={f.state === "none" || f.state === "denied"} />}
             </li>
           ))}
         </ul>
@@ -412,7 +414,7 @@ export default async function ProfilePage() {
             <>
               <Card id="schedule">
                 <CardTitle>My schedule</CardTitle>
-                <ShiftSection data={data.shift} required={shiftRequired} deputy={actor.role === "personnel"} today={today} userId={actor.userId} />
+                <ShiftSection data={data.shift} required={shiftRequired} deputy={actsAsDeputyOnOwnRecord(actor.role)} today={today} userId={actor.userId} />
                 <p className="m-0 text-sm text-muted">Private to you. Used to show only details you can work and to recommend details.</p>
                 <ScheduleEditor
                   initial={{
@@ -449,10 +451,10 @@ export default async function ProfilePage() {
                   <dd className="m-0 break-all">{data.contact.email}</dd>
                 </dl>
                 <p className="m-0 text-xs text-muted">To change your name or email, contact the extra duty office.</p>
-                <ContactForm phone={data.contact.phone ?? ""} mailingAddress={data.contact.mailingAddress ?? ""} addressLocked={actor.role === "personnel" && !staffAddressSelfEdit} />
+                <ContactForm phone={data.contact.phone ?? ""} mailingAddress={data.contact.mailingAddress ?? ""} addressLocked={actsAsDeputyOnOwnRecord(actor.role) && !staffAddressSelfEdit} />
               </Card>
 
-              <HireDateCard data={data.hire} deputy={actor.role === "personnel"} today={today} now={now} userId={actor.userId} />
+              <HireDateCard data={data.hire} deputy={actsAsDeputyOnOwnRecord(actor.role)} today={today} now={now} userId={actor.userId} />
 
               <ProfileW9 mode={w9mode} email={settings.w9Email} w9={data.w9} />
 

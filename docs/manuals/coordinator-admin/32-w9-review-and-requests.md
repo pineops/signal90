@@ -81,7 +81,7 @@ Some vendors only accept a W-9 signed in the current calendar year. Open the ven
 
 ## W-9s kept outside Signal 90
 
-With **Kept outside Signal 90**, Signal 90 never holds a W-9 file. The W-9s page says "W-9s are kept outside Signal 90. Each W-9 recorded as received, and each record removed, is kept in the audit log."
+With **Kept outside Signal 90**, Signal 90 takes no new W-9 files. Files uploaded before the switch stay stored until you delete them (see **Download, then delete stored W-9s** below). The W-9s page says "W-9s are kept outside Signal 90. Each W-9 recorded as received, and each record removed, is kept in the audit log."
 
 Deputies see "Send your W-9 to" the address you set on their **W-9** card. Uploads are turned off for everyone, including staff. Their requests, the due date reminders and the sign-up lock work as before, with "Send it to" the address in place of "Upload it".
 
@@ -92,6 +92,8 @@ For one person:
 1. Open **Management**, **Users**, the person, and find the **W-9** card.
 2. Under **W-9 received**, enter the **Signed date**, the date on the signature line. It starts as today and cannot be later.
 3. Choose **Save**. It counts as on file at once and the person is told. The page says "W-9 recorded as received. They were told."
+
+If the person has an upload from before the switch still waiting for review, recording a W-9 as received replaces it: the upload leaves **W-9 to review** and To-do and can no longer be approved or rejected. Its file stays stored until you delete the stored W-9 files. Review the upload first if you want it decided.
 
 For a request:
 
@@ -115,16 +117,26 @@ Instead, invoice emails say the payee's W-9 is on file when they have a W-9 on f
 
 For a vendor that needs a W-9 signed this year, staff billing on a deputy's behalf see "Record a newer one as received to fix this." Deputies do not see that notice, because they cannot record one.
 
+"On file with the agency" is said for every W-9 that counts: one recorded as received, and one uploaded before the switch, whether its file is still stored or was deleted. Deleting stored W-9 files waits for a finished download, so keep that zip: it is the agency's copy of those W-9s.
+
+Whether a W-9 goes with an invoice is decided when each email is built, not when the invoice was approved. An invoice approved with **Attach W-9** before the switch, and sent after it, goes without the W-9 and with the line above. An email already being built at the moment the switch is saved may still carry the W-9.
+
 ### Download, then delete stored W-9s
 
 W-9 files uploaded before the switch stay stored. When any are left, **Stored W-9 files** on the W-9s page says how many. The W-9 records stay on file.
 
-1. Choose **Download all W-9s**. You get one zip with a PDF per W-9, named for the person and the signed date. Every file downloaded is kept in the audit log.
-2. Choose **Delete stored W-9 files**, read the confirmation, and choose **Delete W-9 files**. The files cannot be brought back, so download first. Choose **Cancel** to keep them.
+1. Choose **Download all W-9s**. You get one zip with a PDF per W-9, named for the person and the signed date. Let the download finish, then open the zip and check it. Every file downloaded is kept in the audit log, and so is each download that reaches the end of the zip.
+2. Choose **Delete stored W-9 files** and read the confirmation. Tick **I opened the downloaded zip and it holds the W-9 files.** (Signal 90 can tell the download reached the end of the zip, not that your computer saved it), then choose **Delete W-9 files**. The files cannot be brought back, so keep the zip safe. Choose **Cancel** to keep them.
+
+Deleting waits for a finished download. Until a download that reached the end of the zip holds every stored file, **Stored W-9 files** says how many are not in a finished download yet, and deleting is refused with "Download all W-9s first and let the download finish." A download that stopped part way does not count. Neither does one for a file stored after that download began, so download again. A finished download by any coordinator or admin counts.
+
+If a stored file is missing from the server's storage (for example after the database was restored from an older backup), the zip leaves it out and ends with **Missing W-9 files.txt**, which names each one. A file named there counts as downloaded, so deleting can go ahead. If none of the stored files is found, the storage settings are probably wrong (the S3 bucket or endpoint, or the files folder), so that download does not count: **Stored W-9 files** says "The last Download all W-9s found none of the stored files in storage, so it does not count." Ask your administrator to check the storage settings, then download again.
+
+If a download keeps stopping part way, a file could not be read for another reason. Deleting stays refused. Ask your administrator to check the web container's log and `FILE_MASTER_KEY` (self-hosting guide, section 8).
 
 Deleting is blocked while anyone's current W-9 upload is waiting for review, whether or not they are still active. Approve or reject each one first, so no pending W-9 loses its file before someone decides. **Stored W-9 files** lists them under **Waiting for review before the files can be deleted**, each with a **Review W-9** link to the person's account. An upload a newer one replaced does not block, and is deleted with the rest.
 
-Opening a W-9 whose file was deleted says "This W-9's file was deleted." Its record, status and signed date remain. The page says "Deleted 3 W-9 files." when done. A file that could not be removed yet is retried by Signal 90.
+Opening a W-9 whose file was deleted says "This W-9's file was deleted." Its record, status and signed date remain. The page says "Deleted 3 W-9 files." when done. A file that could not be removed from storage yet is tried again: Signal 90 keeps trying, at least once a day. Until every one is removed, **Stored W-9 files** stays on the page and says how many deleted files are still waiting, even if the page was closed during the delete. When the section is gone, every file is removed.
 
 ### Switching back to Uploaded in Signal 90
 

@@ -24,6 +24,7 @@ import { formatInvoiceNumber, parseInvoiceRef } from "@/domain/links";
 import { PERSONNEL_PAGE, recordTitle } from "@/ui/shell/record-title";
 import { InvoicePdfLink } from "./InvoicePdfLink";
 import { getSettings } from "@/domain/settings/settings";
+import { actsAsDeputyOnOwnRecord, isStaff } from "@/domain/auth/roles";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -37,7 +38,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const n = UUID.test(ref) ? null : parseInvoiceRef(ref, invoiceNumberPrefix, earlierInvoicePrefixes);
     const id = n === null ? null : await invoiceIdByNumber(tx, n);
     if (n === null || !id) return null;
-    const staff = actor.role === "coordinator" || actor.role === "admin";
+    const staff = isStaff(actor.role);
     if (!staff && (await myInvoices(actor, tx, new Date(), id)).length === 0) return null;
     return `Invoice ${formatInvoiceNumber(invoiceNumberPrefix, n)}`;
   });
@@ -73,7 +74,7 @@ function statusChip(inv: MyInvoice): { tone: "success" | "danger" | "attention" 
   return { tone, text };
 }
 
-/** The staff view of any invoice, with the payee's own actions when it is their own. */
+/** The staff view of any invoice, with the payee's own actions when it is their own (an assistant's without the staff actions). */
 async function staffView(actor: Actor, id: string, now: Date) {
   const view = await withTx(async (tx) => {
     try {
@@ -91,6 +92,7 @@ async function staffView(actor: Actor, id: string, now: Date) {
     <StaffInvoice
       inv={view.inv}
       issue={view.issue}
+      ownRecord={actsAsDeputyOnOwnRecord(actor.role) && view.inv.payeeUserId === actor.userId}
       payeeActions={
         view.own ? (
           <InvoiceActions
@@ -129,7 +131,7 @@ export default async function InvoicePage({ params }: Readonly<Props>) {
   });
   if (!id) notFound();
   const now = new Date();
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   if (staff) return staffView(actor, id, now);
   const data = await withTx(async (tx) => {
     const [inv] = await myInvoices(actor, tx, now, id);

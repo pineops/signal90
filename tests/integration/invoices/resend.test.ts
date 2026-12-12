@@ -5,6 +5,7 @@ import { beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
+import { outcomeWhileLocked } from "../../setup/lock-wait";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { assignments, auditLog, invoiceEvents, invoices, users, vendors, vendorUsers } from "@/db/schema";
@@ -16,6 +17,7 @@ import { updateSettings } from "@/domain/settings/settings";
 import { agencyInstant } from "@/domain/time/agency-time";
 import { uploadW9 } from "@/domain/w9/w9";
 import { approveCurrentW9 } from "../w9/helpers";
+import { SEND_PAUSED_MESSAGE } from "@/lib/email/provider";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
 import { byText } from "@/lib/sort";
@@ -101,6 +103,32 @@ describe("resend an invoice", () => {
     await drain();
     expect(mail.sent.map((m) => m.to)).toEqual([["ap@vendor.example", "books@vendor.example"]]);
     expect((await row(inv.id)).status).toBe("paid");
+  });
+
+  test("is refused while outgoing email is paused, and nothing is queued or recorded", async () => {
+    const { db } = get();
+    const inv = await held();
+    await db.transaction((tx) => approveInvoice(fx.coord, tx, inv.id, BILL, { send: true }));
+    await drain();
+    mail.clear();
+    const eventsBefore = (await db.select().from(invoiceEvents).where(eq(invoiceEvents.invoiceId, inv.id))).length;
+    await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: true } }));
+    try {
+      await expect(db.transaction((tx) => resendInvoice(fx.coord, tx, inv.id, {}, LATER))).rejects.toThrow(SEND_PAUSED_MESSAGE);
+      // Refused before the invoice row lock (settings first, as saves lock it): it never queues behind that lock.
+      const locked = await outcomeWhileLocked(
+        db,
+        (tx) => tx.select().from(invoices).where(eq(invoices.id, inv.id)).for("update"),
+        () => db.transaction((tx) => resendInvoice(fx.coord, tx, inv.id, {}, LATER)),
+      );
+      expect((locked as Error).message).toBe(SEND_PAUSED_MESSAGE);
+    } finally {
+      await db.transaction((tx) => updateSettings(admin, tx, { email: { paused: false } }));
+    }
+    await drain();
+    expect(mail.sent).toHaveLength(0);
+    expect(await db.select().from(invoiceEvents).where(eq(invoiceEvents.invoiceId, inv.id))).toHaveLength(eventsBefore);
+    expect(await db.select().from(auditLog).where(and(eq(auditLog.entityId, inv.id), eq(auditLog.action, "invoice.resend")))).toHaveLength(0);
   });
 
   test("is refused for an invoice never sent", async () => {

@@ -12,6 +12,7 @@ import { Icon } from "@/ui/icons";
 import { dayLabel } from "../../_personnel/format";
 import { personnelActor } from "../../_personnel/session";
 import { Compose } from "./Compose";
+import { isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "New message" };
 
@@ -60,7 +61,7 @@ export default async function NewMessagePage({ searchParams }: Readonly<Props>) 
         Back to messages
       </Link>
       <h1 className="m-0 text-2xl font-bold md:text-3xl">{data.reply ? "Reply" : "New message"}</h1>
-      <Compose people={data.people} ranks={data.ranks} jobs={data.jobs} canMessageAll={data.canMessageAll} everyoneCount={data.everyoneCount} initialJobId={one(sp.jobId)} initialAboutId={one(sp.about)} reply={data.reply} staff={actor.role === "coordinator" || actor.role === "admin"} today={agencyDayKey(now)} />
+      <Compose people={data.people} ranks={data.ranks} jobs={data.jobs} canMessageAll={data.canMessageAll} everyoneCount={data.everyoneCount} initialJobId={one(sp.jobId)} initialAboutId={one(sp.about)} reply={data.reply} staff={isStaff(actor.role)} today={agencyDayKey(now)} />
     </div>
   );
 }

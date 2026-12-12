@@ -6,7 +6,7 @@ import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
-import type { Measure } from "./datasets";
+import { assertMayUseDataset, mayUseDataset, type Measure } from "./datasets";
 import { exportReport, runReport, validateSavedSpec, type ReportResult, type ReportSpec, type SavedSpec } from "./engine";
 
 export type SavedReport = typeof savedReports.$inferSelect;
@@ -27,6 +27,7 @@ export const BUILT_IN_REPORTS: ReadonlyArray<{ name: string; spec: SavedSpec }> 
   { name: "Agency paid by date received, by year", spec: spec({ dataset: "payments", groupBy: ["year"], measures: ["count", "paid_cents"] }) },
   { name: "Earnings by deputy for a period", spec: spec({ dataset: "invoices", groupBy: ["deputy"], measures: ["billed_count", "hours", "billed_cents", "paid_cents"] }) },
   { name: "Billing by vendor", spec: spec({ dataset: "invoices", groupBy: ["vendor"], measures: ["billed_count", "billed_cents", "paid_cents", "outstanding_cents"] }) },
+  { name: "Billing by vendor type", spec: spec({ dataset: "invoices", groupBy: ["vendor_type"], measures: ["billed_count", "billed_cents", "paid_cents", "outstanding_cents"] }) },
   {
     name: "Unpaid invoices by responsible party and age",
     spec: spec({ dataset: "invoices", filters: { statuses: ["pending_review", "ready_to_send", "approved_unsent", "sent"] }, groupBy: ["responsible_party", "age_bucket"], measures: ["count", "outstanding_cents"] }),
@@ -75,12 +76,13 @@ export async function saveReport(actor: Actor, tx: Tx, name: string, rawSpec: Re
   if (!clean) throw new ValidationError("Name the report.");
   if (clean.length > 120) throw new ValidationError("The name can be at most 120 characters.");
   const valid = validateSavedSpec(rawSpec);
+  assertMayUseDataset(actor.role, valid.dataset);
   const [row] = await tx.insert(savedReports).values({ ownerUserId: actor.userId, name: clean, spec: storable(valid), builtIn: false }).returning();
   await recordAudit(tx, { actor, action: "saved_report.create", entityType: "saved_report", entityId: row.id, after: { name: clean, spec: row.spec } });
   return row;
 }
 
-/** Built-ins plus the caller's own reports. */
+/** Built-ins plus the caller's own reports, less those on a dataset the caller may not use. */
 export async function listSavedReports(actor: Actor, tx: Tx): Promise<SavedReport[]> {
   assertCan(actor, "report.run");
   const rows = await tx
@@ -88,7 +90,7 @@ export async function listSavedReports(actor: Actor, tx: Tx): Promise<SavedRepor
     .from(savedReports)
     .where(and(isNull(savedReports.deletedAt), or(eq(savedReports.builtIn, true), eq(savedReports.ownerUserId, actor.userId))))
     .orderBy(desc(savedReports.builtIn), asc(savedReports.name), asc(savedReports.id));
-  return rows;
+  return rows.filter((r) => mayUseDataset(actor.role, (r.spec as SavedSpec).dataset));
 }
 
 /** Soft delete of the caller's own report. Built-ins cannot be deleted. */

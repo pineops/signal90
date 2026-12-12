@@ -28,6 +28,8 @@ import {
 import type { ActionResult } from "../_personnel/result";
 import { ActionStatus, uploadResult, useAction } from "../_personnel/use-action";
 import { byNumber } from "@/lib/sort";
+import { CATEGORIES } from "@/domain/notifications/catalog";
+import { DEFAULT_CHANNELS, isNotificationType } from "@/domain/notifications/types";
 
 /** A chip that holds a hidden native radio: the pointer and the focus ring work as on a button. */
 const radioChip = "relative cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus";
@@ -401,12 +403,18 @@ function offText(o: { email: boolean; push: boolean } | undefined): string {
   return [o.email ? "email" : "", o.push ? "push" : ""].filter(Boolean).join(" and ");
 }
 
+/** The person's saved choice for an alert, or the alert's delivery defaults when they have not chosen. */
+export function alertChoice(prefs: Record<string, { email: boolean; push: boolean }>, type: string): { email: boolean; push: boolean } {
+  return prefs[type] ?? (isNotificationType(type) ? DEFAULT_CHANNELS[type] : { email: true, push: true });
+}
+
 export function AlertPrefs({
   types,
   prefs,
   agencyOff = {},
 }: Readonly<{
-  types: Array<{ type: string; label: string }>;
+  /** Staff lists carry a category: the alerts are then grouped under it, in category order. */
+  types: Array<{ type: string; label: string; category?: string }>;
   prefs: Record<string, { email: boolean; push: boolean }>;
   /** Channels the agency turned off for everyone in the person's group: shown off and disabled, with a note. */
   agencyOff?: Partial<Record<string, { email: boolean; push: boolean }>>;
@@ -414,7 +422,7 @@ export function AlertPrefs({
   const [state, setState] = useState(prefs);
   const [saving, setSaving] = useState<string | null>(null);
   const [result, setResult] = useState<ActionResult | null>(null);
-  const get = (t: string) => state[t] ?? { email: true, push: true };
+  const get = (t: string) => alertChoice(state, t);
   // One save at a time; a failed save puts the box back and says so.
   const toggle = async (t: string, k: "email" | "push") => {
     if (saving) return;
@@ -450,6 +458,9 @@ export function AlertPrefs({
       setSaving(null);
     }
   };
+  const groups: Array<{ name: string | null; rows: typeof types }> = types.some((t) => t.category)
+    ? CATEGORIES.map((name) => ({ name, rows: types.filter((t) => t.category === name) })).filter((g) => g.rows.length > 0)
+    : [{ name: null, rows: types }];
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
@@ -475,33 +486,42 @@ export function AlertPrefs({
             </th>
           </tr>
         </thead>
-        <tbody>
-          {types.map((t) => (
-            <tr key={t.type} className="border-t border-divider">
-              <th scope="row" className="py-1 pr-2 text-left font-normal">
-                {t.label}
-                {offText(agencyOff[t.type]) ? <span className="block text-xs text-muted">Turned off by your agency: {offText(agencyOff[t.type])}</span> : null}
-              </th>
-              {(["email", "push"] as const).map((k) => {
-                const off = agencyOff[t.type]?.[k] === true;
-                return (
-                  <td key={k} className="text-center">
-                    <label className={`inline-flex size-11 items-center justify-center${off ? " cursor-not-allowed" : ""}`}>
-                      <input
-                        type="checkbox"
-                        checked={off ? false : get(t.type)[k]}
-                        disabled={off || saving !== null}
-                        onChange={() => void toggle(t.type, k)}
-                        className="size-4.5 accent-accent"
-                        aria-label={`${k === "email" ? "Email" : "Push"}: ${t.label}${off ? ". Turned off by your agency" : ""}`}
-                      />
-                    </label>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
+        {groups.map((g) => (
+          <tbody key={g.name ?? ""}>
+            {g.name ? (
+              <tr className="border-t border-divider">
+                <th scope="rowgroup" colSpan={3} className="pt-3 pb-1 text-left text-sm font-semibold">
+                  {g.name}
+                </th>
+              </tr>
+            ) : null}
+            {g.rows.map((t) => (
+              <tr key={t.type} className="border-t border-divider">
+                <th scope="row" className="py-1 pr-2 text-left font-normal">
+                  {t.label}
+                  {offText(agencyOff[t.type]) ? <span className="block text-xs text-muted">Turned off by your agency: {offText(agencyOff[t.type])}</span> : null}
+                </th>
+                {(["email", "push"] as const).map((k) => {
+                  const off = agencyOff[t.type]?.[k] === true;
+                  return (
+                    <td key={k} className="text-center">
+                      <label className={`inline-flex size-11 items-center justify-center${off ? " cursor-not-allowed" : ""}`}>
+                        <input
+                          type="checkbox"
+                          checked={off ? false : get(t.type)[k]}
+                          disabled={off || saving !== null}
+                          onChange={() => void toggle(t.type, k)}
+                          className="size-4.5 accent-accent"
+                          aria-label={`${k === "email" ? "Email" : "Push"}: ${t.label}${off ? ". Turned off by your agency" : ""}`}
+                        />
+                      </label>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        ))}
       </table>
       <p className="m-0 text-xs text-muted">Every alert also goes to your in-app inbox. Coordinator messages always reach you.</p>
       <ActionStatus result={result} />
@@ -648,13 +668,19 @@ export function WithdrawHireDateRequest({ requestId }: Readonly<{ requestId: str
   );
 }
 
-export function RequestFlag({ qualificationId, name }: Readonly<{ qualificationId: string; name: string }>) {
+/**
+ * Request a flag. Kept in the flag's row once the request is sent (`requestable` false), without its button, so the
+ * confirmation stays on screen when the Profile redraws with the flag Requested.
+ */
+export function RequestFlag({ qualificationId, name, requestable }: Readonly<{ qualificationId: string; name: string; requestable: boolean }>) {
   const { run, busy, result } = useAction();
   return (
     <div className="flex flex-col gap-1">
-      <Button variant="secondary" size="sm" busy={busy} className="w-fit" aria-label={`Request ${name}`} onClick={() => run(() => requestFlagAction({ qualificationId }))}>
-        Request
-      </Button>
+      {requestable ? (
+        <Button variant="secondary" size="sm" busy={busy} className="w-fit" aria-label={`Request ${name}`} onClick={() => run(() => requestFlagAction({ qualificationId }))}>
+          Request
+        </Button>
+      ) : null}
       <ActionStatus result={result} />
     </div>
   );

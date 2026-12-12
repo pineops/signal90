@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { DetailEvent } from "@/domain/assignments/history";
 import type { JobDisplayStatus } from "@/domain/jobs/status";
 import { cancelRequestReason } from "@/domain/vendor-portal/rules";
+import { requestRateNote } from "@/domain/jobs/rate";
 import { MAX_FILE_BYTES } from "@/domain/files/files";
 import { jobHref } from "@/domain/links";
 import { agencyDateParts, agencyDayKey } from "@/domain/time/agency-time";
@@ -20,7 +21,7 @@ import { clock, dateLabel, dateTime, dayLabel, plural, timeRange, whenText } fro
 import { DetailInvoiceHold } from "../../../coordinate/_coordinator/ChoiceSave";
 import type { DetailWire } from "../../../coordinate/_coordinator/detail-input";
 import { RateOverrideNote } from "../../../coordinate/_coordinator/rate-override";
-import { Facts } from "../../../coordinate/_coordinator/ui";
+import { Facts, OwnRequestNote } from "../../../coordinate/_coordinator/ui";
 import {
   AssignForm,
   AttachContract,
@@ -43,6 +44,8 @@ import { BackupTurns } from "./BackupTurns";
 import { PrintQuote } from "./PrintQuote";
 import { SignupRequestDecision } from "../../../coordinate/TodoActions";
 import type { DetailData } from "./load";
+import { CancelSeries } from "../../../_shared/CancelSeries";
+import type { SeriesCancelItems } from "../../../_shared/series-cancel-items";
 
 /** The loaded detail and what the page works out from it once, shared by every section. */
 export type DetailContext = {
@@ -58,6 +61,8 @@ export type DetailContext = {
    * exceptions (owner decision 2026-11-27).
    */
   coordinator: boolean;
+  /** The dates for Cancel this and later dates, when that form is open. */
+  seriesCancel: SeriesCancelItems | null;
 };
 
 type Job = DetailData["job"];
@@ -84,8 +89,8 @@ const released = (job: Job, now: Date) => !!job.releaseAt && job.releaseAt.getTi
 /** When the detail opens for sign-up, or why it does not. */
 
 /** The detail's billed invoices, as the cancel choices list them. */
-function billedRows(admin: { billedInvoices: Array<{ invoiceId: string; number: string; payee: string; cancellable: boolean; status: string }> }) {
-  return admin.billedInvoices.map((b) => ({ id: b.invoiceId, label: `${b.number} from ${b.payee}`, cancellable: b.cancellable, status: b.status }));
+function billedRows(admin: { billedInvoices: Array<{ invoiceId: string; number: string; payee: string; cancellable: boolean; status: string; own: boolean }> }) {
+  return admin.billedInvoices.map((b) => ({ id: b.invoiceId, label: `${b.number} from ${b.payee}`, cancellable: b.cancellable, status: b.status, own: b.own }));
 }
 export function releaseStatusText(job: Job, now: Date): string {
   if (job.confidential) return "Confidential: never released. A coordinator assigns people.";
@@ -152,11 +157,15 @@ function quotable(c: DetailContext): boolean {
   return c.coordinator && live && c.now.getTime() < job.endAt.getTime() && admin.roster.some((r) => r.status === "signed_up");
 }
 
-/** Confidential, hold and release, the invoice hold, reactivate, waive late-cancel pay, print quote and cancel. */
+const SERIES_LINK = "inline-flex h-11 w-fit items-center rounded-md border border-line bg-surface px-4 font-semibold text-ink no-underline hover:bg-subtle hover:text-ink";
+
+/** Confidential, hold and release, the invoice hold, reactivate, waive late-cancel pay, print quote and cancel (one detail, or this and later dates). */
 export function ManageCard({ c }: Readonly<{ c: DetailContext }>) {
   const { job, admin } = c.d;
   const { closed, started } = c;
   const live = job.state !== "requested" && job.state !== "declined";
+  // An assistant coordinator paid for the late cancellation leaves the waiver to someone else (owner decision 10).
+  const ownPay = admin.roster.some((r) => r.userId === c.d.ownId && r.status === "late_canceled");
   return (
     <Card>
       <CardTitle>Manage</CardTitle>
@@ -169,22 +178,37 @@ export function ManageCard({ c }: Readonly<{ c: DetailContext }>) {
       {c.coordinator && job.state === "canceled" && admin.lateCanceled > 0 && !job.lateCancelWaivedReason ? (
         <>
           <Notice tone="warning">{plural(admin.lateCanceled, "person is", "people are")} paid for this late cancellation.</Notice>
-          <WaiveLateCancel jobId={job.id} />
+          {ownPay ? <OwnRequestNote text="Your own late cancellation pay is on this detail. A coordinator or another assistant coordinator waives it." /> : <WaiveLateCancel jobId={job.id} />}
         </>
       ) : null}
       {quotable(c) ? <PrintQuote jobId={job.id} number={job.number} w9s={c.d.w9FilesInUse} /> : null}
-      {closed ? null : (
-        <CancelDetail
-          jobId={job.id}
-          locked={admin.locked}
-          latePayDefault={admin.latePay}
-          started={started}
-          startedPay={c.d.options.minimumBillableMinutes > 0}
-          canRecordVendor={c.coordinator}
-          billed={billedRows(admin)}
-        />
-      )}
+      {closed ? null : <CancelPart c={c} />}
     </Card>
+  );
+}
+
+/** Cancel one detail, with a link to cancel this and the later dates of its series, or that series form when asked. */
+function CancelPart({ c }: Readonly<{ c: DetailContext }>) {
+  const { job, admin } = c.d;
+  if (c.seriesCancel) return <CancelSeries jobId={job.id} items={c.seriesCancel.items} canRecordVendor={c.coordinator} closeHref={`/jobs/${job.number}?tab=manage`} />;
+  return (
+    <div className="flex flex-col gap-2">
+      <CancelDetail
+        jobId={job.id}
+        locked={admin.locked}
+        latePayDefault={admin.latePay}
+        started={c.started}
+        startedPay={c.d.options.minimumBillableMinutes > 0}
+        canRecordVendor={c.coordinator}
+        ownSignup={c.coordinator && admin.roster.some((r) => r.userId === c.d.ownId && r.status === "signed_up")}
+        billed={billedRows(admin)}
+      />
+      {admin.laterInSeries > 1 ? (
+        <Link href={`/jobs/${job.number}?tab=manage&cancel=series#series-cancel`} data-button-link className={SERIES_LINK}>
+          Cancel this and later dates
+        </Link>
+      ) : null}
+    </div>
   );
 }
 
@@ -230,13 +254,16 @@ function RequestDates({ c }: Readonly<{ c: DetailContext }>) {
 
 /** A vendor's request to approve or decline, and the changes a vendor asked for. */
 export function VendorAsks({ c }: Readonly<{ c: DetailContext }>) {
-  const { job, admin } = c.d;
+  const { job, admin, options } = c.d;
+  // The detail's own vendor, so an inactive one (not in the form's vendor list) still gets the note.
+  const rateNote = requestRateNote(job.rateCents, admin.vendorDefaultRateCents ?? options.agencyDefaultRateCents);
   return (
     <>
       {job.state === "requested" ? (
         <Card tone="accent">
           <CardTitle>Vendor request</CardTitle>
           <p className="m-0 text-sm text-muted">Approving publishes it under the normal release rules. Declining tells the vendor your reason.</p>
+          {rateNote ? <Notice tone="info">{rateNote}</Notice> : null}
           <RequestDates c={c} />
           <RequestDecision jobId={job.id} dates={Math.max(1, admin.seriesCount)} />
         </Card>
@@ -406,7 +433,7 @@ function HistoryRow({ r, c, canNameIc }: Readonly<{ r: RosterRow; c: DetailConte
           </span>
         ) : null}
       </span>
-      {!c.closed && r.active ? <RosterRowActions assignmentId={r.assignmentId} jobId={c.d.job.id} userId={r.userId} name={r.name} status={r.status} started={c.started} canNameIc={canNameIc} coordinator={c.coordinator} offered={r.offeredAt !== null} people={c.d.people} /> : null}
+      {!c.closed && r.active ? <RosterRowActions assignmentId={r.assignmentId} jobId={c.d.job.id} userId={r.userId} name={r.name} status={r.status} started={c.started} canNameIc={canNameIc} coordinator={c.coordinator} own={r.userId === c.d.ownId} removable={r.removable} offered={r.offeredAt !== null} people={c.d.people} /> : null}
     </li>
   );
 }
@@ -431,7 +458,7 @@ export function SignupRequestsCard({ c }: Readonly<{ c: DetailContext }>) {
             <p className="m-0 text-sm">{r.checks.map((m) => (m.endsWith(".") ? m : `${m}.`)).join(" ")}</p>
             {r.note ? <p className="m-0 text-sm">Note: {r.note}</p> : null}
             <p className="m-0 text-sm text-muted">Asked {dateTime(r.requestedAt)}</p>
-            <SignupRequestDecision requestId={r.id} who={r.userName} />
+            {r.userId === c.d.ownId ? <OwnRequestNote /> : <SignupRequestDecision requestId={r.id} who={r.userName} />}
           </li>
         ))}
       </ul>
@@ -544,7 +571,7 @@ export function OpsPlanCard({ c, ops }: Readonly<{ c: DetailContext; ops: OpsPla
         </ul>
       ) : null}
       <OpsReview c={c} ops={ops} />
-      {c.coordinator && !c.closed ? <OpsPlanAdd jobId={c.d.job.id} again={ops.versions.length > 0} /> : null}
+      {c.coordinator && !c.closed && c.d.opsUploads.submit ? <OpsPlanAdd jobId={c.d.job.id} again={ops.versions.length > 0} agree={c.d.opsUploads.agree} /> : null}
     </Card>
   );
 }

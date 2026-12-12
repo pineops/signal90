@@ -8,7 +8,8 @@ import { Icon } from "../icons";
 import { ThemeToggle } from "../theme-toggle";
 import { AlertsBell } from "./AlertsBell";
 import { activeHref, type NavItem } from "./nav";
-import { TrainingSwitch, type TrainingRole } from "./TrainingSwitch";
+import type { PracticeRole } from "@/domain/training/mode";
+import { TrainingSwitch } from "./TrainingSwitch";
 import { PushSwitch } from "./PushSwitch";
 import type { PushActions } from "./push-device";
 import { SignOutButton } from "./SignOutButton";
@@ -30,6 +31,7 @@ export function TopNav({
   theme,
   unreadAlerts,
   switchMode,
+  trainingRoles = [],
   logo = null,
   push = null,
   pushActions,
@@ -45,8 +47,10 @@ export function TopNav({
   theme: ThemePreference;
   /** Unread in-app alerts, for the bell's badge. */
   unreadAlerts: number;
-  /** Training mode's switch: passed only for coordinators and admins, in live mode, where training is set up. */
-  switchMode?: (role: TrainingRole) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Training mode's switch: passed only for staff, in live mode, where training is set up. */
+  switchMode?: (role: PracticeRole) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** The roles the switch offers (practiceRolesFor the signed-in person). */
+  trainingRoles?: readonly PracticeRole[];
   /** This device's push switch: the public key and the person's endpoints; null hides it (training, vendors, no key). */
   push?: { key: string; known: readonly string[] } | null;
   /** The push actions behind the switch and the sign-out clean-up. */
@@ -89,7 +93,7 @@ export function TopNav({
           </nav>
         </div>
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          {switchMode ? <TrainingSwitch switchMode={switchMode} /> : null}
+          {switchMode ? <TrainingSwitch switchMode={switchMode} roles={trainingRoles} /> : null}
           <ThemeToggle initial={theme} signedIn compact />
           <Link
             href="/help"

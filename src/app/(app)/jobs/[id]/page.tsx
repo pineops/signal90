@@ -24,6 +24,7 @@ import { ManageDetail } from "./_manage/ManageDetail";
 import { ActivityCard, AboutCard, DocumentsCard, FactsCard, NotesCard, OpsPlanCard, SafetyCard, StaffingCard } from "./sections";
 import { flexChoices, positionChoices } from "./sign-up-input";
 import { SignUpPanel } from "./SignUpPanel";
+import { isStaff } from "@/domain/auth/roles";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -105,7 +106,7 @@ export default async function JobPage({ params, searchParams }: Readonly<Props>)
   }
   const id = await withTx((tx) => visibleJobIdByNumber(actor, tx, number));
   if (!id) notFound();
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   const manages = staff || (await managesDetail(actor, id));
   const now = new Date();
   const tab = manages ? await staffTab(id, sp.tab) : "detail";
@@ -115,7 +116,7 @@ export default async function JobPage({ params, searchParams }: Readonly<Props>)
       <div className="flex flex-col gap-4.5">
         <BackLink />
         <StaffTabs number={number} current="manage" />
-        <ManageDetail actor={actor} id={id} now={now} coordinator={staff} />
+        <ManageDetail actor={actor} id={id} now={now} coordinator={staff} cancelSeries={sp.cancel === "series"} />
       </div>
     );
   }

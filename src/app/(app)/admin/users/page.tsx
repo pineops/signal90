@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { withTx } from "@/ui/shell/request";
+import type { Actor } from "@/domain/actor";
+import { can } from "@/domain/auth/policy";
 import { userDirectory } from "@/domain/admin/views";
 import { listQualifications } from "@/domain/jobs/qualifications";
-import { listShiftSetup } from "@/domain/shifts/manage";
+import { shiftChoices } from "@/domain/shifts/manage";
 import { listRanks } from "@/domain/ranks/ranks";
 import { ADDRESS_STATUS_LABEL, SIGN_IN_STATUS_LABEL, W9_STATUS_LABEL } from "@/domain/users/account-labels";
 import { NO_USER_FILTERS, activeUserFilters, applyUserFilters, parseUserFilters, savedUserFilters, userFilterParams, withoutW9, type UserListFilters, type UserSort } from "@/domain/users/directory-filters";
@@ -16,7 +18,7 @@ import { Icon } from "@/ui/icons";
 import { PageTitle, TabLinks } from "../../_personnel/TabLinks";
 import { dateLabel } from "../../_personnel/format";
 import { managementActor } from "../_admin/session";
-import { ROLE_LABEL } from "../_admin/labels";
+import { ROLE_LABEL, roleChoices } from "../_admin/labels";
 import { InviteUser } from "./UserActions";
 import { AgencyAddressReset } from "./AgencyAddressReset";
 import { UsersTable, type SortHeader, type UserRowView } from "./UsersTable";
@@ -84,7 +86,7 @@ function Filters({ f, q, show, ranks, flags, remember, w9s }: Readonly<{ f: User
         <input type="hidden" name="sort" value={f.sort} />
         <input type="hidden" name="dir" value={f.dir} />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <FilterSelect label="Role" name="role" value={f.role} options={[["personnel", "Personnel"], ["coordinator", "Coordinator"], ["admin", "Admin"]]} />
+          <FilterSelect label="Role" name="role" value={f.role} options={(["personnel", "assistant_coordinator", "coordinator", "admin"] as const).map((r): [string, string] => [r, ROLE_LABEL[r]])} />
           <FilterSelect label="Rank" name="rank" value={f.rank} options={[...ranks.map((r): [string, string] => [r.id, r.name]), ["none", "No rank"]]} />
           <FilterSelect label="Mailing address" name="address" value={f.address} options={Object.entries(ADDRESS_STATUS_LABEL)} />
           {w9s ? <FilterSelect label="W-9" name="w9" value={f.w9} options={Object.entries(W9_STATUS_LABEL)} /> : null}
@@ -115,6 +117,12 @@ function Filters({ f, q, show, ranks, flags, remember, w9s }: Readonly<{ f: User
  * Staff accounts (vendor logins live on each vendor): active, suspended and turned off, with each account's health
  * (mailing address, W-9, sign-in), filters and sort in the address bar, and bulk changes; invite someone new.
  */
+/** The shift teams and times to pick from on invite and bulk Set shift: coordinators and admins only (assistants approve shift requests instead). */
+function shiftPicker(actor: Actor, shifts: Awaited<ReturnType<typeof shiftChoices>>): { teams: Array<{ id: string; name: string }>; times: Array<{ id: string; name: string }> } | null {
+  if (!can(actor, "shiftTeams.manage")) return null;
+  return { teams: shifts.teams.map((t) => ({ id: t.id, name: t.name })), times: shifts.times.map((t) => ({ id: t.id, name: t.label })) };
+}
+
 export default async function UsersPage({ searchParams }: Readonly<Props>) {
   const actor = await managementActor();
   const sp = await searchParams;
@@ -122,7 +130,7 @@ export default async function UsersPage({ searchParams }: Readonly<Props>) {
   const show: Show = sp.show === "suspended" || sp.show === "inactive" ? sp.show : "active";
   const { all, ranks, flags, shifts, remembered, settings } = await withTx(async (tx) => ({
     all: await userDirectory(actor, tx),
-    shifts: await listShiftSetup(actor, tx),
+    shifts: await shiftChoices(tx),
     ranks: (await listRanks(tx)).filter((r) => r.active),
     flags: (await listQualifications(actor, tx)).filter((f) => f.active),
     remembered: await savedUserFilters(actor, tx),
@@ -137,6 +145,7 @@ export default async function UsersPage({ searchParams }: Readonly<Props>) {
   const inShow = all.filter(IN_LIST[show]).filter((u) => !q || u.name.toLowerCase().includes(q) || u.email.includes(q));
   const pageNo = typeof sp.page === "string" ? Number(sp.page) : 1;
   const { matching, shown, pages, page } = applyUserFilters(inShow, f, pageNo);
+  const shiftOptions = shiftPicker(actor, shifts);
 
   const base = userFilterParams(f);
   if (show !== "active") base.set("show", show);
@@ -176,14 +185,15 @@ export default async function UsersPage({ searchParams }: Readonly<Props>) {
     <div className="flex flex-col gap-4.5">
       <PageTitle>Users</PageTitle>
       <InviteUser
-        canInviteAdmins={actor.role === "admin"}
+        roleChoices={roleChoices(actor.role)}
         ranks={ranks.map((r) => ({ id: r.id, name: r.name }))}
         flags={flags.map((x) => ({ id: x.id, name: x.name }))}
-        shifts={{ teams: shifts.teams.map((t) => ({ id: t.id, name: t.name })), times: shifts.times.map((t) => ({ id: t.id, name: t.label })) }}
+        shifts={shiftOptions ?? { teams: [], times: [] }}
         agencyAddress={settings.agency.address.trim()}
         addressLocked={!settings.staffAddressSelfEdit}
       />
-      <AgencyAddressReset agencyAddress={settings.agency.address.trim()} />
+      {/* managementActor admits staff only. */}
+      <AgencyAddressReset agencyAddress={settings.agency.address.trim()} viewer={actor.role as "admin" | "coordinator" | "assistant_coordinator"} />
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <TabLinks
           label="Which accounts"
@@ -222,8 +232,8 @@ export default async function UsersPage({ searchParams }: Readonly<Props>) {
           headers={headers}
           flags={flags.map((x) => ({ id: x.id, name: x.name }))}
           ranks={ranks.map((r) => ({ id: r.id, name: r.name }))}
-          shifts={{ teams: shifts.teams.map((t) => ({ id: t.id, name: t.name })), times: shifts.times.map((t) => ({ id: t.id, name: t.label })) }}
-          canAdmin={actor.role === "admin"}
+          shifts={shiftOptions}
+          roleChoices={roleChoices(actor.role)}
         />
       )}
       {pages > 1 ? (

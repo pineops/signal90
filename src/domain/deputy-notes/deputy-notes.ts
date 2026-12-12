@@ -5,7 +5,7 @@ import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
-import { coordinatorAudience } from "@/domain/notifications/audiences";
+import { audienceFor } from "@/domain/notifications/audiences";
 import { emit } from "@/domain/notifications/notify";
 import { jobHref } from "@/domain/links";
 import { jobHrefById } from "@/domain/link-lookup";
@@ -71,7 +71,7 @@ export async function submitDeputyNote(
   await emit(
     tx,
     {
-      recipients: (await coordinatorAudience(tx)).filter((id) => id !== actor.userId),
+      recipients: (await audienceFor(tx, "deputyNote.submitted")).filter((id) => id !== actor.userId),
       type: "deputyNote.submitted",
       title: `Deputy note to review: Detail #${job.number}`,
       body: `${author?.name ?? "A deputy"} submitted a note from ${job.title}.`,

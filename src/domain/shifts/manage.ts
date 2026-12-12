@@ -4,8 +4,10 @@ import { shiftTeams, shiftTimes, users } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
-import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { assertNotOwnRecord } from "../auth/roles";
+import { NotFoundError, ValidationError } from "../errors";
 import { agencyDateOnly } from "../time/agency-time";
+import { assertCanTouchRole } from "../users/users";
 import { endOpenShiftRequests } from "./shift-request-end";
 import { clockLabel, type TeamPattern } from "./shifts";
 
@@ -24,6 +26,14 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export async function listShiftSetup(actor: Actor, tx: Tx): Promise<{ teams: ShiftTeam[]; times: ShiftTime[] }> {
   assertCan(actor, "shiftTeams.manage");
+  return shiftChoices(tx);
+}
+
+/**
+ * The teams and shift times to choose from, without the Shift teams rule: for pages that only pick one, such as an
+ * assistant coordinator inviting someone. Changing the lists stays with listShiftSetup and the save functions.
+ */
+export async function shiftChoices(tx: Tx): Promise<{ teams: ShiftTeam[]; times: ShiftTime[] }> {
   const teams = await tx.select().from(shiftTeams).orderBy(asc(shiftTeams.sortOrder), asc(shiftTeams.name));
   const times = await tx.select().from(shiftTimes).orderBy(asc(shiftTimes.sortOrder), asc(shiftTimes.startTime), asc(shiftTimes.endTime));
   return { teams, times };
@@ -174,14 +184,24 @@ export async function currentShiftTexts(tx: Tx, people: Array<{ id: string; shif
   );
 }
 
-/** Puts a deputy on a team and shift time, or on none; audited as `user.shift`. Ends their open shift request as replaced. */
+/**
+ * Puts a deputy on a team and shift time, or on none; audited as `user.shift`. Ends their open shift request as
+ * replaced. An assistant coordinator's own shift goes through a shift request (owner decision 10).
+ */
 export async function setUserShift(actor: Actor, tx: Tx, userId: string, s: ShiftChoice, tag: { bulkId?: string } = {}): Promise<void> {
+  assertNotOwnRecord(actor, userId, "Your shift goes through approval. Ask for it on Profile.");
   assertCan(actor, "shiftTeams.manage");
+  await writeUserShift(actor, tx, userId, s, tag);
+}
+
+/** setUserShift without the permission check, for an approved shift request (whoever may decide it sets the shift). */
+export async function writeUserShift(actor: Actor, tx: Tx, userId: string, s: ShiftChoice, tag: { bulkId?: string } = {}): Promise<void> {
   await shiftChoiceText(tx, s);
-  const [before] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+  // "No key update", the lock the update below takes, so the actor's own foreign-key checks never wait on it.
+  const [before] = await tx.select().from(users).where(eq(users.id, userId)).for("no key update");
   if (!before || before.role === "vendor") throw new NotFoundError("User not found.");
   if (!before.active) throw new ValidationError("The account is turned off.");
-  if (before.role === "admin" && actor.role !== "admin") throw new ForbiddenError("Only admins can change admin accounts.");
+  assertCanTouchRole(actor, before.role);
   const [after] = await tx.update(users).set({ shiftTeamId: s.shiftTeamId, shiftTimeId: s.shiftTimeId }).where(eq(users.id, userId)).returning();
   await recordAudit(tx, {
     actor,

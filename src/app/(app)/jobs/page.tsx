@@ -26,6 +26,7 @@ import { PageTitle, TabLinks } from "../_personnel/TabLinks";
 import { activeCount, filterParams, listDays, resolveFilters } from "../_shared/detail-filters";
 import { DetailsViews } from "../_shared/DetailsViews";
 import { FilterPanel } from "../_shared/FilterPanel";
+import { isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "Details" };
 
@@ -218,7 +219,7 @@ function DetailList({ list, edit }: Readonly<{ list: ListData; edit: Awaited<Ret
  */
 export default async function JobsPage({ searchParams }: Readonly<Props>) {
   const actor = await personnelActor();
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   const sp = await searchParams;
   const asked = one(sp.view);
   const view: View = staff && asked in VIEWS ? (asked as View) : "upcoming";

@@ -9,6 +9,7 @@ import type { Actor, Role } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { createInvite } from "../auth/invites";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRecord, isAgencyStaff } from "../auth/roles";
 import { forgetTrustedDevices, normalizeEmail, revokeResetTokens } from "../auth/sign-in-policy";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { cleanChangedPhone, cleanPhone } from "../phone";
@@ -17,11 +18,13 @@ import { shiftChoiceText } from "../shifts/manage";
 import { endOpenShiftRequests } from "../shifts/shift-request-end";
 import { cleanMailingAddress } from "./contact";
 import { endOpenHireDateRequests } from "./hire-date";
+import { updateMailingAddressFor } from "./staff-access";
+import { tidyAddress } from "@/lib/address-match";
 import { parseLastDay, signupsAfter, unbilledWork, unpaidInvoices, type DepartureChecklist, type DepartureInvoice, type DepartureSignup, type DepartureUnbilled } from "./departure";
 
 export type User = typeof users.$inferSelect;
 
-const ROLES: ReadonlySet<Role> = new Set<Role>(["admin", "coordinator", "personnel", "vendor"]);
+const ROLES: ReadonlySet<Role> = new Set<Role>(["admin", "coordinator", "assistant_coordinator", "personnel", "vendor"]);
 
 export type CreateUserInput = {
   email: string;
@@ -42,15 +45,61 @@ export type UpdateUserInput = Partial<
   Pick<CreateUserInput, "name" | "phone" | "role" | "rankId" | "badgeNumber"> & { mailingAddress: string | null }
 >;
 
-/** Only admins may create, change, suspend or deactivate an admin account. */
-export function assertCanTouchRole(actor: Actor, targetRole: Role): void {
-  if (targetRole === "admin" && actor.role !== "admin") {
-    throw new ForbiddenError("Only admins can manage admin accounts.");
+export const ASSISTANT_ACCOUNTS = "Assistant coordinators can change only deputy and assistant coordinator accounts.";
+export const ROLE_GIVERS = "Only coordinators and admins give or change roles.";
+const ADMIN_ACCOUNTS = "Only admins can manage admin accounts.";
+
+/**
+ * Whether `actor` may create, change, suspend or deactivate an account of `targetRole`: admins any; coordinators any
+ * but an admin's; assistant coordinators deputies, other assistant coordinators and vendor logins, never a
+ * coordinator's or an admin's (owner decision).
+ */
+export function mayTouchRole(actor: Pick<Actor, "role">, targetRole: Role): boolean {
+  switch (actor.role) {
+    case "admin":
+      return true;
+    case "coordinator":
+      return targetRole !== "admin";
+    case "assistant_coordinator":
+      return !isAgencyStaff(targetRole);
+    default:
+      return false;
   }
+}
+
+/** Refuses an account `actor` may not change (mayTouchRole). */
+export function assertCanTouchRole(actor: Actor, targetRole: Role): void {
+  if (mayTouchRole(actor, targetRole)) return;
+  throw new ForbiddenError(actor.role === "assistant_coordinator" ? ASSISTANT_ACCOUNTS : ADMIN_ACCOUNTS);
+}
+
+/**
+ * Refuses giving an account the role `to` (`from` its role now, or null for a new account). An assistant coordinator
+ * creates deputies only and never changes a role; only admins give or take away admin. The same role is no change.
+ */
+export function assertMayGiveRole(actor: Actor, from: Role | null, to: Role): void {
+  if (from === to) return;
+  if (actor.role === "assistant_coordinator") {
+    if (from === null && to === "personnel") return;
+    throw new ForbiddenError(ROLE_GIVERS);
+  }
+  if (actor.role !== "admin" && (from === "admin" || to === "admin")) throw new ForbiddenError(ADMIN_ACCOUNTS);
 }
 
 export async function getUserOrThrow(tx: Tx, id: string): Promise<User> {
   const [row] = await tx.select().from(users).where(eq(users.id, id));
+  if (!row) throw new NotFoundError("User not found.");
+  return row;
+}
+
+/**
+ * getUserOrThrow with the row locked until the commit, for a check on the person's role before a write: a role change
+ * at the same moment lands first or waits, so the check never decides on a role that is about to change. FOR NO KEY
+ * UPDATE, the lock an UPDATE of the row takes: it still lets a new row that refers to the person (an assignment) pass
+ * its foreign-key check, so it never deadlocks with assigning the same person.
+ */
+export async function getUserForUpdate(tx: Tx, id: string): Promise<User> {
+  const [row] = await tx.select().from(users).where(eq(users.id, id)).for("no key update");
   if (!row) throw new NotFoundError("User not found.");
   return row;
 }
@@ -67,10 +116,14 @@ export async function listUsers(actor: Actor, tx: Tx): Promise<User[]> {
   return rows;
 }
 
-/** The shift a new account starts on: both a team and a time, or neither. Vendor accounts have none. */
-async function shiftOnCreate(tx: Tx, input: CreateUserInput): Promise<{ shiftTeamId: string | null; shiftTimeId: string | null }> {
+/**
+ * The shift a new account starts on: both a team and a time, or neither. Vendor accounts have none. Setting one needs
+ * a coordinator or admin, as on the person's page; an assistant invites without a shift.
+ */
+async function shiftOnCreate(actor: Actor, tx: Tx, input: CreateUserInput): Promise<{ shiftTeamId: string | null; shiftTimeId: string | null }> {
   const shift = { shiftTeamId: input.shiftTeamId ?? null, shiftTimeId: input.shiftTimeId ?? null };
   if (shift.shiftTeamId === null && shift.shiftTimeId === null) return shift;
+  assertCan(actor, "shiftTeams.manage");
   if (input.role === "vendor") throw new ValidationError("Vendor accounts have no shift.");
   await shiftChoiceText(tx, shift);
   return shift;
@@ -93,11 +146,11 @@ export async function createUser(actor: Actor, tx: Tx, input: CreateUserInput): 
   const name = input.name.trim();
   if (!name) throw new ValidationError("Name is required.");
   if (!ROLES.has(input.role)) throw new ValidationError("Role is not valid.");
-  assertCanTouchRole(actor, input.role);
+  assertMayGiveRole(actor, null, input.role);
   const [dup] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
   if (dup) throw new ValidationError("An account with this email already exists.");
   await assertRankExists(tx, input.rankId);
-  const shift = await shiftOnCreate(tx, input);
+  const shift = await shiftOnCreate(actor, tx, input);
   const mailingAddress = input.useAgencyAddress ? await agencyAddressOnCreate(tx, input.role) : null;
 
   const qualificationIds = [...new Set(input.qualificationIds ?? [])];
@@ -149,30 +202,63 @@ function auditExtras(after: User, audit: { bulkId?: string; reason?: string }): 
   return { after: audit.bulkId ? { ...after, bulkId: audit.bulkId } : after, ...(audit.reason ? { reason: audit.reason } : {}) };
 }
 
+/**
+ * A role change for updateUser: a known role, one `actor` may give, and never the agency's last active admin. `admins`
+ * are the active admins updateUser locked before the person's row.
+ */
+function checkedRole(actor: Actor, before: User, role: Role, admins: string[]): Role {
+  if (!ROLES.has(role)) throw new ValidationError("Role is not valid.");
+  assertMayGiveRole(actor, before.role, role);
+  if (before.role === "admin" && role !== "admin" && before.active) assertAnotherAdmin(admins, before.id);
+  return role;
+}
+
+/** An address as cleaning stores it, without the length check: a stored address from before the limit still compares. */
+function asStored(address: string | null): string | null {
+  const t = address?.trim();
+  return t ? tidyAddress(t) : null;
+}
+
+/**
+ * updateUser's mailing address. The same address sent back, however it was stored, is no change and keeps the stored
+ * text, even one longer than the limit; a new address is checked. A vendor login's change goes into `patch`, saved
+ * and audited with the rest; a staff account's follows the Users page's rules (the own-address lock, cleaning, its
+ * own audit entry and the address review). Returns the row as it now is.
+ */
+async function saveAddressOnUpdate(actor: Actor, tx: Tx, before: User, address: string | null, patch: Partial<typeof users.$inferInsert>): Promise<User> {
+  if (asStored(address) === asStored(before.mailingAddress)) return before;
+  const mailingAddress = cleanMailingAddress(address);
+  if (before.role === "vendor") {
+    patch.mailingAddress = mailingAddress;
+    return before;
+  }
+  await updateMailingAddressFor(actor, tx, before.id, address);
+  return getUserOrThrow(tx, before.id);
+}
+
 /** `audit` ties the entry to a bulk change and carries its reason (rank and role changes from Users and the access review). */
 export async function updateUser(actor: Actor, tx: Tx, id: string, input: UpdateUserInput, audit: { bulkId?: string; reason?: string } = {}): Promise<User> {
   assertCan(actor, "user.manage");
-  const before = await getUserOrThrow(tx, id);
+  // Every role change takes the person's lock and the active admins before the person's row (see lockForRoleChange).
+  const admins = input.role === undefined ? [] : await lockForRoleChange(tx, id);
+  let before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   const patch: Partial<typeof users.$inferInsert> = {};
+  if (input.mailingAddress !== undefined) before = await saveAddressOnUpdate(actor, tx, before, input.mailingAddress, patch);
   if (input.name !== undefined) {
     const name = input.name.trim();
     if (!name) throw new ValidationError("Name is required.");
     patch.name = name;
   }
-  if (input.role !== undefined) {
-    if (!ROLES.has(input.role)) throw new ValidationError("Role is not valid.");
-    assertCanTouchRole(actor, input.role);
-    if (before.role === "admin" && input.role !== "admin" && before.active) await assertAnotherAdmin(tx, id);
-    patch.role = input.role;
-  }
+  if (input.role !== undefined) patch.role = checkedRole(actor, before, input.role, admins);
   if (input.rankId !== undefined) {
+    // An assistant coordinator's own rank is set by a coordinator or another assistant coordinator (owner decision 10).
+    if (input.rankId !== before.rankId) assertNotOwnRecord(actor, id, "You cannot change your own rank.");
     await assertRankExists(tx, input.rankId);
     patch.rankId = input.rankId;
   }
   if (input.phone !== undefined) patch.phone = cleanChangedPhone(input.phone, before.phone);
   if (input.badgeNumber !== undefined) patch.badgeNumber = input.badgeNumber;
-  if (input.mailingAddress !== undefined) patch.mailingAddress = input.mailingAddress;
   if (!Object.keys(patch).length) return before;
 
   const [after] = await tx.update(users).set(patch).where(eq(users.id, id)).returning();
@@ -181,20 +267,49 @@ export async function updateUser(actor: Actor, tx: Tx, id: string, input: Update
   return after;
 }
 
-/** Only deputies ask for a shift or send their date of hire: a role change away from personnel ends an open request. */
+/**
+ * Only deputies and assistant coordinators ask for a shift or send their date of hire: a role change to coordinator or
+ * admin ends an open request. A deputy made an assistant coordinator keeps theirs.
+ */
 async function endShiftRequestOffPersonnel(actor: Actor, tx: Tx, before: User, after: User): Promise<void> {
-  if (before.role !== "personnel" || after.role === "personnel") return;
+  if (!actsAsDeputyOnOwnRecord(before.role) || actsAsDeputyOnOwnRecord(after.role)) return;
   await endOpenShiftRequests(tx, { userId: after.id }, "inactive", new Date(), actor);
   await endOpenHireDateRequests(tx, after.id, "inactive", new Date(), actor);
 }
 
 /**
  * Refuses to leave the agency with no active admin (only admins reach the email server and security settings).
- * The active admin rows are locked, so two admins demoting each other at once cannot both pass.
+ * `admins` are the rows lockActiveAdmins locked, which stay active admins until the commit, so two admins demoting
+ * each other at once cannot both pass. Someone made an admin after that lock is not counted, so a race refuses
+ * rather than lets the last admin go.
  */
-async function assertAnotherAdmin(tx: Tx, leavingId: string): Promise<void> {
-  const admins = await tx.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.active, true))).for("update");
-  if (!admins.some((a) => a.id !== leavingId)) throw new ValidationError("At least one active admin is needed. Make someone else an admin first.");
+function assertAnotherAdmin(admins: string[], leavingId: string): void {
+  if (!admins.some((id) => id !== leavingId)) throw new ValidationError("At least one active admin is needed. Make someone else an admin first.");
+}
+
+/**
+ * Locks every active admin row, in id order, and returns their ids. Every role change and every deactivation takes
+ * this before the person's own row, whatever their role reads as, so a change racing a promotion keeps the same order
+ * and two such changes never deadlock. "No key update", so rows that refer to an admin (an audit entry, an alert)
+ * still pass their foreign-key checks.
+ */
+export async function lockActiveAdmins(tx: Tx): Promise<string[]> {
+  const admins = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.role, "admin"), eq(users.active, true)))
+    .orderBy(asc(users.id))
+    .for("no key update");
+  return admins.map((a) => a.id);
+}
+
+/**
+ * What a role change takes before the person's row: the person's lock (an assign onto an offered spot holds it while
+ * reading the role of an admin who offers one there), then the active admins. Returns the admins' ids.
+ */
+export async function lockForRoleChange(tx: Tx, userId: string): Promise<string[]> {
+  await lockUser(tx, userId);
+  return lockActiveAdmins(tx);
 }
 
 export type DeactivateInput = { reason: string; lastDay: string };
@@ -206,10 +321,13 @@ async function checkDeparture(actor: Actor, tx: Tx, id: string, input: Partial<D
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
   if (!reason) throw new ValidationError("A reason is required.");
   const last = parseLastDay(input.lastDay, now);
-  const before = await getUserOrThrow(tx, id);
+  // Removing their sign-ups takes the person's lock, which comes before their row as everywhere (see lockUser).
+  await lockUser(tx, id);
+  const admins = await lockActiveAdmins(tx);
+  const before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   if (before.id === actor.userId) throw new ValidationError("You cannot deactivate your own account.");
-  return { reason, last, before };
+  return { reason, last, before, admins };
 }
 
 /**
@@ -233,9 +351,9 @@ export async function departureChecklist(actor: Actor, tx: Tx, id: string, lastD
  * sign-in sessions, reset links and trusted devices end and stay ended.
  */
 export async function deactivateUser(actor: Actor, tx: Tx, id: string, input: DeactivateInput, now: Date = new Date()): Promise<DeactivationResult> {
-  const { reason, last, before } = await checkDeparture(actor, tx, id, input, now);
+  const { reason, last, before, admins } = await checkDeparture(actor, tx, id, input, now);
   if (!before.active) return { user: before, removed: [], unbilled: await unbilledWork(tx, id, now), unpaid: await unpaidInvoices(tx, id) };
-  if (before.role === "admin") await assertAnotherAdmin(tx, id);
+  if (before.role === "admin") assertAnotherAdmin(admins, id);
 
   const [after] = await tx
     .update(users)
@@ -254,8 +372,9 @@ export async function deactivateUser(actor: Actor, tx: Tx, id: string, input: De
   await revokeResetTokens(tx, id);
   await forgetTrustedDevices(tx, id);
 
-  await lockUser(tx, id);
   const removed = await signupsAfter(tx, id, last.after, now);
+  // Not assertMayTakeOff (owner decision 2026-12-11): deactivation by an assistant coordinator still ends an assistant
+  // coordinator's future sign-ups.
   // Sequential: each sign-up is ended in this transaction, in order.
   for (const a of removed) {
     await leaveAssignment(actor, tx, a.assignmentId, {
@@ -277,7 +396,7 @@ export async function reactivateUser(actor: Actor, tx: Tx, id: string, reason: s
   assertCan(actor, "user.manage");
   const why = typeof reason === "string" ? reason.trim() : "";
   if (!why) throw new ValidationError("A reason is required.");
-  const before = await getUserOrThrow(tx, id);
+  const before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
   if (before.active) throw new ValidationError("This account is already active.");
   const [after] = await tx

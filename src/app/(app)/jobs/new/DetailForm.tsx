@@ -21,6 +21,7 @@ import { RateRangeNotice } from "../../coordinate/_coordinator/RateRangeNotice";
 import { ReminderFields } from "../../coordinate/_coordinator/ReminderFields";
 import { SiteContactFields } from "../../coordinate/_coordinator/SiteContactFields";
 import { addPosition, changePositionType, detailSummary, spanMinutes } from "../../coordinate/_coordinator/detail-summary";
+import { notesAfterVendorChange } from "../../coordinate/_coordinator/vendor-notes";
 import { useRowKeys } from "@/ui/use-row-keys";
 import { agencyFormatter } from "@/domain/time/agency-time";
 
@@ -192,6 +193,7 @@ export function DetailForm({ coordinator = false, options, initial, today, fromJ
 
   const chosen = useMemo(() => dates.filter((x) => !removed.has(x)), [dates, removed]);
   const vendor = options.vendors.find((v) => v.id === d.vendorId);
+  const vendorNotes = (id: string) => options.vendors.find((v) => v.id === id)?.notes ?? null;
   const locations = options.locations.filter((l) => l.vendorId === d.vendorId);
   const contacts = options.contacts.filter((c) => c.vendorId === d.vendorId);
 
@@ -256,7 +258,7 @@ export function DetailForm({ coordinator = false, options, initial, today, fromJ
           <CardTitle>Vendor and place</CardTitle>
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField label="Vendor">
-              <Select value={d.vendorId} onChange={(e) => setD((x) => ({ ...x, vendorId: e.target.value, locationId: "", contactName: "", contactPhone: "", newContact: null }))} required>
+              <Select value={d.vendorId} onChange={(e) => setD((x) => ({ ...x, vendorId: e.target.value, locationId: "", contactName: "", contactPhone: "", newContact: null, notes: notesAfterVendorChange(x.notes, vendorNotes(x.vendorId), vendorNotes(e.target.value)) }))} required>
                 <option value="">Choose a vendor</option>
                 {options.vendors.map((v) => (
                   <option key={v.id} value={v.id}>

@@ -30,10 +30,11 @@ import {
   vendorUsers,
 } from "@/db/schema";
 import type { Actor } from "../actor";
-import { detailEvents, isPersonnelRemoval, signupHistory, type DetailEvent, type HistoryEntry } from "../assignments/history";
+import { detailEvents, isPersonnelRemoval, isRestrictionRemoval, signupHistory, type DetailEvent, type HistoryEntry } from "../assignments/history";
 import { overdueAcknowledgements, type OverdueAck } from "../messages/acknowledgements";
 import { giveawayHistory, offeredNotTaken, openOffersOf, type GiveawayLine, type OfferedNotTaken } from "../assignments/giveaway";
 import { assertCan, isVendorManager } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord, isAgencyStaff, isStaff } from "../auth/roles";
 import { jobVendorId } from "../auth/scope";
 import { lockedPeople } from "../billing/lock";
 import { isOverdue, paidLabel, responsibleDueAt, type Party } from "../billing/payments";
@@ -57,6 +58,7 @@ import { lockedDetailsForTodo } from "../vendor-portal/holds";
 import { openSignupRequests, type SignupRequestRow } from "../shifts/requests";
 import { openShiftRequests, type ShiftRequestRow } from "../shifts/shift-requests";
 import { openHireDateRequests, type HireDateRequestRow } from "../users/hire-date";
+import { mayTouchRole } from "../users/users";
 import { releaseAt } from "../release/release";
 import { positionRateCents } from "../jobs/rate";
 import { agencyDateParts, agencyDayKey, agencyInstant } from "../time/agency-time";
@@ -72,13 +74,13 @@ import { livePosition, livePositionsOf } from "@/domain/jobs/live-position";
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
-const isStaff = (a: Actor) => a.role === "coordinator" || a.role === "admin";
 
 type LockedRow = { jobId: string; number: number; title: string; vendorName: string; startAt: Date; endAt: Date; holdPlacedAt: Date; signedUp: number; latePay: boolean };
 type RequestRow = { jobId: string; number: number; title: string; vendorName: string; locationName: string | null; startAt: Date; endAt: Date; dates: number; positions: string; flex: { earliestStartAt: Date; latestEndAt: Date } | null };
 type ChangeRow = { requestId: string; jobId: string; number: number; title: string; vendorName: string; requestedAt: Date; cancelReason: string | null };
 type NoteRow = { id: string; body: string; vendorName: string; locationName: string | null; authorName: string; submittedAt: Date };
-type FlagRequestRow = { id: string; userName: string; qualificationName: string; note: string | null; requestedAt: Date };
+/** `canDecide`: the viewer may grant or deny it (not their own, and an account they can change), as on Special flags. */
+type FlagRequestRow = { id: string; userId: string; userName: string; qualificationName: string; note: string | null; requestedAt: Date; canDecide: boolean };
 type MissingContractRow = { jobId: string; number: number; title: string; vendorId: string; vendorName: string; startAt: Date };
 type IssueRow = { issueId: string; invoiceId: string; number: string; vendorName: string; payeeName: string; totalCents: Cents; since: Date; day: number; limitDays: number };
 export type OpsRow = { jobId: string; jobNumber: number; opsPlanId: string | null; title: string; vendorName: string; startAt: Date; dueAt: Date | null; icName: string | null; version: number; waitingSince: Date | null; submittedByName: string | null; canReview: boolean; versionId: string | null };
@@ -194,7 +196,7 @@ async function namesById(tx: Tx, ids: string[]): Promise<Map<string, string>> {
 
 /** Plans that need a coordinator: overdue (no plan in, past due, detail not over) and versions waiting for review. */
 export async function opsPlanQueue(actor: Actor, tx: Tx, now: Date = new Date()): Promise<{ overdue: OpsRow[]; waiting: OpsRow[] }> {
-  assertCan(actor, "job.update");
+  assertCan(actor, "opsPlan.read");
   const settings = await getSettings(tx);
   const rows = await tx
     .select({ job: jobs, vendorName: vendors.name, plan: opsPlans })
@@ -264,7 +266,8 @@ export async function coordinatorTodo(actor: Actor, tx: Tx, now: Date = new Date
   assertCan(actor, "job.update");
   const settings = await getSettings(tx);
 
-  const review = isStaff(actor) ? await findOpenReview(tx) : null;
+  // The access review is agency-wide (owner decision 3): coordinators and admins only.
+  const review = isAgencyStaff(actor.role) ? await findOpenReview(tx) : null;
   let accessReview: CoordinatorTodo["accessReview"] = null;
   if (review) {
     const [c] = await tx
@@ -342,13 +345,21 @@ export async function coordinatorTodo(actor: Actor, tx: Tx, now: Date = new Date
 
   const flagRequests = (
     await tx
-      .select({ id: qualificationRequests.id, userName: users.name, qualificationName: qualifications.name, note: qualificationRequests.note, at: qualificationRequests.createdAt })
+      .select({ id: qualificationRequests.id, userId: qualificationRequests.userId, userName: users.name, userRole: users.role, qualificationName: qualifications.name, note: qualificationRequests.note, at: qualificationRequests.createdAt })
       .from(qualificationRequests)
       .innerJoin(users, eq(users.id, qualificationRequests.userId))
       .innerJoin(qualifications, eq(qualifications.id, qualificationRequests.qualificationId))
       .where(eq(qualificationRequests.status, "pending"))
       .orderBy(asc(qualificationRequests.createdAt))
-  ).map((r) => ({ id: r.id, userName: r.userName, qualificationName: r.qualificationName, note: r.note, requestedAt: r.at }));
+  ).map((r) => ({
+    id: r.id,
+    userId: r.userId,
+    userName: r.userName,
+    qualificationName: r.qualificationName,
+    note: r.note,
+    requestedAt: r.at,
+    canDecide: !(actsAsDeputyOnOwnRecord(actor.role) && r.userId === actor.userId) && mayTouchRole(actor, r.userRole),
+  }));
 
   const missingContract = (await upcomingMissingContract(tx, now)).map((m) => ({ jobId: m.id, number: m.number, title: m.title, vendorId: m.vendorId, vendorName: m.vendorName, startAt: m.startAt }));
 
@@ -432,9 +443,9 @@ export async function coordinatorTodo(actor: Actor, tx: Tx, now: Date = new Date
     changes,
     notes,
     flagRequests,
-    signupRequests: isStaff(actor) ? await openSignupRequests(tx) : [],
-    shiftRequests: isStaff(actor) ? await openShiftRequests(tx, now) : [],
-    hireDateRequests: isStaff(actor) ? await openHireDateRequests(tx, now) : [],
+    signupRequests: isStaff(actor.role) ? await openSignupRequests(tx) : [],
+    shiftRequests: isStaff(actor.role) ? await openShiftRequests(tx, now) : [],
+    hireDateRequests: isStaff(actor.role) ? await openHireDateRequests(tx, now) : [],
     missingContract,
     invoices: invoiceRows,
     issues,
@@ -444,12 +455,12 @@ export async function coordinatorTodo(actor: Actor, tx: Tx, now: Date = new Date
     locks,
     ratesOutOfRange: await ratesOutsideRange(tx, settings, now),
     sendInvoices: await dueInvoiceBatches(tx, settings, now),
-    departed: isStaff(actor) ? await departedUnbilled(tx, now) : [],
+    departed: isStaff(actor.role) ? await departedUnbilled(tx, now) : [],
     w9Reviews: settings.w9Enabled ? await pendingW9Reviews(tx) : [],
-    addressReviews: isStaff(actor) ? await openAddressReviews(actor, tx) : [],
+    addressReviews: isStaff(actor.role) ? await openAddressReviews(actor, tx) : [],
     offeredNotTaken: await offeredNotTaken(tx, now),
     overdueAcks: await overdueAcknowledgements(tx, now),
-    scheduledSends: isStaff(actor) ? scheduledSendsFrom(await queuedRows(tx, settings, now), now) : [],
+    scheduledSends: isStaff(actor.role) ? scheduledSendsFrom(await queuedRows(tx, settings, now), now) : [],
   };
 }
 
@@ -859,6 +870,8 @@ type JobRosterAdminRow = {
   name: string;
   position: string;
   status: (typeof assignments.$inferSelect)["status"];
+  /** Whether the viewer may take this person off: not an assistant coordinator unless the viewer is a coordinator or admin. */
+  removable: boolean;
   requestedAt: Date;
   backupPosition: number | null;
   isIncidentCommander: boolean;
@@ -874,6 +887,8 @@ export type JobAdmin = {
   vendorName: string;
   vendorOnHold: boolean;
   vendorMinimumMinutes: number | null;
+  /** The detail's vendor's default hourly rate, active or not; null uses the agency default. */
+  vendorDefaultRateCents: Cents | null;
   locationName: string | null;
   locationAddress: string | null;
   locationPin: { lat: number; lng: number } | null;
@@ -895,8 +910,11 @@ export type JobAdmin = {
   /** A locked detail whose hold came inside the late cancellation window: canceling pays the people signed up. */
   latePay: boolean;
   lateCanceled: number;
-  /** Coordinators and admins: the detail's billed invoices, which Cancel detail may cancel with it. Empty for others. */
-  billedInvoices: Awaited<ReturnType<typeof billedInvoicesOf>>;
+  /**
+   * Coordinators and admins: the detail's billed invoices, which Cancel detail may cancel with it. Empty for others.
+   * `own`: an assistant coordinator's own invoice, which a coordinator or another assistant coordinator sends back.
+   */
+  billedInvoices: Array<Awaited<ReturnType<typeof billedInvoicesOf>>[number] & { own: boolean }>;
   /** Coordinators and admins: backup turns open now, soonest deadline first. Empty for others. */
   backupTurns: BackupTurnRow[];
   /** The detail's own turn length for every backup turn, in minutes; null uses the agency ranges. */
@@ -983,7 +1001,7 @@ async function requestDatesOf(tx: Tx, job: typeof jobs.$inferSelect, vendorMin: 
 export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<JobAdmin> {
   assertCan(actor, "job.update", { vendorId: await jobVendorId(tx, jobId) });
   const [row] = await tx
-    .select({ job: jobs, vendorName: vendors.name, hold: vendors.paymentHold, vendorMin: vendors.minimumBillableMinutes, locationName: vendorLocations.name, address: vendorLocations.address, lat: vendorLocations.lat, lng: vendorLocations.lng, typeName: sql<string>`(select name from job_types where id = ${jobs.typeId})` })
+    .select({ job: jobs, vendorName: vendors.name, hold: vendors.paymentHold, vendorMin: vendors.minimumBillableMinutes, vendorRate: vendors.defaultRateCents, locationName: vendorLocations.name, address: vendorLocations.address, lat: vendorLocations.lat, lng: vendorLocations.lng, typeName: sql<string>`(select name from job_types where id = ${jobs.typeId})` })
     .from(jobs)
     .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
     .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
@@ -997,7 +1015,7 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
     .where(livePositionsOf(jobId))
     .orderBy(asc(jobPositions.createdAt), asc(jobPositions.id));
   const people = await tx
-    .select({ a: assignments, name: users.name, position: positionTypes.name })
+    .select({ a: assignments, name: users.name, role: users.role, position: positionTypes.name })
     .from(assignments)
     .innerJoin(users, eq(users.id, assignments.userId))
     .innerJoin(jobPositions, eq(jobPositions.id, assignments.jobPositionId))
@@ -1007,8 +1025,15 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
   const holding: readonly string[] = HOLDING_STATUSES;
   // Every row, in sign-up order: a canceled row stays with how it ended; a later sign-up is its own row.
   // A deputy who manages the vendor is not staff: suspensions and departures read as plain cancellations.
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   const history = await signupHistory(tx, people.map(({ a }) => a), staff);
+  // An assistant coordinator is a deputy on their own record, and a deputy is not told why a restriction removed them.
+  const ownRestriction = (a: { userId: string; removalReason: string | null }) =>
+    a.userId === actor.userId && actsAsDeputyOnOwnRecord(actor.role) && isRestrictionRemoval(a.removalReason);
+  const historyOf = (a: { id: string; userId: string; removalReason: string | null }) => {
+    const h = history.get(a.id)!;
+    return ownRestriction(a) && h.ended ? { ...h, ended: { ...h.ended, reason: null } } : h;
+  };
   const offerLines = await giveawayHistory(tx, people.map(({ a }) => a.id));
   // An offer still open once the detail started has ended: the deputy works it.
   const offered = row.job.startAt.getTime() > Date.now() ? await openOffersOf(tx, people.filter(({ a }) => a.status === "signed_up").map(({ a }) => a.id)) : new Map<string, Date>();
@@ -1024,6 +1049,7 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
     vendorName: row.vendorName,
     vendorOnHold: row.hold,
     vendorMinimumMinutes: row.vendorMin,
+    vendorDefaultRateCents: row.vendorRate,
     locationName: row.locationName,
     locationAddress: row.address,
     locationPin: row.lat !== null && row.lng !== null ? { lat: row.lat, lng: row.lng } : null,
@@ -1042,18 +1068,20 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
       backups: people.filter((x) => x.a.jobPositionId === p.id && x.a.status === "backup").length,
       isIncidentCommander: ic,
     })),
-    roster: people.map(({ a, name, position }) => ({
+    roster: people.map(({ a, name, role, position }) => ({
       assignmentId: a.id,
       userId: a.userId,
       name,
       position,
       status: a.status,
+      // Only a coordinator or admin takes an assistant coordinator off a detail (owner decision 2026-12-11).
+      removable: isAgencyStaff(actor.role) || role !== "assistant_coordinator",
       requestedAt: a.requestedAt,
-      ...history.get(a.id)!,
+      ...historyOf(a),
       backupPosition: a.backupPosition,
       isIncidentCommander: a.isIncidentCommander,
       overrideReason: a.overrideReason,
-      removalReason: staff || !isPersonnelRemoval(a.removalReason) ? a.removalReason : null,
+      removalReason: (staff || !isPersonnelRemoval(a.removalReason)) && !ownRestriction(a) ? a.removalReason : null,
       offeredAt: offered.get(a.id) ?? null,
       offerLines: offerLines.get(a.id) ?? [],
     })),
@@ -1065,26 +1093,28 @@ export async function jobAdmin(actor: Actor, tx: Tx, jobId: string): Promise<Job
     locked,
     latePay: locked && !!hold && row.job.startAt.getTime() - hold.placedAt.getTime() <= settings.lateVendorCancelHours * HOUR_MS,
     lateCanceled: people.filter((x) => x.a.status === "late_canceled").length,
-    billedInvoices: actor.role === "coordinator" || actor.role === "admin" ? await billedInvoicesOf(tx, jobId) : [],
-    backupTurns: actor.role === "coordinator" || actor.role === "admin" ? await backupTurnsOf(tx, jobId) : [],
+    billedInvoices: isStaff(actor.role) ? (await billedInvoicesOf(tx, jobId)).map((b) => ({ ...b, own: actsAsDeputyOnOwnRecord(actor.role) && b.payeeUserId === actor.userId })) : [],
+    backupTurns: isStaff(actor.role) ? await backupTurnsOf(tx, jobId) : [],
     backupTurnMinutes: row.job.backupTurnMinutes,
-    authors: actor.role === "coordinator" || actor.role === "admin" ? await detailAuthors(tx, row.job) : null,
+    authors: isStaff(actor.role) ? await detailAuthors(tx, row.job) : null,
   };
 }
 
-export type VendorListRow = { id: string; name: string; active: boolean; paymentHold: boolean; contactName: string | null; upcoming: number };
+export type VendorListRow = { id: string; name: string; typeId: string | null; typeName: string | null; active: boolean; paymentHold: boolean; contactName: string | null; upcoming: number };
 
 export async function vendorDirectory(actor: Actor, tx: Tx, now: Date = new Date()): Promise<VendorListRow[]> {
   assertCan(actor, "vendor.manage");
   const rows = await tx
     .select({
       v: vendors,
+      typeName: vendorTypes.name,
       // Named in full: Drizzle leaves a one-table select's columns unqualified, and a bare "id" here would be j.id.
       upcoming: sql<number>`(select count(*)::int from jobs j where j.vendor_id = vendors.id and j.start_at > ${now.toISOString()}::timestamptz and j.state in ('scheduled','active','requested'))`,
     })
     .from(vendors)
+    .leftJoin(vendorTypes, eq(vendorTypes.id, vendors.typeId))
     .orderBy(asc(vendors.name));
-  return rows.map(({ v, upcoming }) => ({ id: v.id, name: v.name, active: v.active, paymentHold: v.paymentHold, contactName: v.contactName, upcoming }));
+  return rows.map(({ v, typeName, upcoming }) => ({ id: v.id, name: v.name, typeId: v.typeId, typeName, active: v.active, paymentHold: v.paymentHold, contactName: v.contactName, upcoming }));
 }
 
 export type VendorRecord = {
@@ -1097,9 +1127,19 @@ export type VendorRecord = {
   notes: Array<{ id: string; body: string; status: string; locationName: string | null; authorName: string; submittedAt: Date }>;
   payments: { overdueCents: Cents; waitingCents: Cents; pastIssues: number };
   holds: Array<{ placedAt: Date; reason: string | null; resolvedAt: Date | null; outcome: string | null }>;
-  restrictions: Array<{ id: string; userName: string; reason: string | null; placedBy: string | null; createdAt: Date }>;
+  /**
+   * `own`: the viewer's own restriction (an assistant coordinator), whose reason is kept from them as from any deputy.
+   */
+  restrictions: Array<{ id: string; userName: string; reason: string | null; placedBy: string | null; createdAt: Date; own: boolean }>;
   logins: Array<{ userId: string; name: string; email: string; lastSignInAt: Date | null; active: boolean }>;
 };
+
+/** The vendor form's Vendor type choices: the active types, plus `keepId` (the vendor's own type) if it was retired. */
+export async function vendorTypeChoices(actor: Actor, tx: Tx, keepId: string | null = null): Promise<Array<{ id: string; name: string }>> {
+  assertCan(actor, "vendor.manage");
+  const shown = keepId ? or(eq(vendorTypes.active, true), eq(vendorTypes.id, keepId)) : eq(vendorTypes.active, true);
+  return tx.select({ id: vendorTypes.id, name: vendorTypes.name }).from(vendorTypes).where(shown).orderBy(asc(vendorTypes.sortOrder), asc(vendorTypes.name));
+}
 
 /** Everything on a vendor's record, for coordinators and admins. Deputy notes stay staff-only. */
 export async function vendorRecord(actor: Actor, tx: Tx, vendorId: string, now: Date = new Date()): Promise<VendorRecord> {
@@ -1130,12 +1170,17 @@ export async function vendorRecord(actor: Actor, tx: Tx, vendorId: string, now: 
     .where(and(eq(invoices.vendorId, vendorId), ne(paymentIssues.status, "open")));
   const holds = await tx.select().from(vendorHolds).where(eq(vendorHolds.vendorId, vendorId)).orderBy(desc(vendorHolds.placedAt));
   const placer = sql<string | null>`(select name from users u where u.id = ${vendorRestrictions.createdBy})`;
-  const restrictions = await tx
-    .select({ id: vendorRestrictions.id, userName: users.name, reason: vendorRestrictions.reason, placedBy: placer, createdAt: vendorRestrictions.createdAt })
+  const restrictionRows = await tx
+    .select({ id: vendorRestrictions.id, userId: vendorRestrictions.userId, userName: users.name, reason: vendorRestrictions.reason, placedBy: placer, createdAt: vendorRestrictions.createdAt })
     .from(vendorRestrictions)
     .innerJoin(users, eq(users.id, vendorRestrictions.userId))
     .where(and(eq(vendorRestrictions.vendorId, vendorId), isNull(vendorRestrictions.liftedAt)))
     .orderBy(desc(vendorRestrictions.createdAt));
+  // An assistant coordinator is a deputy on their own record, and a deputy is not told why they were restricted.
+  const restrictions = restrictionRows.map(({ userId, ...r }) => {
+    const own = actsAsDeputyOnOwnRecord(actor.role) && userId === actor.userId;
+    return { ...r, reason: own ? null : r.reason, own };
+  });
   const logins = await tx
     .select({ userId: users.id, name: users.name, email: users.email, lastSignInAt: users.lastSignInAt, active: users.active })
     .from(vendorUsers)
@@ -1172,7 +1217,8 @@ export async function staffDirectory(actor: Actor, tx: Tx): Promise<Array<{ id: 
 }
 
 export type DetailFormOptions = {
-  vendors: Array<{ id: string; name: string; defaultRateCents: Cents | null; minimumBillableMinutes: number | null; paymentHold: boolean }>;
+  /** `notes` starts Notes for deputies on a new detail; null for a vendor manager, who never sees vendor notes. */
+  vendors: Array<{ id: string; name: string; defaultRateCents: Cents | null; minimumBillableMinutes: number | null; paymentHold: boolean; notes: string | null }>;
   locations: Array<{ id: string; vendorId: string; name: string; address: string | null }>;
   /** Active site contacts of every active vendor, offered in the Site contact dropdown. */
   contacts: Array<{ id: string; vendorId: string; name: string; phone: string }>;
@@ -1223,7 +1269,7 @@ export async function detailFormOptions(actor: Actor, tx: Tx, now: Date = new Da
     releaseByMonth[`${y}-${String(m).padStart(2, "0")}`] = releaseAt(agencyInstant(y, m, 1, 12, 0), s).toISOString();
   }
   return {
-    vendors: vendorRows.map((v) => ({ id: v.id, name: v.name, defaultRateCents: v.defaultRateCents, minimumBillableMinutes: v.minimumBillableMinutes, paymentHold: v.paymentHold })),
+    vendors: vendorRows.map((v) => ({ id: v.id, name: v.name, defaultRateCents: v.defaultRateCents, minimumBillableMinutes: v.minimumBillableMinutes, paymentHold: v.paymentHold, notes: managed ? null : v.notes })),
     locations,
     contacts,
     types,

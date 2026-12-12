@@ -7,9 +7,10 @@ import { assignments, invoiceBatches, invoiceEvents, invoices, jobs, users, vend
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { applyResponsibility, vendorEvent } from "@/domain/billing/payments";
 import { DomainError, NotFoundError, ValidationError } from "@/domain/errors";
-import { coordinatorAudience } from "@/domain/notifications/audiences";
+import { audienceFor } from "@/domain/notifications/audiences";
 import { emit } from "@/domain/notifications/notify";
 import { getSettings, type AgencySettings } from "@/domain/settings/settings";
 import { agencyDayKey } from "@/domain/time/agency-time";
@@ -24,7 +25,7 @@ import { renderBatchCoverPdf } from "@/lib/pdf/batch-cover-pdf";
 import { formatMoney, renderInvoicePdf } from "@/lib/pdf/invoice-pdf";
 import type { Storage } from "@/lib/storage";
 import type { Cents } from "../types";
-import { assertInvoiceEmailReady, invoiceSettingsProblem, refuseWhilePaused } from "./email";
+import { assertInvoiceEmailReady, invoiceSettingsProblem, refuseSendWhilePaused, refuseWhilePaused } from "./email";
 import { buildInvoicePdfData, formatInvoiceNumber, loadAgencyHeader, type Invoice } from "./invoices";
 import { effectiveSchedule, isSendDay, nextSendDay, queuedSendText, type ScheduleAnchors, type SendSchedule } from "./send-schedule";
 import { assertW9sAttachable, w9Mode, w9OutsideEmail } from "../w9/in-use";
@@ -101,7 +102,11 @@ export type SendBatchInput = {
   reason?: string;
 };
 
-export type SendBatchResult = { batchId: string; sent: number; held: number };
+/** An assistant coordinator never sends their own invoice (owner decision 10). */
+export const OWN_INVOICE_SEND = "A coordinator or another assistant coordinator sends your invoice.";
+
+/** `skipped`: invoices left queued for a reason the sender should read (an assistant coordinator's own). */
+export type SendBatchResult = { batchId: string; sent: number; held: number; skipped: Array<{ invoiceId: string; reason: string }> };
 
 /**
  * The batch day a queued invoice belongs to: the schedule's next send day on or after the day it was queued. The
@@ -320,20 +325,35 @@ export async function dueInvoiceBatches(tx: Tx, s: AgencySettings, now: Date): P
 }
 
 /**
+ * The batch's invoices this actor may send: an assistant coordinator's own invoice stays queued for someone else to
+ * send (listed as skipped), and one waiting on its detail goes only with `includeWaiting`.
+ */
+function sendableInvoices(actor: Actor, all: BatchInvoice[], includeWaiting: boolean | undefined): { skipped: Array<{ invoiceId: string; reason: string }>; eligible: BatchInvoice[] } {
+  const own = (i: BatchInvoice) => actsAsDeputyOnOwnRecord(actor.role) && i.payeeUserId === actor.userId;
+  const skipped = all.filter(own).map((i) => ({ invoiceId: i.id, reason: OWN_INVOICE_SEND }));
+  if (skipped.length === all.length) throw new ValidationError(OWN_INVOICE_SEND);
+  const eligible = all.filter((i) => !own(i) && (includeWaiting || !i.waiting));
+  if (eligible.length === 0) throw new ValidationError("Every invoice in this batch is waiting on its detail. Send them early with a reason, or wait.");
+  return { skipped, eligible };
+}
+
+/**
  * Sends one vendor's batch: every included invoice becomes sent at `now` (the vendor's response clock starts),
  * and one email goes to the vendor with a cover summary, each invoice PDF and the W-9s asked for. Sending before
  * the send day, or with details still waiting on deputies, needs a reason; it is kept on the batch and audited.
  */
 export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, input: SendBatchInput, now: Date = new Date()): Promise<SendBatchResult> {
   assertCan(actor, "invoice.review");
+  // Nothing is marked sent while outgoing email is paused. Before the vendor lock: the settings row is locked first,
+  // as saves lock it.
+  await refuseSendWhilePaused(tx);
   const [vendor] = await tx.select().from(vendors).where(eq(vendors.id, vendorId)).for("update");
   if (!vendor) throw new NotFoundError("Vendor not found.");
   const s = await getSettings(tx);
   const [batch] = await loadBatches(tx, s, now, vendorId);
   if (!batch) throw new ValidationError(`There are no invoices ready to send to ${vendor.name}.`);
 
-  const eligible = batch.invoices.filter((i) => input.includeWaiting || !i.waiting);
-  if (eligible.length === 0) throw new ValidationError("Every invoice in this batch is waiting on its detail. Send them early with a reason, or wait.");
+  const { skipped, eligible } = sendableInvoices(actor, batch.invoices, input.includeWaiting);
   const early = !batch.due || eligible.some((i) => i.waiting);
   const reason = input.reason?.trim() || null;
   if (early && !reason) throw new ValidationError("Give a reason for sending early.");
@@ -408,7 +428,7 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
     reason: reason ?? undefined,
   });
   await queueInvoiceBatchJob(tx, row.id);
-  return { batchId: row.id, sent: included.length, held: held.length };
+  return { batchId: row.id, sent: included.length, held: held.length, skipped };
 }
 
 /** A detail's own wait-for-all-deputies choice; null goes back to the agency setting. Audited. */
@@ -637,7 +657,7 @@ async function markBatchFailed(batchId: string, reason: string, summary: string)
       after: { emailStatus: "failed", reason, requeuedInvoiceIds: requeued.map((m) => m.id), keptSentInvoiceIds: reached.map((m) => m.id) },
     });
     const [v] = await tx.select({ name: vendors.name }).from(vendors).where(eq(vendors.id, batch.vendorId));
-    const recipients = [...new Set([...members.map((m) => m.payeeUserId), ...(await coordinatorAudience(tx))])];
+    const recipients = [...new Set([...members.map((m) => m.payeeUserId), ...(await audienceFor(tx, "invoice.email_failed"))])];
     await alertBestEffort(tx, `Invoice batch ${batchId}`, (sp) =>
       emit(sp, {
         recipients,
@@ -714,7 +734,7 @@ async function alertBatchNotMarked(batchId: string): Promise<void> {
   await withTx(async (tx) => {
     const [row] = await tx.select({ vendorId: vendors.id, vendorName: vendors.name }).from(invoiceBatches).innerJoin(vendors, eq(vendors.id, invoiceBatches.vendorId)).where(eq(invoiceBatches.id, batchId));
     await emit(tx, {
-      recipients: await coordinatorAudience(tx),
+      recipients: await audienceFor(tx, "invoice.email_failed"),
       type: "invoice.email_failed",
       title: `Invoices to ${row?.vendorName ?? "a vendor"} were emailed but are not marked sent`,
       body: "The vendor got the email, but it could not be recorded, so these invoices still show as being sent. Do not send them again.",
@@ -724,7 +744,7 @@ async function alertBatchNotMarked(batchId: string): Promise<void> {
 }
 
 /**
- * Daily tick. On a vendor's send day, when its batch is due, coordinators get one "Send invoices" alert listing
+ * Daily tick. On a vendor's send day, when its batch is due, the staff get one "Send invoices" alert listing
  * the vendors. Returns the number of vendor batches in the alert.
  */
 export async function invoiceBatchesDueTick(now: Date): Promise<number> {
@@ -737,7 +757,7 @@ export async function invoiceBatchesDueTick(now: Date): Promise<number> {
     await emit(
       tx,
       {
-        recipients: await coordinatorAudience(tx),
+        recipients: await audienceFor(tx, "invoice.batch_due"),
         type: "invoice.batch_due",
         title: "Invoices are ready to send",
         body: `${due.length} vendor ${due.length === 1 ? "batch is" : "batches are"} ready to review and send: ${names}.`,

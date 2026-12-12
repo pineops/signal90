@@ -1,3 +1,5 @@
+import type { Role } from "@/domain/actor";
+import { isStaff } from "@/domain/auth/roles";
 import type { NotificationType } from "./types";
 
 /**
@@ -6,15 +8,25 @@ import type { NotificationType } from "./types";
  * test keeps this complete: every email the app sends outside the notify path has an entry here.
  */
 
-export const RECIPIENT_GROUPS = ["vendor", "personnel", "staff"] as const;
+export const RECIPIENT_GROUPS = ["vendor", "personnel", "assistant", "coordinator", "admin"] as const;
 export type RecipientGroup = (typeof RECIPIENT_GROUPS)[number];
-export const GROUP_LABEL: Record<RecipientGroup, string> = { vendor: "Vendors", personnel: "Deputies and personnel", staff: "Coordinators and admins" };
+export const GROUP_LABEL: Record<RecipientGroup, string> = {
+  vendor: "Vendors",
+  personnel: "Deputies and personnel",
+  assistant: "Assistant coordinators",
+  coordinator: "Coordinators",
+  admin: "Admins",
+};
+/** The office staff groups, one per staff role. */
+export const STAFF_GROUPS = ["assistant", "coordinator", "admin"] as const;
+export type StaffGroup = (typeof STAFF_GROUPS)[number];
+const isStaffGroup = (group: string): group is StaffGroup => (STAFF_GROUPS as readonly string[]).includes(group);
 
 const CHANNELS = ["email", "push"] as const;
 export type Channel = (typeof CHANNELS)[number];
 
 export const CATEGORIES = ["Details", "Sign-ups", "Billing and invoices", "Payments", "Vendor requests", "Ops plans", "Messages", "Account", "Server"] as const;
-type Category = (typeof CATEGORIES)[number];
+export type Category = (typeof CATEGORIES)[number];
 
 /** Emails sent outside the notify path: no inbox row, no push. */
 type EmailOnlyKey =
@@ -51,9 +63,10 @@ export type CatalogEntry = {
 };
 
 const P = ["personnel"] as const;
-const S = ["staff"] as const;
-const PS = ["personnel", "staff"] as const;
-const ALL = ["vendor", "personnel", "staff"] as const;
+const STAFF = STAFF_GROUPS;
+const PS = ["personnel", ...STAFF] as const;
+const ALL = ["vendor", "personnel", ...STAFF] as const;
+const ADMINS = ["admin"] as const;
 
 export const CATALOG: Record<CatalogKey, CatalogEntry> = {
   // Details
@@ -76,10 +89,10 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
   "job.locked": { category: "Details", label: "Detail locked", description: "A vendor's payment hold locks a detail someone is on.", groups: P },
   "job.unlocked": { category: "Details", label: "Detail unlocked", description: "A vendor's payment hold is lifted on a detail someone is on.", groups: P },
   "job.late_cancel_waived": { category: "Details", label: "Late cancellation pay waived", description: "A coordinator waives the late cancellation pay on a canceled detail.", groups: P },
-  "deputyNote.submitted": { category: "Details", label: "Deputy note submitted", description: "A deputy submits a note about a vendor or location for review.", groups: S },
+  "deputyNote.submitted": { category: "Details", label: "Deputy note submitted", description: "A deputy submits a note about a vendor or location for review.", groups: STAFF },
   "deputyNote.approved": { category: "Details", label: "Deputy note approved", description: "A coordinator approves the note a person submitted.", groups: P },
   "deputyNote.denied": { category: "Details", label: "Deputy note denied", description: "A coordinator denies the note a person submitted.", groups: P },
-  "signup_request.new": { category: "Details", label: "Sign-up request", description: "A deputy asks to sign up for a spot that only their shift, the rest rule or a missing flag blocks.", groups: S },
+  "signup_request.new": { category: "Details", label: "Sign-up request", description: "A deputy asks to sign up for a spot that only their shift, the rest rule or a missing flag blocks.", groups: STAFF },
   "signup_request.approved": { category: "Details", label: "Sign-up request approved", description: "A coordinator approves the person's sign-up request and signs them up.", groups: P },
   "signup_request.denied": { category: "Details", label: "Sign-up request denied", description: "A coordinator denies the person's sign-up request.", groups: P },
   "signup_request.ended": {
@@ -115,13 +128,13 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
   "billing.lock_overridden": { category: "Billing and invoices", label: "Billing lock lifted", description: "A coordinator lifts a person's billing lock for a time.", groups: P },
   "invoice.edited": { category: "Billing and invoices", label: "Invoice edited", description: "A coordinator edits the person's invoice.", groups: P },
   "invoice.returned": { category: "Billing and invoices", label: "Invoice sent back", description: "A coordinator sends the person's invoice back to fix and bill again.", groups: P },
-  "invoice.review_waiting": { category: "Billing and invoices", label: "Invoice waiting for review", description: "A billed invoice is held for a coordinator's review.", groups: S },
-  "invoice.batch_due": { category: "Billing and invoices", label: "Invoice batch due", description: "Batched invoices for a vendor are due to send today.", groups: S },
+  "invoice.review_waiting": { category: "Billing and invoices", label: "Invoice waiting for review", description: "A billed invoice is held for a coordinator's review.", groups: STAFF },
+  "invoice.batch_due": { category: "Billing and invoices", label: "Invoice batch due", description: "Batched invoices for a vendor are due to send today.", groups: STAFF },
   "invoice.email_failed": { category: "Billing and invoices", label: "Invoice email failed", description: "An invoice could not be emailed to the vendor.", groups: PS },
   // Server
-  "server.backup_overdue": { category: "Server", label: "Backup overdue", description: "No backup has finished on the server in the last 26 hours. Goes to admins.", groups: S, locked: "A missed backup must always reach the admins.", note: "Always sent." },
-  "server.disk_low": { category: "Server", label: "Server disk nearly full", description: "Less than 10 percent of the server's disk is free. Goes to admins.", groups: S, locked: "A full disk must always reach the admins.", note: "Always sent." },
-  "settings.email_incomplete": { category: "Billing and invoices", label: "Email settings incomplete", description: "Invoices cannot be sent because the email settings are not finished.", groups: S },
+  "server.backup_overdue": { category: "Server", label: "Backup overdue", description: "No backup has finished on the server in the last 26 hours. Goes to admins.", groups: ADMINS, locked: "A missed backup must always reach the admins.", note: "Always sent." },
+  "server.disk_low": { category: "Server", label: "Server disk nearly full", description: "Less than 10 percent of the server's disk is free. Goes to admins.", groups: ADMINS, locked: "A full disk must always reach the admins.", note: "Always sent." },
+  "settings.email_incomplete": { category: "Billing and invoices", label: "Email settings incomplete", description: "Invoices cannot be sent because the email settings are not finished.", groups: STAFF },
   "invoice.delivery": {
     category: "Billing and invoices",
     label: "Invoice to the vendor",
@@ -133,7 +146,7 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
 
   // Payments
   "invoice.vendor_paid": { category: "Payments", label: "Vendor reports paid", description: "The vendor marks the person's invoice paid; the person confirms when the money arrives.", groups: P },
-  "payment_issue.opened": { category: "Payments", label: "Payment issue opened", description: "A deputy reports an invoice as not paid.", groups: S },
+  "payment_issue.opened": { category: "Payments", label: "Payment issue opened", description: "A deputy reports an invoice as not paid.", groups: STAFF },
   "payment_issue.waiting_on": {
     category: "Payments",
     label: "Payment issue waiting on you",
@@ -143,7 +156,7 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
     note: "Vendors get it by email at their billing addresses.",
   },
   "payment_issue.closed": { category: "Payments", label: "Payment issue closed", description: "A payment issue the person opened is closed.", groups: P },
-  "payment_issue.overdue": { category: "Payments", label: "Payment issue overdue", description: "An invoice has been with the coordinators past their response time.", groups: S },
+  "payment_issue.overdue": { category: "Payments", label: "Payment issue overdue", description: "An invoice has been with the coordinators past their response time.", groups: STAFF },
   "invoice.vendor_payment_reminder": {
     category: "Payments",
     label: "Payment reminder to the vendor",
@@ -159,11 +172,11 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
     groups: ["vendor"],
     emailOnly: true,
   },
-  "payment.issue_opened": { category: "Payments", label: "Payment issue opened", description: "Not sent at present.", groups: S, unused: true },
+  "payment.issue_opened": { category: "Payments", label: "Payment issue opened", description: "Not sent at present.", groups: STAFF, unused: true },
 
   // Vendor requests
-  "vendor.request_submitted": { category: "Vendor requests", label: "Vendor request submitted", description: "A vendor submits a new detail request.", groups: S },
-  "vendor.request_edited": { category: "Vendor requests", label: "Vendor request edited", description: "A vendor edits a request or a scheduled detail.", groups: S },
+  "vendor.request_submitted": { category: "Vendor requests", label: "Vendor request submitted", description: "A vendor submits a new detail request.", groups: STAFF },
+  "vendor.request_edited": { category: "Vendor requests", label: "Vendor request edited", description: "A vendor edits a request or a scheduled detail.", groups: STAFF },
   "vendor.request_decided": { category: "Vendor requests", label: "Request decided", description: "A coordinator approves or declines the vendor's request or change.", groups: ["vendor"] },
   "job.cancel_request_decided": {
     category: "Vendor requests",
@@ -171,7 +184,7 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
     description: "A coordinator approves or declines the cancellation a deputy who manages the vendor asked for, or it is closed because the detail was canceled or reactivated.",
     groups: P,
   },
-  "vendor.contract_expiring": { category: "Vendor requests", label: "Vendor contract expiring", description: "A vendor's contract expires soon.", groups: S },
+  "vendor.contract_expiring": { category: "Vendor requests", label: "Vendor contract expiring", description: "A vendor's contract expires soon.", groups: STAFF },
 
   // Ops plans
   "ops_plan.due_soon": { category: "Ops plans", label: "Ops plan due soon", description: "A detail's ops plan is due soon and not submitted.", groups: PS },
@@ -179,7 +192,7 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
   "ops_plan.submitted": { category: "Ops plans", label: "Ops plan submitted", description: "An ops plan is submitted for review.", groups: PS },
   "ops_plan.resubmitted": { category: "Ops plans", label: "Ops plan resubmitted", description: "A revised ops plan is submitted for review.", groups: PS },
   "ops_plan.review_waiting": { category: "Ops plans", label: "Ops plan waiting for review", description: "A submitted ops plan has not been reviewed, once a day.", groups: PS },
-  "ops_plan.no_reviewers": { category: "Ops plans", label: "No ops plan reviewers", description: "An ops plan was submitted and no reviewer can review it.", groups: S },
+  "ops_plan.no_reviewers": { category: "Ops plans", label: "No ops plan reviewers", description: "An ops plan was submitted and no reviewer can review it.", groups: STAFF },
   "ops_plan.agreed": { category: "Ops plans", label: "Ops plan agreed", description: "A reviewer agrees to an ops plan.", groups: PS },
   "ops_plan.denied": { category: "Ops plans", label: "Ops plan denied", description: "A reviewer denies an ops plan; the submitter revises it.", groups: P },
   "ops_plan.due": { category: "Ops plans", label: "Ops plan due", description: "Not sent at present.", groups: PS, unused: true },
@@ -192,10 +205,10 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
     category: "Account",
     label: "Email server replaced",
     description: "Someone replaced the saved email server from the server's command line (setup-email --replace).",
-    groups: S,
+    groups: ADMINS,
     locked: "A different email server could read sign-in codes and reset links.",
   },
-  "settings.test_email": { category: "Account", label: "Test email", description: "Sent to an admin who tests the email settings.", groups: S, emailOnly: true, locked: "Sent only when an admin asks for it." },
+  "settings.test_email": { category: "Account", label: "Test email", description: "Sent to an admin who tests the email settings.", groups: ADMINS, emailOnly: true, locked: "Sent only when an admin asks for it." },
   "message.received": {
     category: "Messages",
     label: "Message received",
@@ -217,7 +230,7 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
     inAppOnly: "Suspensions are a personnel matter, so this is never emailed or pushed.",
   },
   "w9.approved": { category: "Account", label: "W-9 approved", description: "Staff approve the W-9 the person or staff uploaded.", groups: P, note: "Never sent to vendors." },
-  "shift_request.new": { category: "Account", label: "Shift request", description: "A deputy asks for a shift team and shift time, or a change of shift.", groups: S },
+  "shift_request.new": { category: "Account", label: "Shift request", description: "A deputy asks for a shift team and shift time, or a change of shift.", groups: STAFF },
   "shift_request.approved": { category: "Account", label: "Shift request approved", description: "A coordinator approves the person's shift request and sets their shift.", groups: P },
   "shift_request.denied": { category: "Account", label: "Shift request denied", description: "A coordinator denies the person's shift request.", groups: P },
   "shift_request.ended": {
@@ -226,7 +239,7 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
     description: "The person's shift request ends because a coordinator set their shift, the team or shift time was removed, or their account was turned off or is no longer a deputy's.",
     groups: P,
   },
-  "hire_date_request.new": { category: "Account", label: "Date of hire to approve", description: "A deputy enters their date of hire for approval.", groups: S },
+  "hire_date_request.new": { category: "Account", label: "Date of hire to approve", description: "A deputy enters their date of hire for approval.", groups: STAFF },
   "hire_date_request.approved": { category: "Account", label: "Date of hire approved", description: "A coordinator approves the date of hire the person entered.", groups: P },
   "hire_date_request.denied": { category: "Account", label: "Date of hire denied", description: "A coordinator denies the date of hire the person entered. They can enter it again.", groups: P },
   "hire_date_request.ended": {
@@ -239,7 +252,7 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
   "w9.rejected": { category: "Account", label: "W-9 not approved", description: "Staff reject a W-9, with the reason and a link to upload a new one.", groups: P, note: "Never sent to vendors." },
   "w9.renewal_requested": { category: "Account", label: "New W-9 requested", description: "Staff ask the person for a new W-9 by a due date.", groups: P, note: "Never sent to vendors." },
   "w9.renewal_reminder": { category: "Account", label: "New W-9 due soon", description: "A requested W-9 is still missing a week before, and the day before, the due date.", groups: P, note: "Never sent to vendors." },
-  "access_review.reminder": { category: "Account", label: "Access review reminder", description: "The yearly access review still has accounts to decide.", groups: S },
+  "access_review.reminder": { category: "Account", label: "Access review reminder", description: "The yearly access review still has accounts to decide.", groups: ["coordinator", ...ADMINS] },
 };
 
 /** The channels a group can get for this type: vendors and email-only types get email only. */
@@ -249,13 +262,21 @@ export function channelsFor(entry: CatalogEntry, group: RecipientGroup): readonl
   return CHANNELS;
 }
 
-/** The group a recipient counts in for this type. Staff on a detail get detail alerts as personnel. */
-export function groupFor(role: "admin" | "coordinator" | "personnel" | "vendor", entry: CatalogEntry): RecipientGroup {
+/** A role's own group: assistant coordinators are Assistant coordinators, every other role its own name. */
+export function groupOfRole(role: Role): RecipientGroup {
+  return role === "assistant_coordinator" ? "assistant" : role;
+}
+
+/**
+ * The group a recipient counts in for this type. Staff on a detail get detail alerts as personnel. A deputy who
+ * manages a vendor gets the staff-only vendor alerts under the Coordinators switches.
+ */
+export function groupFor(role: Role, entry: CatalogEntry): RecipientGroup {
   if (role === "vendor") return "vendor";
-  const staff = role === "admin" || role === "coordinator";
-  if (staff && entry.groups.includes("staff")) return "staff";
+  const own = groupOfRole(role);
+  if (isStaff(role) && entry.groups.includes(own)) return own;
   if (entry.groups.includes("personnel")) return "personnel";
-  return "staff";
+  return isStaff(role) ? own : "coordinator";
 }
 
 /** Stored agency choices: type, then group, then channel. Anything missing is on. */
@@ -274,6 +295,102 @@ export function listedTypes(w9s: boolean): Array<[CatalogKey, CatalogEntry]> {
 /** Stored switches without the W-9 ones, to list while W-9s are off. Nothing stored changes. */
 export function withoutW9Alerts(stored: AgencyChannels): AgencyChannels {
   return Object.fromEntries(Object.entries(stored).filter(([key]) => !isW9Alert(key)));
+}
+
+/** The single group coordinators and admins had before assistant coordinators (0.18.0). */
+const LEGACY_STAFF = "staff";
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Switches stored under the old single staff group (0.18.0), moved to the staff groups as they are read: `staff`
+ * applies to each staff group the type lists, and is dropped where the type lists none. Next to a staff group named
+ * for the same type, `staff` is ignored; an empty one (0.18.0 stored it as sent) holds no switch and does not count. Anything else is left as it is, for the checks to refuse. A save checks a
+ * sent `staff` against what is stored first (`legacyStaffOnSave`).
+ */
+export function expandLegacyStaff(patch: AgencyChannels): AgencyChannels {
+  if (!isObject(patch)) return patch;
+  return Object.fromEntries<unknown>(
+    Object.entries(patch as Record<string, unknown>).map(([key, groups]) => {
+      const entry = (CATALOG as Record<string, CatalogEntry | undefined>)[key];
+      if (!entry || !isObject(groups) || !isObject(groups[LEGACY_STAFF])) return [key, groups];
+      const { [LEGACY_STAFF]: staff, ...rest } = groups;
+      if (Object.entries(rest).some(([g, v]) => isStaffGroup(g) && !(isObject(v) && !Object.keys(v).length))) return [key, rest];
+      return [key, { ...rest, ...Object.fromEntries(entry.groups.filter(isStaffGroup).map((g) => [g, { ...staff }])) }];
+    }),
+  ) as AgencyChannels;
+}
+
+/** What 0.18.0 called the staff group, for its messages. */
+const LEGACY_STAFF_LABEL = "Coordinators and admins";
+
+type GroupSwitches = Record<string, Record<string, unknown>>;
+
+/**
+ * One channel of a sent `staff` value, applied to the staff groups in `out` that have the channel. Sent next to a
+ * staff group's value for the channel and equal to the value a read gives (on only when every such group is stored
+ * on), it is that read-only value sent back and is ignored; sent alone, it always applies. A staff group sent with it
+ * keeps `staff` when unchanged from storage; changed to the other value, it is refused.
+ */
+function applyStaffChannel(entry: CatalogEntry, stored: GroupSwitches, out: GroupSwitches, channel: string, on: unknown): string | null {
+  const having = entry.groups.filter(isStaffGroup).filter((g) => (channelsFor(entry, g) as readonly string[]).includes(channel));
+  if (!having.length) return `${entry.label} has no ${channel} for ${LEGACY_STAFF_LABEL}.`;
+  const storedOn = (g: StaffGroup) => stored[g]?.[channel] ?? true;
+  const echo = having.some((g) => out[g]?.[channel] !== undefined) && on === having.every((g) => storedOn(g) !== false);
+  if (echo) return null;
+  for (const g of having) {
+    const sent = out[g]?.[channel];
+    if (sent !== undefined && sent !== storedOn(g) && sent !== on) {
+      return `${entry.label}: the ${channel} switch sent for ${GROUP_LABEL[g]} does not match the one sent for ${LEGACY_STAFF_LABEL}. Send one of them.`;
+    }
+    out[g] = { ...out[g], [channel]: on };
+  }
+  return null;
+}
+
+/**
+ * A save's switches with the old single staff group (0.18.0) moved to the staff groups, checked against what is
+ * stored: per channel, `staff` sets every staff group the type lists with that channel (see `applyStaffChannel`), and
+ * is refused where no staff group has the channel, as 0.18.0 refused it. Anything else is left as it is, for the
+ * checks to refuse. The patch to save, or why it cannot be saved.
+ */
+export function legacyStaffOnSave(sent: AgencyChannels, stored: AgencyChannels): { patch: AgencyChannels } | { problem: string } {
+  if (!isObject(sent)) return { patch: sent };
+  const patch: Record<string, unknown> = {};
+  for (const [key, groups] of Object.entries(sent as Record<string, unknown>)) {
+    const entry = (CATALOG as Record<string, CatalogEntry | undefined>)[key];
+    if (!entry || !isObject(groups) || !isObject(groups[LEGACY_STAFF])) {
+      patch[key] = groups;
+      continue;
+    }
+    const { [LEGACY_STAFF]: staff, ...rest } = groups as GroupSwitches;
+    const out: GroupSwitches = { ...rest };
+    for (const [channel, on] of Object.entries(staff)) {
+      const problem = applyStaffChannel(entry, (stored[key] ?? {}) as GroupSwitches, out, channel, on);
+      if (problem) return { problem };
+    }
+    patch[key] = out;
+  }
+  return { patch: patch as AgencyChannels };
+}
+
+/**
+ * The switches as the API lists them: next to the staff groups, a read-only `staff` value per type for callers from
+ * before the split. A channel is listed when a staff group stores it, and is on only when every staff group that has
+ * that channel for the type is on. Sent back unchanged it changes nothing.
+ */
+export function withLegacyStaff(channels: AgencyChannels): AgencyChannels {
+  return Object.fromEntries(
+    Object.entries(channels).map(([key, groups]) => {
+      const entry = (CATALOG as Record<string, CatalogEntry | undefined>)[key];
+      if (!entry || !groups) return [key, groups];
+      const staff: Partial<Record<Channel, boolean>> = {};
+      for (const channel of CHANNELS) {
+        const having = entry.groups.filter(isStaffGroup).filter((g) => channelsFor(entry, g).includes(channel));
+        if (having.some((g) => groups[g]?.[channel] !== undefined)) staff[channel] = having.every((g) => groups[g]?.[channel] !== false);
+      }
+      return [key, Object.keys(staff).length ? { ...groups, [LEGACY_STAFF]: staff } : groups];
+    }),
+  );
 }
 
 /** Whether the agency lets this channel go to this group for this type. Locked types are always on. */

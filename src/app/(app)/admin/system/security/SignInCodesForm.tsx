@@ -10,6 +10,7 @@ import { saveSignInCodesAction, type SignInCodes } from "../_system/actions";
 
 const ROLES = [
   { key: "coordinator", label: "Coordinators" },
+  { key: "assistant_coordinator", label: "Assistant coordinators" },
   { key: "personnel", label: "Deputies" },
   { key: "vendor", label: "Vendors" },
 ] as const;

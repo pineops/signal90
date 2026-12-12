@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-09",
+  "capturedAt": "2026-12-11",
   "source": "staging",
   "shots": [
     {
@@ -721,6 +721,24 @@
       "size": "desktop",
       "width": 1280,
       "height": 800
+    },
+    {
+      "file": "coordinator-admin/42-assistant-coordinators-1-desktop.webp",
+      "source": "staging",
+      "role": "assistant_coordinator",
+      "path": "/admin",
+      "size": "desktop",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "coordinator-admin/42-assistant-coordinators-2-desktop.webp",
+      "source": "staging",
+      "role": "coordinator",
+      "path": "/admin/users/01a265ba-88eb-7e76-b39f-34826da1f0ac",
+      "size": "desktop",
+      "width": 618,
+      "height": 292
     },
     {
       "file": "deputy/01-signing-in-1-desktop.webp",

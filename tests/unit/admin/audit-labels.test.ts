@@ -12,5 +12,7 @@ describe("audit labels", () => {
     expect(auditLabel("settings.time_zone")).toBe("Time zone changed");
     expect(auditLabel("auth.ip_block")).toBe("Address blocked after failed sign-ins");
     expect(auditLabel("auth.ip_block_lift")).toBe("Address block lifted early");
+    expect(auditLabel("billing.lock_override_end")).toBe("Billing lock lift ended");
+    expect(auditLabel("billing.lock_override_shorten")).toBe("Billing lock lift shortened");
   });
 });

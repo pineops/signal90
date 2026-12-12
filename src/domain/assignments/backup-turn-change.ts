@@ -4,6 +4,7 @@ import { assignments, jobPositions, jobs, spotOffers } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { jobHref } from "../links";
 import { emit } from "../notifications/notify";
@@ -20,7 +21,7 @@ const FIRST_COME_BEGUN = "First come has begun on this detail, so backups get no
  * Checked before anything is read or locked.
  */
 function assertStaff(actor: Actor): void {
-  if (actor.role !== "coordinator" && actor.role !== "admin") throw new ForbiddenError("Only coordinators and admins change a backup turn.");
+  if (!isStaff(actor.role)) throw new ForbiddenError("Only coordinators, assistant coordinators and admins change a backup turn.");
 }
 
 /** The people an offer is to: its one backup (in order), or every backup on the position (all at once). */

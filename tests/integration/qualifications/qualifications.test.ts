@@ -1,8 +1,9 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { useTestDb } from "../../setup/test-db";
 import { makeUser } from "../users/helpers";
-import { auditLog, qualifications, userQualifications } from "@/db/schema";
+import { auditLog, qualificationRequests, qualifications, userQualifications } from "@/db/schema";
 import { seed } from "@/db/seed";
 import type { Actor } from "@/domain/actor";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
@@ -167,5 +168,29 @@ describe("qualifications", () => {
     await run((tx) => decideQualificationRequest(coord, tx, again.id, { approve: true }));
     expect((await flags())[k9]).toMatchObject({ state: "held" });
     await expect(run((tx) => myFlags(vendor, tx))).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  test("two coordinators deciding one request at once: the second is refused and only one decision is audited", async () => {
+    const { db } = get();
+    const me = (await makeUser(db, "personnel", "flags-race@example.test")).actor;
+    const coord2 = (await makeUser(db, "coordinator", "coord2@example.test")).actor;
+    const req = await run((tx) => requestQualification(me, tx, motors));
+    let second: Promise<unknown> | undefined;
+    await db.transaction(async (tx) => {
+      await decideQualificationRequest(coord, tx, req.id, { approve: true });
+      // The second decision starts while the first is not yet committed, then waits on the request's lock.
+      second = db.transaction((t2) => decideQualificationRequest(coord2, t2, req.id, { approve: false, reason: "No" }));
+      await waitForLockWaits(db);
+    });
+    const err = await second!.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(RuleViolation);
+    expect((err as Error).message).toBe("This request was already decided.");
+    const [row] = await db.select().from(qualificationRequests).where(eq(qualificationRequests.id, req.id));
+    expect(row).toMatchObject({ status: "approved", decidedBy: coord.userId });
+    const audits = await db.select().from(auditLog).where(eq(auditLog.entityId, req.id));
+    expect(audits.map((a) => a.action)).toEqual(["qualification_request.create", "qualification_request.approve"]);
   });
 });

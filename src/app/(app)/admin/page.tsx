@@ -19,6 +19,10 @@ import { w9Mode, type W9Mode } from "@/domain/w9/in-use";
 import { pendingW9Reviews } from "@/domain/w9/w9";
 import { PROVIDER_LABEL } from "./system/labels";
 import { reminderSummary } from "@/domain/jobs/reminder-choices";
+import { isAgencyStaff } from "@/domain/auth/roles";
+import { offSwitchCount } from "@/domain/notifications/off-switches";
+import type { Actor } from "@/domain/actor";
+import type { Tx } from "@/db/client";
 
 export const metadata: Metadata = { title: "Management" };
 
@@ -84,16 +88,70 @@ function emailLink(problem: ReturnType<typeof emailConfigProblem>, email: Awaite
   return { ...link, meta: `${PROVIDER_LABEL[email.provider]}, sending as ${email.from}`, flag: <Chip tone="success">Ready</Chip> };
 }
 
+/** The W-9 counts the W-9s tile shows: waiting for review, and open requests not yet past due. */
+async function w9Counts(actor: Actor, tx: Tx): Promise<{ pending: number; open: number }> {
+  return { pending: (await pendingW9Reviews(tx)).length, open: (await listW9Requests(actor, tx)).filter((r) => !r.overdue && r.counts.done < r.total).length };
+}
+
+/** The Users and Special flags tiles, shared by both views. */
+function peopleLinks(users: Awaited<ReturnType<typeof userDirectory>>, flags: Awaited<ReturnType<typeof flagOverview>>): { users: Link; flags: Link } {
+  const active = users.filter((u) => u.active);
+  return {
+    users: { title: "Users", href: "/admin/users", meta: usersMeta(active.length, active.filter((u) => u.suspended).length) },
+    flags: {
+      title: "Special flags",
+      href: "/admin/flags",
+      meta: plural(flags.flags.filter((f) => f.active).length, "flag"),
+      flag: flags.requests.length ? <Chip tone="attention">{plural(flags.requests.length, "request")} waiting</Chip> : undefined,
+    },
+  };
+}
+
+const OPS_PLANS: Link = { title: "Ops plans", href: "/coordinate/ops-plans", meta: "Plans overdue or waiting for review, and the library of past plans" };
+
+/**
+ * An assistant coordinator's Management page (owner decision 3): only the pages they use for their work, with only
+ * the data those tiles need.
+ */
+async function AssistantManagement({ actor }: Readonly<{ actor: Actor }>) {
+  const data = await withTx(async (tx) => ({
+    settings: await getSettings(tx),
+    users: await userDirectory(actor, tx),
+    flags: await flagOverview(actor, tx),
+    w9: await w9Counts(actor, tx),
+    presets: (await listNotePresets(actor, tx)).filter((r) => r.active).length,
+  }));
+  const people = peopleLinks(data.users, data.flags);
+  return (
+    <div className="flex flex-col gap-4.5">
+      <PageTitle sub="People and records you look after. Every change is kept in the audit log.">Management</PageTitle>
+      <div className="grid items-start gap-6 md:grid-cols-2">
+        <Group
+          title="People and records"
+          links={[
+            people.users,
+            people.flags,
+            ...w9Links(w9Mode(data.settings), data.w9),
+            { title: "Note presets", href: "/admin/note-presets", meta: countMeta(data.presets, "preset") },
+            OPS_PLANS,
+          ]}
+        />
+      </div>
+    </div>
+  );
+}
+
 /** Every rule, list and person the agency manages, each with its current state in one line. */
 export default async function ManagementPage() {
   const actor = await managementActor();
+  if (!isAgencyStaff(actor.role)) return <AssistantManagement actor={actor} />;
   const data = await withTx(async (tx) => ({
     settings: await getSettings(tx),
     users: await userDirectory(actor, tx),
     flags: await flagOverview(actor, tx),
     review: await accessReviewOverview(actor, tx),
     ranks: await listRanks(tx),
-    w9: { pending: (await pendingW9Reviews(tx)).length, open: (await listW9Requests(actor, tx)).filter((r) => !r.overdue && r.counts.done < r.total).length },
+    w9: await w9Counts(actor, tx),
     seasons: await listSeasons(actor, tx),
     counts: {
       positions: (await listPositionTypes(actor, tx)).filter((r) => r.active).length,
@@ -107,12 +165,11 @@ export default async function ManagementPage() {
     },
   }));
   const { settings: s, users, flags, review, ranks, seasons, counts, w9 } = data;
-  const active = users.filter((u) => u.active);
-  const suspended = active.filter((u) => u.suspended).length;
+  const people = peopleLinks(users, flags);
   const ladder = ladderHighestFirst(ranks).filter((r) => r.active).map((r) => r.name);
   const outside = ranks.filter((r) => r.active && !r.inLadder).map((r) => r.name);
   const reviewers = s.opsPlanReviewerUserIds.length;
-  const offSwitches = Object.values(s.notificationChannels).flatMap((g) => Object.values(g ?? {}).flatMap((c) => Object.values(c ?? {}))).filter((on) => on === false).length;
+  const offSwitches = offSwitchCount(s.notificationChannels);
   const emailProblem = emailConfigProblem(s.email);
   const [mm, dd] = s.accessReviewMonthDay.split("-").map(Number);
   const reviewDate = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(Date.UTC(2024, mm - 1, dd)));
@@ -126,14 +183,9 @@ export default async function ManagementPage() {
           <Group
             title="People"
             links={[
-              { title: "Users", href: "/admin/users", meta: usersMeta(active.length, suspended) },
+              people.users,
               { title: "Ranks", href: "/admin/ranks", meta: ranksMeta(ladder, outside) },
-              {
-                title: "Special flags",
-                href: "/admin/flags",
-                meta: plural(flags.flags.filter((f) => f.active).length, "flag"),
-                flag: flags.requests.length ? <Chip tone="attention">{plural(flags.requests.length, "request")} waiting</Chip> : undefined,
-              },
+              people.flags,
               ...w9Links(w9Mode(s), w9),
               {
                 title: "Access review",
@@ -183,9 +235,9 @@ export default async function ManagementPage() {
               { title: "Agency profile", href: "/admin/agency", meta: `${s.agency.name}${s.agency.logoFileId ? ", with logo" : ", no logo yet"}` },
               { title: "Notifications", href: "/admin/settings/notifications", meta: offSwitches ? `${plural(offSwitches, "switch", "switches")} turned off` : "Every email and push is on" },
               { title: "Map", href: "/admin/settings/map", meta: `Opens at ${s.mapDefaultCenter.lat}, ${s.mapDefaultCenter.lng}` },
-              { title: "What's new", href: "/admin/settings/updates", meta: s.deputiesSeeWhatsNew ? "Deputies see the update banner and What's new" : "Only coordinators and admins see What's new" },
+              { title: "What's new", href: "/admin/settings/updates", meta: s.deputiesSeeWhatsNew ? "Deputies see the update banner and What's new" : "Deputies do not see the update banner or What's new" },
               { title: "Audit log", href: "/admin/audit", meta: "Every change, newest first" },
-              { title: "Ops plans", href: "/coordinate/ops-plans", meta: "Plans overdue or waiting for review, and the library of past plans" },
+              OPS_PLANS,
               { title: "Files", href: "/admin/files", meta: "Stored documents, contracts and ops plans. Delete those no longer needed" },
             ]}
           />

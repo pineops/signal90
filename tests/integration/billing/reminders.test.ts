@@ -5,13 +5,14 @@ import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { and, desc, eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { setupFixture, HOUR } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { assignments, auditLog, billingLockOverrides, invoices, jobs, notifications, paymentIssues, paymentMethods, users, vendorHolds, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { eligibilityFor } from "@/domain/assignments/signup";
 import { billAssignment } from "@/domain/billing/bill";
-import { loadUnbilled, lockedPeople, overrideBillingLock, realBillingLockReader } from "@/domain/billing/lock";
+import { endBillingLockOverride, liftedLocks, loadUnbilled, lockedPeople, overrideBillingLock, realBillingLockReader } from "@/domain/billing/lock";
 import { applyResponsibility, markPaid } from "@/domain/billing/payments";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { createInvoice } from "@/domain/invoices/invoices";
@@ -243,6 +244,101 @@ describe("billing lock, overrides and reminders", () => {
       // the short one has expired but the long one is still the newest unexpired
       expect((await lock(p.userId, new Date(AFTER.getTime() + 2 * HOUR))).locked).toBe(false);
       expect((await lock(p.userId, new Date(AFTER.getTime() + 11 * DAY))).locked).toBe(true);
+    });
+  });
+
+  describe("ending or shortening a lift", () => {
+    const lift = (userId: string, reason: string, until: Date, at = AFTER) => tx((t) => overrideBillingLock(fx.coord, t, userId, { reason, until }, at));
+    const end = (actor: Actor, userId: string, input: { reason: string; until: Date | null }) => tx((t) => endBillingLockOverride(actor, t, userId, input, () => AFTER));
+    const changes = async (userId: string) => {
+      const ids = (await get().db.select({ id: billingLockOverrides.id }).from(billingLockOverrides).where(eq(billingLockOverrides.userId, userId))).map((r) => r.id);
+      const rows = await get().db.select().from(auditLog).where(eq(auditLog.entityType, "billing_lock_override"));
+      return rows.filter((r) => ids.includes(r.entityId!) && r.action !== "billing.lock_override");
+    };
+
+    test("ending now ends every unexpired lift for the person, audited with the reason; personnel cannot", async () => {
+      const p = await person();
+      await put(p.userId);
+      await lift(p.userId, "long", new Date(AFTER.getTime() + 10 * DAY), new Date(AFTER.getTime() - 2 * HOUR));
+      await lift(p.userId, "short", new Date(AFTER.getTime() + DAY), new Date(AFTER.getTime() - HOUR));
+      expect((await lock(p.userId)).locked).toBe(false);
+
+      await expect(end(p, p.userId, { reason: "mine", until: null })).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(end(fx.coord, p.userId, { reason: " ", until: null })).rejects.toThrow("Give a reason for the change.");
+      await end(fx.coord, p.userId, { reason: "Paperwork arrived", until: null });
+      expect((await lock(p.userId)).locked).toBe(true);
+      expect((await lock(p.userId, new Date(AFTER.getTime() + 5 * DAY))).locked).toBe(true);
+      const rows = await get().db.select().from(billingLockOverrides).where(eq(billingLockOverrides.userId, p.userId));
+      expect(rows.every((r) => r.until.getTime() === AFTER.getTime())).toBe(true);
+      const audits = await changes(p.userId);
+      expect(audits.map((a) => a.action)).toEqual(["billing.lock_override_end", "billing.lock_override_end"]);
+      expect(audits.every((a) => a.reason === "Paperwork arrived" && a.actorUserId === fx.coord.userId)).toBe(true);
+      // Nothing is lifted any more, so there is nothing to end.
+      await expect(end(fx.coord, p.userId, { reason: "again", until: null })).rejects.toThrow("This person's lock is not lifted.");
+    });
+
+    test("a lift can be given an earlier end, never a later one or one already past", async () => {
+      const p = await person();
+      await put(p.userId);
+      await lift(p.userId, "Vendor paperwork", new Date(AFTER.getTime() + 10 * DAY));
+      await expect(end(fx.coord, p.userId, { reason: "Longer", until: new Date(AFTER.getTime() + 20 * DAY) })).rejects.toThrow("The new end must be earlier than the current end.");
+      await expect(end(fx.coord, p.userId, { reason: "Past", until: new Date(AFTER.getTime() - HOUR) })).rejects.toThrow("The new end must be in the future. To end it now, choose Now.");
+      await end(fx.coord, p.userId, { reason: "Two days is enough", until: new Date(AFTER.getTime() + 2 * DAY) });
+      expect((await lock(p.userId, new Date(AFTER.getTime() + DAY))).locked).toBe(false);
+      expect((await lock(p.userId, new Date(AFTER.getTime() + 3 * DAY))).locked).toBe(true);
+      expect((await changes(p.userId)).map((a) => ({ action: a.action, reason: a.reason }))).toEqual([{ action: "billing.lock_override_shorten", reason: "Two days is enough" }]);
+    });
+
+    test("a crafted call with a reason or person that is not text, or a reason over 500 characters, is refused plainly", async () => {
+      const p = await person();
+      const until = new Date(AFTER.getTime() + DAY);
+      const bad = [
+        { userId: p.userId, reason: 5 as unknown as string },
+        { userId: p.userId, reason: undefined as unknown as string },
+        { userId: 7 as unknown as string, reason: "fine" },
+        { userId: p.userId, reason: "x".repeat(501) },
+      ];
+      for (const b of bad) {
+        await expect(tx((t) => overrideBillingLock(fx.coord, t, b.userId, { reason: b.reason, until }, AFTER))).rejects.toBeInstanceOf(ValidationError);
+      }
+      await lift(p.userId, "x".repeat(500), new Date(AFTER.getTime() + 10 * DAY));
+      for (const b of bad) {
+        await expect(end(fx.coord, b.userId, { reason: b.reason, until: null })).rejects.toBeInstanceOf(ValidationError);
+      }
+      await end(fx.coord, p.userId, { reason: "y".repeat(500), until: null });
+    });
+
+    test("a second end now that waited on the first finds nothing lifted and writes no second audit", async () => {
+      const p = await person();
+      await put(p.userId);
+      await lift(p.userId, "long", new Date(AFTER.getTime() + 10 * DAY));
+      const { db } = get();
+      let second: Promise<unknown> | undefined;
+      // The waiting call read its clock first (AFTER); by the time it holds the lock the clock has moved on.
+      const late = [AFTER, new Date(AFTER.getTime() + 2 * 60_000)];
+      await db.transaction(async (t) => {
+        await endBillingLockOverride(fx.coord, t, p.userId, { reason: "First", until: null }, () => new Date(AFTER.getTime() + 60_000));
+        second = db.transaction((t2) => endBillingLockOverride(fx.coord, t2, p.userId, { reason: "Second", until: null }, () => late.shift() ?? AFTER));
+        await waitForLockWaits(db);
+      });
+      const err = await second!.then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect((err as Error | null)?.message).toBe("This person's lock is not lifted.");
+      expect((await changes(p.userId)).map((a) => a.reason)).toEqual(["First"]);
+    });
+
+    test("the lifted list shows each person with an unexpired lift, its latest end and newest reason", async () => {
+      const p = await person();
+      const q = await person();
+      await lift(p.userId, "first", new Date(AFTER.getTime() + 10 * DAY), new Date(AFTER.getTime() - 2 * HOUR));
+      await lift(p.userId, "second", new Date(AFTER.getTime() + DAY), new Date(AFTER.getTime() - HOUR));
+      await lift(q.userId, "expired", new Date(AFTER.getTime() - HOUR), new Date(AFTER.getTime() - 2 * DAY));
+      const list = await tx((t) => liftedLocks(fx.coord, t, AFTER));
+      expect(list.find((l) => l.userId === p.userId)).toMatchObject({ until: new Date(AFTER.getTime() + 10 * DAY), reason: "second" });
+      expect(list.some((l) => l.userId === q.userId)).toBe(false);
+      await expect(tx((t) => liftedLocks(p, t, AFTER))).rejects.toBeInstanceOf(ForbiddenError);
     });
   });
 

@@ -13,13 +13,14 @@ import { CountSection, Row, Rows } from "../../coordinate/_coordinator/ui";
 import { saveSettingsAction } from "../_admin/actions";
 import { SettingsForm } from "../_admin/forms";
 import { ROLE_LABEL } from "../_admin/labels";
-import { managementActor } from "../_admin/session";
+import { agencySettingsActor } from "../_admin/session";
 import { GROUPS, groupValues } from "../_admin/settings-groups";
 import { StartReview } from "./ReviewActions";
 import { ReviewList, type ReviewRow } from "./ReviewList";
 import { listRanks } from "@/domain/ranks/ranks";
 import { listQualifications } from "@/domain/jobs/qualifications";
 import { KEEP_STALE_DAYS } from "@/domain/users/access-review";
+import { mayTouchRole } from "@/domain/users/users";
 import { Button } from "@/ui/components/Button";
 import { FormField, Select } from "@/ui/components/FormField";
 
@@ -62,7 +63,7 @@ function Choice({ label, name, value, options }: Readonly<{ label: string; name:
 
 /** The yearly check that every account should still exist: decide each one, then keep the report. */
 export default async function AccessReviewPage({ searchParams }: Readonly<Props>) {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const sp = await searchParams;
   const f: ReviewFilters = { role: one(sp.role), rank: one(sp.rank), flag: one(sp.flag), signIn: one(sp.signIn) };
   const { review, settings, ranks, flags } = await withTx(async (tx) => ({
@@ -86,9 +87,9 @@ export default async function AccessReviewPage({ searchParams }: Readonly<Props>
     rankName: p.rankName,
     flags: p.flags,
     lastSignIn: lastSignIn(p.lastSignInAt),
-    canDeactivate: p.role !== "admin" || actor.role === "admin",
+    canDeactivate: mayTouchRole(actor, p.role),
     access:
-      p.role === "vendor" || (p.role === "admin" && actor.role !== "admin")
+      p.role === "vendor" || !mayTouchRole(actor, p.role)
         ? undefined
         : {
             role: p.role,

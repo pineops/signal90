@@ -13,7 +13,7 @@ import type { Actor } from "@/domain/actor";
 import { billAssignment } from "@/domain/billing/bill";
 import { coordinatorTodo, scheduledInvoices, staffInvoice } from "@/domain/coordinator/views";
 import { ForbiddenError, RuleViolation, ValidationError } from "@/domain/errors";
-import { invoiceBatchesDueTick, listInvoiceBatches, sendInvoiceBatch, setWaitForAllDeputies, waitingText } from "@/domain/invoices/batch";
+import { invoiceBatchesDueTick, listInvoiceBatches, OWN_INVOICE_SEND, sendInvoiceBatch, setWaitForAllDeputies, waitingText } from "@/domain/invoices/batch";
 import { approveInvoice, editInvoice, sendBackInvoice } from "@/domain/invoices/review";
 import { myInvoices } from "@/domain/personnel/views";
 import { updateSettings } from "@/domain/settings/settings";
@@ -182,6 +182,21 @@ describe("batched invoice sending", () => {
     const todo = await db.transaction((tx) => coordinatorTodo(fx.coord, tx, FRIDAY));
     expect(todo.sendInvoices.map((s) => s.vendorId)).toEqual([fx.vendorId]);
     expect(todo.sendInvoices[0].due).toBe(true);
+  });
+
+  test("an assistant coordinator sending a batch holds their own invoice with the reason and sends the rest", async () => {
+    const { db } = get();
+    const asst = (await makeUser(db, "assistant_coordinator", "bat-asst@example.test", { rankId: fx.rank["Deputy Sheriff"], mailingAddress: "2 Main St, Town, TX 75001" }, { w9: false })).actor;
+    const p = await person("Jo Batch");
+    const d = await detail([asst, p]);
+    const own = await bill(asst, d.rows[0].id, d.job);
+    const theirs = await bill(p, d.rows[1].id, d.job);
+    const input = { attachW9ForAll: false, missingW9: "send" as const, includeWaiting: false };
+    const r = await db.transaction((tx) => sendInvoiceBatch(asst, tx, fx.vendorId, input, FRIDAY));
+    expect(r).toMatchObject({ sent: 1, held: 1, skipped: [{ invoiceId: own.id, reason: OWN_INVOICE_SEND }] });
+    expect((await row(own.id)).status).toBe("ready_to_send");
+    expect((await row(theirs.id)).status).toBe("sent");
+    await expect(db.transaction((tx) => sendInvoiceBatch(asst, tx, fx.vendorId, input, FRIDAY))).rejects.toThrow(OWN_INVOICE_SEND);
   });
 
   test("sending a due batch emails the vendor once with a cover summary and every invoice, and starts the vendor clock at send", async () => {

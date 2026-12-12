@@ -24,12 +24,13 @@ import {
 } from "@/db/schema";
 import type { Actor } from "../actor";
 import { assertCan, managesJob } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { canReportNonPayment } from "../payment-issues/issues";
 import { responsibleDueAt, type Party } from "../billing/payments";
 import { loadUnbilled } from "../billing/lock";
 import { seasonFor } from "../caps/seasons";
 import type { AssignmentStatus } from "../eligibility/eligibility";
-import { canceledWithJob, departureRemovals, suspensionRemovals, type DetailEvent } from "../assignments/history";
+import { canceledWithJob, departureRemovals, isRestrictionRemoval, suspensionRemovals, type DetailEvent } from "../assignments/history";
 import { openOffersOf } from "../assignments/giveaway";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { maySeeDetail } from "../jobs/visibility";
@@ -287,12 +288,16 @@ function canceledVisibleUntil(jobStartAt: Date): Date {
   return agencyInstant(p.year, p.month, p.day + 1 + CANCELED_VISIBLE_DAYS, 0, 0);
 }
 
-/** Why a canceled or removed sign-up ended, as its owner reads it; null while it is live. */
+/**
+ * Why a canceled or removed sign-up ended, as its owner reads it; null while it is live. A vendor restriction's
+ * reason is not told to the restricted person, so its removal reads as a plain removal.
+ */
 function goneReason(a: typeof assignments.$inferSelect, job: Job, backOn: boolean): string | null {
   if (a.status !== "canceled" && a.status !== "removed") return null;
   if (backOn) return BACK_ON_TEXT;
-  if (job.state === "canceled") return job.cancelReason ?? a.removalReason ?? "Detail canceled";
-  return a.removalReason ?? (a.status === "canceled" ? "You canceled this sign-up" : "Removed by a coordinator");
+  const removal = isRestrictionRemoval(a.removalReason) ? null : a.removalReason;
+  if (job.state === "canceled") return job.cancelReason ?? removal ?? "Detail canceled";
+  return removal ?? (a.status === "canceled" ? "You canceled this sign-up" : "Removed by a coordinator");
 }
 
 /**
@@ -532,7 +537,7 @@ export async function jobActivity(actor: Actor, tx: Tx, jobId: string, limit = 3
     ? await tx.select({ id: assignments.id, name: users.name, userId: users.id }).from(assignments).innerJoin(users, eq(users.id, assignments.userId)).where(inArray(assignments.id, assignmentIds))
     : [];
   const ownerById = new Map(owners.map((o) => [o.id, o]));
-  const coordinator = actor.role === "admin" || actor.role === "coordinator";
+  const coordinator = isStaff(actor.role);
   const [job] = coordinator ? [] : await tx.select({ state: jobs.state, vendorId: jobs.vendorId, confidential: jobs.confidential }).from(jobs).where(eq(jobs.id, jobId));
   // A vendor manager sees their vendor's detail as staff do, never a confidential one.
   const staff = coordinator || managesJob(actor, job);
@@ -722,7 +727,7 @@ export async function messageDirectory(actor: Actor, tx: Tx): Promise<Array<{ id
   const rows = await tx
     .select({ id: users.id, name: users.name, rankId: users.rankId })
     .from(users)
-    .where(and(eq(users.active, true), inArray(users.role, ["personnel", "coordinator", "admin"])))
+    .where(and(eq(users.active, true), inArray(users.role, ["personnel", "assistant_coordinator", "coordinator", "admin"])))
     .orderBy(asc(users.name));
   return rows;
 }
@@ -736,13 +741,14 @@ export type AlertSettings = {
   agencyOff: Partial<Record<NotificationType, { email: boolean; push: boolean }>>;
 };
 
-/** The person's own alert choices (types without a row default to email and push on) and quiet hours. */
+/** The person's own alert choices (a type without a row uses its delivery defaults) and quiet hours. */
 export async function alertSettings(actor: Actor, tx: Tx): Promise<AlertSettings> {
   assertCan(actor, "profile.updateOwn", { ownerUserId: actor.userId });
   const rows = await tx.select().from(notificationPrefs).where(eq(notificationPrefs.userId, actor.userId));
   const [q] = await tx.select().from(quietHours).where(eq(quietHours.userId, actor.userId));
+  const w9s = (await getSettings(tx)).w9Enabled;
   return {
-    types: personalAlertTypes(actor),
+    types: personalAlertTypes(actor, { w9s }),
     prefs: Object.fromEntries(rows.map((r) => [r.type, { email: r.email, push: r.push }])),
     quietHours: { enabled: q?.enabled ?? false, start: q?.startTime ?? "22:00", end: q?.endTime ?? "07:00" },
     agencyOff: await agencyTurnedOff(tx, actor.role),

@@ -17,7 +17,7 @@ export const SORTS = ["name", "role", "rank", "address", "w9", "signIn", "lastSi
 export type UserSort = (typeof SORTS)[number];
 export const PAGE_SIZE = 50;
 
-const ROLES = ["personnel", "coordinator", "admin"] as const;
+const ROLES = ["personnel", "assistant_coordinator", "coordinator", "admin"] as const;
 const ADDRESS: readonly AddressStatus[] = ["on_file", "incomplete", "missing"];
 const W9: readonly W9Status[] = ["current", "pending", "expiring", "expired", "missing"];
 const SIGN_IN: readonly SignInStatus[] = ["invited", "active", "locked"];

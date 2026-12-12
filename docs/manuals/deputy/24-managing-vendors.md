@@ -25,7 +25,8 @@ Open one of your vendors' details and choose **Manage this detail**. There you c
 - **Hold**, **Release** or **Release now**.
 - **Assign someone** or **Remove** a person. You can assign only people who pass every rule, yourself included. When the placement breaks a rule, such as an overlap or an hour cap, you see the rules; only a coordinator or admin can assign anyway with a reason.
 - See the sign-up history, approve or decline the vendor's requests and changes, attach a contract, and copy or repeat the detail.
-- **Cancel detail** or **Reactivate**, with a reason. Inside the vendor cutoff (24 hours before the start by default) your cancel goes to the coordinators as a request: the detail stays on until one of them approves it, and you are told what they decide. Your cancel counts as the vendor's, so inside the late window the people on the detail are paid the minimum.
+- **Cancel detail** or **Reactivate**, with a reason. Inside the vendor cutoff (24 hours before the start by default) your cancel goes to the coordinators as a request: the detail stays on until one of them approves it, and you are told what they decide. Your cancel counts as the vendor's, so inside the late window the people on the detail are paid the minimum. Other deputies no longer see a canceled detail, but you still find your vendors' canceled details in **Details**, where you can reactivate one.
+- **Cancel this and later dates** on a detail in a series: every later date is ticked to start, untick the ones to keep, give one reason, and each date says whether its people are paid. Dates inside the vendor cutoff go to the coordinators as requests.
 
 A confidential detail of your vendor is not yours to manage: you cannot edit, reactivate, attach a contract to or copy from one, and an edit to this and later details of a series that holds one is refused, so edit the other details one at a time.
 

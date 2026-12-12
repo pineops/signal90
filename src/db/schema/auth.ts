@@ -5,7 +5,7 @@ import { users } from "./users";
 /** Live data or the training copy. Every new session starts live. */
 export const dataMode = pgEnum("data_mode", ["live", "training"]);
 /** The role a coordinator or admin practices as in training mode. */
-export const practiceRole = pgEnum("practice_role", ["deputy", "coordinator", "admin", "vendor"]);
+export const practiceRole = pgEnum("practice_role", ["deputy", "coordinator", "admin", "vendor", "assistant_coordinator"]);
 
 export const sessions = pgTable(
   "sessions",

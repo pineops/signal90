@@ -96,6 +96,12 @@ export async function listSeasons(actor: Actor, tx: Tx): Promise<Season[]> {
   return rows;
 }
 
+/** The seasons, for the report periods: anyone who runs reports, assistant coordinators included. */
+export async function seasonsForReports(actor: Actor, tx: Tx): Promise<Season[]> {
+  assertCan(actor, "report.run");
+  return tx.select().from(seasons).orderBy(asc(seasons.startMonthDay));
+}
+
 export async function createSeason(actor: Actor, tx: Tx, input: SeasonInput): Promise<Season> {
   assertCan(actor, "season.manage");
   const v = validate(input);

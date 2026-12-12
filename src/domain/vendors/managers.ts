@@ -6,6 +6,7 @@ import { recordAudit } from "../audit/audit";
 import { assertCan, isVendorManager } from "../auth/policy";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { byText } from "@/lib/sort";
+import { assertCanTouchRole } from "../users/users";
 
 /**
  * Vendor managers (owner decision 2026-11-27): a deputy who handles a few chosen vendors' details for the agency, so a
@@ -42,6 +43,7 @@ export async function setManagedVendors(actor: Actor, tx: Tx, userId: string, ve
   assertCan(actor, "user.manage");
   const [u] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId));
   if (!u) throw new NotFoundError("User not found.");
+  assertCanTouchRole(actor, u.role);
   if (!Array.isArray(vendorIds) || vendorIds.some((id) => typeof id !== "string")) throw new ValidationError("A vendor was not found.");
   const wanted = [...new Set(vendorIds)].sort(byText);
   if (u.role !== "personnel" && wanted.length > 0) throw new ValidationError("Only a deputy can manage vendors. Coordinators and admins manage every vendor already.");

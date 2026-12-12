@@ -1,6 +1,8 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import { imageRefs, parseMarkdown } from "@/domain/manuals/markdown";
-import { chapterSlug, manualsFor, safeImageName } from "@/domain/manuals/manuals";
+import { chapterFiles, chapterSlug, manualsFor, manualsRoot, safeImageName } from "@/domain/manuals/manuals";
 import { captureRefusal } from "../../../scripts/capture/guard";
 
 describe("manual Markdown", () => {
@@ -73,6 +75,7 @@ describe("manual access", () => {
     expect(manualsFor("vendor")).toEqual(["vendor"]);
     expect(manualsFor("coordinator")).toEqual(["deputy", "coordinator-admin", "vendor"]);
     expect(manualsFor("admin")).toEqual(["deputy", "coordinator-admin", "vendor"]);
+    expect(manualsFor("assistant_coordinator")).toEqual(["deputy", "coordinator-admin", "vendor"]);
   });
 
   test("chapter slugs drop the number; image names cannot leave the folder", () => {
@@ -94,5 +97,24 @@ describe("capture guard", () => {
   });
   test("an unknown site is refused", () => {
     expect(captureRefusal({ appEnv: undefined, trainingBanner: false })).toMatch(/^Refusing to capture/);
+  });
+});
+
+describe("assistant coordinator chapter", () => {
+  const root = manualsRoot();
+  const read = (f: string) => readFileSync(join(root, f), "utf8");
+  const allChapters = () => (["deputy", "coordinator-admin", "vendor"] as const).flatMap((m) => chapterFiles(root, m).map((f) => `${m}/${f}`));
+  const resolveImage = (ref: string) => resolve(dirname(join(root, "coordinator-admin", "42-assistant-coordinators.md")), ref);
+
+  test("the coordinator manual has the assistant coordinator chapter, and every image it names exists", () => {
+    expect(chapterFiles(root, "coordinator-admin")).toContain("42-assistant-coordinators.md");
+    for (const ref of imageRefs(parseMarkdown(read("coordinator-admin/42-assistant-coordinators.md")))) expect(existsSync(resolveImage(ref))).toBe(true);
+  });
+
+  test("no manual uses an em dash or names a role value", () => {
+    for (const f of allChapters()) {
+      expect(read(f), f).not.toMatch(/—/);
+      expect(read(f), f).not.toContain("assistant_coordinator");
+    }
   });
 });

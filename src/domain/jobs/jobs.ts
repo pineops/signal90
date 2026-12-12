@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNull, lt, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, auditLog, hiddenVendors, invoices, jobAttachments, jobChangeRequests, jobPositions, jobs, jobTypes, positionTypes, qualifications, ranks, signupRequests, spotGiveaways, spotOffers, vendorLocations, users, vendorRestrictions, vendors } from "@/db/schema";
 import type { Actor } from "../actor";
@@ -6,10 +6,11 @@ import { recordAudit } from "../audit/audit";
 import { jobAudience, vendorAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { assertCan, managesJob } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { assertMaySeeJob, auditConfidential, CONFIDENTIAL_FIELDS, confidentialReason, confidentialVisible, isAssigned, recordConfidentialView, setConfidential } from "./confidential";
 import { jobVendorId, rowVendorId } from "../auth/scope";
 import { hiddenByRestriction } from "../assignments/restrictions";
-import { NotFoundError, RuleViolation, ValidationError } from "../errors";
+import { ForbiddenError, NotFoundError, RuleViolation, ValidationError } from "../errors";
 import { cleanChangedContactName, cleanContactName } from "../contact-name";
 import { cleanChangedPhone, cleanPhone } from "../phone";
 import { fitsSchedule, loadDuty } from "../planning/schedule";
@@ -139,7 +140,7 @@ function rangeOverride(actor: Actor, rate: Cents, settings: AgencySettings, reas
   if (!outsideRange(rate, settings)) return null;
   const why = reason?.trim();
   if (why && why.length > MAX_OVERRIDE_REASON) throw new ValidationError(`Keep the reason to ${MAX_OVERRIDE_REASON} characters.`);
-  if (why && allowOverride && (actor.role === "coordinator" || actor.role === "admin")) return { rateOverrideReason: why, rateOverrideBy: actor.userId, rateOverrideAt: new Date() };
+  if (why && allowOverride && isStaff(actor.role)) return { rateOverrideReason: why, rateOverrideBy: actor.userId, rateOverrideAt: new Date() };
   throw new ValidationError(`${label}${rateRangeMessage(settings)}.`);
 }
 
@@ -780,12 +781,38 @@ async function keepsLateCancelPay(actor: Actor, tx: Tx, job: Job, opts: CancelOp
   const at = opts.requestedAt ?? now;
   if (at.getTime() >= job.startAt.getTime()) return settings.minimumBillableMinutes > 0;
   if (await isJobLocked(tx, job.id)) {
-    const staff = actor.role === "coordinator" || actor.role === "admin";
+    const staff = isStaff(actor.role);
     const hold = await openHold(tx, job.vendorId);
     return (staff && opts.applyLateCancelPay === true) || (!!hold && job.startAt.getTime() - hold.placedAt.getTime() <= lateMs);
   }
   if (opts.byVendor || actor.role === "vendor") return job.startAt.getTime() - at.getTime() <= lateMs;
   return false;
+}
+
+/**
+ * For a confirm step: whether canceling `job` now would keep late cancellation pay for the people signed up, as the
+ * agency's own cancel and as the vendor's (the same rules as cancelJobUnchecked; no hold pay choice).
+ */
+export async function latePayIfCanceled(actor: Actor, tx: Tx, job: Job, now: Date = new Date()): Promise<{ agency: boolean; vendor: boolean }> {
+  const settings = await getSettings(tx);
+  return { agency: await keepsLateCancelPay(actor, tx, job, {}, settings, now), vendor: await keepsLateCancelPay(actor, tx, job, { byVendor: true }, settings, now) };
+}
+
+/** The refusal when an assistant coordinator's cancel would pay them late cancellation pay (owner decision 2026-12-11). */
+export const OWN_LATE_PAY = "A coordinator or another assistant coordinator cancels a detail you are on when it pays late cancellation.";
+
+/**
+ * An assistant coordinator cannot pay themselves: a cancel that keeps late cancellation pay is refused while they are
+ * signed up on the detail, however the pay comes about (their choice on a held detail, a vendor cancellation they
+ * record, or a detail that has started). A deputy who manages the vendor keeps the vendor's own cancel rules.
+ */
+async function assertNotPayingThemselves(actor: Actor, tx: Tx, jobId: string): Promise<void> {
+  if (actor.role !== "assistant_coordinator") return;
+  const [mine] = await tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(and(eq(assignments.jobId, jobId), eq(assignments.userId, actor.userId), eq(assignments.status, "signed_up")));
+  if (mine) throw new ForbiddenError(OWN_LATE_PAY);
 }
 
 /**
@@ -797,12 +824,14 @@ async function keepsLateCancelPay(actor: Actor, tx: Tx, job: Job, opts: CancelOp
 export async function cancelJobUnchecked(actor: Actor, tx: Tx, id: string, reason: string, opts: CancelOptions & CancelBy = {}): Promise<Job> {
   const why = reason?.trim();
   if (!why) throw new ValidationError("A cancellation reason is required.");
-  const now = opts.now ?? new Date();
-  // Decided from the locked row: a concurrent cancel or reactivation waits here, then sees this one's result.
+  // Decided from the locked row: a concurrent cancel or reactivation waits here, then sees this one's result. The
+  // clock is read once the lock is held, so a cancel that waited judges late pay by when it actually happens.
   const before = await lockJob(tx, id);
+  const now = opts.now ?? new Date();
   if (before.state === "canceled" || before.state === "declined") throw new ValidationError("This job is already closed.");
   const settings = await getSettings(tx);
   const late = await keepsLateCancelPay(actor, tx, before, opts, settings, now);
+  if (late) await assertNotPayingThemselves(actor, tx, id);
   const audience = await jobAudience(tx, before);
   const [after] = await tx
     .update(jobs)
@@ -837,7 +866,7 @@ export async function cancelJobUnchecked(actor: Actor, tx: Tx, id: string, reaso
     .set({ status: "ended", endedAt: now })
     .where(and(eq(spotGiveaways.status, "open"), inArray(spotGiveaways.assignmentId, tx.select({ id: assignments.id }).from(assignments).where(eq(assignments.jobId, id)))));
   // Billed people: only a coordinator's or admin's choice sends their invoices back (owner decision 2026-11-30).
-  if (opts.cancelInvoices === true && (actor.role === "coordinator" || actor.role === "admin")) await cancelInvoicesWithDetail(actor, tx, id, why, now);
+  if (opts.cancelInvoices === true && isStaff(actor.role)) await cancelInvoicesWithDetail(actor, tx, id, why, now);
   // Everyone else holding a spot or a place in line is released: no pay without a late cancellation.
   const released = await tx
     .update(assignments)
@@ -859,7 +888,7 @@ export async function cancelJobUnchecked(actor: Actor, tx: Tx, id: string, reaso
     link: await jobHrefById(tx, id),
   });
   // Staff canceling tell the vendor's logins; a vendor canceling its own detail already knows. No reason is given.
-  if (actor.role === "coordinator" || actor.role === "admin" || managesJob(actor, after)) {
+  if (isStaff(actor.role) || managesJob(actor, after)) {
     await emit(tx, { recipients: await vendorAudience(tx, after.vendorId), type: "job.canceled", title: "Detail canceled", body: `Detail #${after.number} on ${dayText(after.startAt)} was canceled.`, link: await jobHrefById(tx, id) });
   }
   return after;
@@ -1115,7 +1144,7 @@ export async function getJob(actor: Actor, tx: Tx, id: string): Promise<JobDetai
   assertCan(actor, "job.read", { vendorId: job.vendorId });
   const positions = await positionRows(tx, id);
   const attachments = await tx.select().from(jobAttachments).where(eq(jobAttachments.jobId, id)).orderBy(asc(jobAttachments.createdAt), asc(jobAttachments.id));
-  const staff = actor.role === "admin" || actor.role === "coordinator" || managesJob(actor, job);
+  const staff = isStaff(actor.role) || managesJob(actor, job);
   const seesContracts = staff || actor.role === "vendor";
   const assigned = !staff && actor.role === "personnel" && (await isAssigned(tx, actor.userId, job.id));
   return {
@@ -1144,7 +1173,7 @@ export async function openJob(actor: Actor, tx: Tx, id: string): Promise<JobDeta
  * the row itself, never this view. Every path that hands job rows to non-staff goes through here.
  */
 export function jobFieldsFor<T extends Job>(actor: Actor, job: T, opts: { assigned?: boolean } = {}): T {
-  if (actor.role === "admin" || actor.role === "coordinator" || managesJob(actor, job)) return job;
+  if (isStaff(actor.role) || managesJob(actor, job)) return job;
   const reminderNote = opts.assigned && actor.role === "personnel" ? job.reminderNote : null;
   const staffOnly = { rateOverrideReason: null, rateOverrideBy: null, rateOverrideAt: null, lateCancelWaivedReason: null, reminderNote };
   if (job.state === "canceled" || job.state === "declined") return { ...job, ...staffOnly };
@@ -1259,16 +1288,25 @@ function filterConds(actor: Actor, tx: Tx, filter: JobFilter): SQL[] {
   const managed = actor.role === "personnel" ? [...(actor.managedVendorIds ?? [])] : [];
   // A vendor manager also sees their vendors' held details in the lists (owner decision 2026-11-27); requests stay on Manage.
   const theirVendors = managed.length ? inArray(jobs.vendorId, managed) : undefined;
-  if (actor.role === "personnel") conds.push(notInArray(jobs.state, HIDDEN_FROM_PERSONNEL));
+  if (actor.role === "personnel") conds.push(...personnelConds(tx, actor, filter, theirVendors));
   if (filter.typeIds?.length) conds.push(inArray(jobs.typeId, filter.typeIds));
   if (filter.vendorIds?.length) conds.push(inArray(jobs.vendorId, filter.vendorIds));
   const q = filter.text?.trim();
   const match = q ? textMatch(q) : undefined;
   if (match) conds.push(match);
-  const visible = actor.role === "personnel" && !filter.mine ? openListVisibility(tx, actor.userId) : undefined;
-  if (visible) conds.push(theirVendors ? or(visible, theirVendors)! : visible);
   conds.push(...confidentialConds(tx, actor, filter));
   return conds;
+}
+
+/** What a deputy's lists leave out; `theirVendors` (a vendor manager's own vendors) keeps those vendors' details in. */
+function personnelConds(tx: Tx, actor: Actor, filter: JobFilter, theirVendors: SQL | undefined): SQL[] {
+  // Canceled details stay off personnel lists, except a vendor manager's own vendors' (owner decisions 2026-12-10);
+  // the detail itself still opens from an alert or invoice link.
+  const live = ne(jobs.state, "canceled");
+  const out: SQL[] = [notInArray(jobs.state, HIDDEN_FROM_PERSONNEL), theirVendors ? or(live, theirVendors)! : live];
+  const visible = filter.mine ? undefined : openListVisibility(tx, actor.userId);
+  if (visible) out.push(theirVendors ? or(visible, theirVendors)! : visible);
+  return out;
 }
 
 /** Confidential details: only those the actor may see, and for staff the list's own choice (only or hide). */

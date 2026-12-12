@@ -11,9 +11,9 @@
 
    ![Users](../images/coordinator-admin/24-users-and-ranks-1-desktop.webp)
 
-3. Choose **Invite user**. Enter the name, email, phone, **Role** (Personnel, Coordinator or Admin), **Rank** and **Badge number**. Once the agency has shift teams, you can also pick their **Team** and **Shift time**, or leave both on None and set them later. Once the agency's address is set, tick **Use the agency address** to start their mailing address as the agency's; left unchecked, it starts blank. They can change it on their Profile unless **Deputies can change their own mailing address** is off (see below), and a later change to the agency's address does not change theirs. While that setting is off, the box starts ticked. Choose **Send invite**. The link to set a password works for 7 days, and stops working once they set a password another way, such as with a reset link. Someone who already has a password gets no invite; send a password reset instead.
-4. Open a person to edit them, add or fix their **Mailing address** (the same address field as their own Profile), put them on a **Shift** (see [Shift teams and sign-up requests](39-shift-teams-and-sign-up-requests.md)), set or correct their **Date of hire** (see below), grant **Special flags** (such as Incident Commander), choose the vendors a deputy manages (see [Vendor managers](34-vendor-managers.md)), review or upload their **W-9** (see [W-9 review and requests](32-w9-review-and-requests.md)), **Resend invite**, suspend them, or **Deactivate user**. Only admins can change admin accounts. Nothing is deleted; history stays.
-5. Under **Access**, **Reset password** emails them the usual link to choose a new password. You never see or set their password. It is not sent to a turned-off account, and only admins can send it to an admin. **Sign them out everywhere** ends their sessions on every device. Both ask first and go in the audit log.
+3. Choose **Invite user**. Enter the name, email, phone, **Role** (Personnel, Assistant coordinator, Coordinator or Admin (admins only); assistant coordinators see no choice and invite only personnel), **Rank** and **Badge number**. Once the agency has shift teams, coordinators and admins can also pick their **Team** and **Shift time**, or leave both on None and set them later. Once the agency's address is set, tick **Use the agency address** to start their mailing address as the agency's; left unchecked, it starts blank. They can change it on their Profile unless **Deputies can change their own mailing address** is off (see below), and a later change to the agency's address does not change theirs. While that setting is off, the box starts ticked. Choose **Send invite**. The link to set a password works for 7 days, and stops working once they set a password another way, such as with a reset link. Someone who already has a password gets no invite; send a password reset instead.
+4. Open a person to edit them, add or fix their **Mailing address** (the same address field as their own Profile), put them on a **Shift** (coordinators and admins; see [Shift teams and sign-up requests](39-shift-teams-and-sign-up-requests.md)), set or correct their **Date of hire** (see below), grant **Special flags** (such as Incident Commander), choose the vendors a deputy manages (see [Vendor managers](34-vendor-managers.md)), review or upload their **W-9** (see [W-9 review and requests](32-w9-review-and-requests.md)), **Resend invite**, suspend them, or **Deactivate user**. Only admins can change admin accounts. Assistant coordinators can change only deputy and assistant coordinator accounts, and never a role. Nothing is deleted; history stays. See [Assistant coordinators](42-assistant-coordinators.md).
+5. Under **Access**, **Reset password** emails them the usual link to choose a new password. A new link ends any earlier one they have not used. You never see or set their password. It is not sent to a turned-off account, and only admins can send it to an admin. **Sign them out everywhere** ends their sessions on every device. Both ask first and go in the audit log.
 
 ## Date of hire
 
@@ -21,32 +21,32 @@ A person's page shows their **Date of hire** and their years of service, counted
 
 1. A deputy enters their own date once, on Profile. It waits on **To-do** under **Date of hire to approve** until you **Approve** or **Deny** it. The person's page shows the date they entered with a link to answer it.
 2. Once a date is set, the deputy can no longer change it. To set or correct it, choose **Set date of hire** or **Correct date of hire** on their page, enter the date and choose **Save date of hire**. Leave it blank to clear it. Saving ends any date the deputy has waiting, and they are told.
-3. Coordinators and admins set their own date the same way on their own page; they do not send it for approval. Only admins change an admin's date.
+3. Coordinators and admins set their own date the same way on their own page; they do not send it for approval. An assistant coordinator is treated as a deputy here: they enter their date on Profile and it waits for approval. Only admins change an admin's date.
 
 Every change is kept in the audit log as **Date of hire changed**. No date, or one still waiting for approval, counts as 0 years of service.
 
 ## Changing many people at once
 
 1. Tick the box beside each person, **Select all on this page**, or **Select all (number) matching** to take everyone the filters show. For example, filter **W-9** to **Missing**, then select them.
-2. Choose **Change selected** and pick the change: **Add a special flag**, **Remove a special flag**, **Change rank**, **Change role**, **Set shift**, **Send a password reset email** or **Resend the invite** (for Invited people only). A rank or role change needs a **Reason**.
+2. Choose **Change selected** and pick the change: **Add a special flag**, **Remove a special flag**, **Change rank**, **Change role** and **Set shift** (neither shown to assistant coordinators), **Send a password reset email** or **Resend the invite** (for Invited people only). A rank or role change needs a **Reason**.
 3. Choose **Review change**. The list shows who will change and how, and who is skipped and why, such as "Already has Motors." or "You cannot change your own role." For **Set shift**, it also lists each person's upcoming sign-ups the new shift would block, with links (see [Shift teams and sign-up requests](39-shift-teams-and-sign-up-requests.md)).
 4. Choose **Change (number) people**. Each person is changed on their own, so one refusal never undoes the others. The result lists who changed and who was skipped. Each change has its own entry in the audit log, all tied to one bulk change.
 
    ![Bulk change](../images/coordinator-admin/24-users-and-ranks-4-desktop.webp)
 
-Only admins change anyone to or from admin, nobody changes their own role, and the last active admin stays an admin.
+Only admins change anyone to or from admin, only coordinators and admins give or remove the assistant coordinator role, nobody changes their own role, and the last active admin stays an admin. An assistant coordinator can bulk change the rank and flags of deputies and other assistant coordinators, never their own. Setting a shift needs a coordinator or admin.
 
 ## Special flags
 
 1. Open **Management**, then **Special flags**. **Flags** lists each flag with how many people hold it.
 2. To add one, enter the **Flag name** under **Add a flag** and choose **Add flag**.
-3. Open a flag to see **People who hold it**. Under **Grant this flag**, pick the **Person** and choose **Grant flag**. **Revoke** beside a person takes it away. Only admins change an admin's flags; coordinators see **Admin account** there.
+3. Open a flag to see **People who hold it**. Under **Grant this flag**, pick the **Person** and choose **Grant flag**. **Revoke** beside a person takes it away. Only admins change an admin's flags; coordinators see **Admin account** there. Assistant coordinators grant flags to deputies and other assistant coordinators, never to themselves, and cannot add or remove flag types. They see **Coordinator or admin account** beside a coordinator or admin.
 
 Deputies can ask for a flag on their **Profile**. Each request shows under **Flag requests** on **To-do**, and **Special flags** shows how many wait. Choose **Grant**, or **Deny** with an optional **Reason** that the deputy sees on their Profile, then **Deny request**. On **Special flags** the buttons are **Approve** and **Deny**, and a **Reason for denying** is required there.
 
 ## Access review
 
-Once a year (Management, **Access review**) you confirm that every account still needs its access. Each row shows the role, rank and special flags, so you check access and credentials together.
+Once a year (Management, **Access review**; coordinators and admins only) you confirm that every account still needs its access. Each row shows the role, rank and special flags, so you check access and credentials together.
 
 1. Use the filters to show one role, rank or special flag (for example everyone with K9), or by **Last sign-in**, and choose **Show**.
 2. Decide each account: **Keep** confirms the role, rank and flags as shown. **Needs change** opens the role, rank and flags in place; change them, give a **Reason** and choose **Save change**. The same rules as on the Users list apply, and the decision is recorded as **Changed**. **Turn off** uses the departure flow below.
@@ -84,7 +84,7 @@ On a turned-off person's page, choose **Reactivate**, enter a reason and choose 
 
 ## Ranks
 
-The starting ranks are only defaults. Rename, add and arrange them to match your agency.
+The starting ranks are only defaults. Rename, add and arrange them to match your agency. Assistant coordinators do not see **Ranks**; they only choose a rank for a person.
 
 1. Open **Management**, then **Ranks**. The **Ladder** runs highest first: place 1 is the highest rank. A higher rank can fill a lower rank's spot.
 2. Use **Higher** and **Lower** to move a rank up or down the ladder, and **Rename** to change its name in place.
@@ -108,9 +108,9 @@ Every change is kept in the audit log. Supervisory and special roles are special
 
 Your agency can keep every mailing address at the agency's own address, set only by admins and coordinators:
 
-1. **Management**, **Agency profile**: turn off **Deputies can change their own mailing address**. Deputies then see their address on Profile but cannot change it. Admins and coordinators still change one person's address on their page under **Users**.
-2. **Management**, **Users**: choose **Set every deputy to the agency address**. The confirmation says how many addresses will change. Choose **Set addresses**.
-   - It covers every active account, suspended ones included, but not vendors or deactivated accounts. A coordinator's press leaves admin accounts alone.
+1. **Management**, **Agency profile**: turn off **Deputies can change their own mailing address**. Deputies then see their address on Profile but cannot change it. Admins, coordinators and assistant coordinators still change one person's address on their page under **Users**, except an assistant coordinator's own.
+2. **Management**, **Users**: choose **Set deputies, assistant coordinators and coordinators to the agency address**. An admin sees **Set deputies, assistant coordinators, coordinators and admins to the agency address**, and an assistant coordinator sees **Set deputies and assistant coordinators to the agency address**. The confirmation says how many addresses will change and how many are deputies, assistant coordinators, coordinators and admins. Choose **Set addresses**.
+   - It covers every active deputy, assistant coordinator and coordinator account, suspended ones included, and admin accounts when an admin chooses it. A coordinator's press leaves admin accounts alone. An assistant coordinator's press leaves coordinator and admin accounts alone. While deputies cannot change their own address, it also leaves out the assistant coordinator's own account: a coordinator or admin changes that address. Vendors and deactivated accounts are never changed.
    - Addresses set by hand are replaced. Use it again any time, for example after the agency's address changes or after someone's address was changed by hand.
    - Each change is kept in the audit log.
 

@@ -10,7 +10,7 @@ import { EmptyState } from "@/ui/components/EmptyState";
 import { FormField, Input, Select } from "@/ui/components/FormField";
 import { PageTitle } from "../../_personnel/TabLinks";
 import { dateLabel, plural } from "../../_personnel/format";
-import { managementActor } from "../_admin/session";
+import { agencySettingsActor } from "../_admin/session";
 import { FilesTable, type FileRowView } from "./FilesTable";
 import { sizeText } from "./size";
 
@@ -45,7 +45,7 @@ function yearsAgo(n: number): string {
  * delete what is no longer needed (owner decision 2026-12-06). W-9s and the agency logo in use are never listed.
  */
 export default async function FilesPage({ searchParams }: Readonly<Props>) {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const sp = await searchParams;
   const type = one(sp.type) as FileCategory | "";
   const before = /^\d{4}-\d{2}-\d{2}$/.test(one(sp.before)) ? one(sp.before) : "";

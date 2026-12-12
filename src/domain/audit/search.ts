@@ -3,6 +3,7 @@ import type { Tx } from "@/db/client";
 import { assignments, auditLog, billingLockOverrides, invoices, jobs, paymentIssues, users, vendors, w9s } from "@/db/schema";
 import type { Actor } from "../actor";
 import { assertCan } from "../auth/policy";
+import { isAgencyStaff } from "../auth/roles";
 import { ForbiddenError } from "../errors";
 import { formatInvoiceNumber } from "../invoices/invoices";
 import { getSettings } from "../settings/settings";
@@ -123,7 +124,7 @@ export function auditRange(q: Pick<AuditQuery, "preset" | "from" | "to">, now: D
 }
 
 export function assertMayReadAudit(actor: Actor): void {
-  if (actor.role !== "admin" && actor.role !== "coordinator") throw new ForbiddenError("Only coordinators and admins can read the audit log.");
+  if (!isAgencyStaff(actor.role)) throw new ForbiddenError("Only coordinators and admins can read the audit log.");
   assertCan(actor, "audit.read");
 }
 
@@ -153,6 +154,8 @@ async function aboutDetail(tx: Tx, number: number): Promise<SQL> {
     entity("assignment", onJob as unknown as SQL),
     entity("invoice", tx.select({ id: invoices.id }).from(invoices).where(inArray(invoices.assignmentId, onJob)) as unknown as SQL),
     named("jobId", job.id),
+    // One entry naming many details (a vendor minimum change keeping the earlier minimum on them).
+    sql`${auditLog.after} @> ${JSON.stringify({ jobIds: [job.id] })}::jsonb`,
   )!;
 }
 
@@ -317,7 +320,7 @@ export function auditChanges(before: unknown, after: unknown, entityType = ""): 
 /** The changes as one readable line each, for the CSV. */
 export const changesText = (c: AuditChange[]) => c.map((x) => `${x.field}: ${x.before} to ${x.after}`).join("; ");
 
-const ROLE_LABEL: Record<string, string> = { admin: "Admin", coordinator: "Coordinator", personnel: "Deputy", vendor: "Vendor" };
+const ROLE_LABEL: Record<string, string> = { admin: "Admin", coordinator: "Coordinator", assistant_coordinator: "Assistant coordinator", personnel: "Deputy", vendor: "Vendor" };
 export const roleLabel = (r: string | null) => (r ? (ROLE_LABEL[r] ?? r) : null);
 
 const textOf = (v: unknown, key: string): string | null => {

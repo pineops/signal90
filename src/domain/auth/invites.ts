@@ -8,6 +8,8 @@ import { buildEmail } from "../email-messages/store";
 import { queueEmail } from "@/jobs/boss";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
+import { assertCanTouchRole } from "../users/users";
+import { isStaff } from "./roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { getSettings } from "../settings/settings";
 import { trimTrailingSlashes } from "@/lib/text";
@@ -36,17 +38,21 @@ export function appUrl(): string {
   return trimTrailingSlashes(url);
 }
 
-/** Queues the email (sent after commit) with a one-time link, valid 7 days, for the user to set a password. Coordinators and admins only; only admins invite admins. */
+/**
+ * Queues the email (sent after commit) with a one-time link, valid 7 days, for the user to set a password. Staff only,
+ * to accounts they may change (mayTouchRole): only admins invite admins, and assistant coordinators never invite a
+ * coordinator.
+ */
 export async function createInvite(actor: Actor, tx: Tx, userId: string, tag?: { bulkId?: string }): Promise<void> {
-  if (actor.role !== "admin" && actor.role !== "coordinator") {
-    throw new ForbiddenError("Only coordinators and admins can send invites.");
-  }
+  if (!isStaff(actor.role)) throw new ForbiddenError("Only coordinators, assistant coordinators and admins can send invites.");
   const [user] = await tx
     .select({ id: users.id, email: users.email, active: users.active, role: users.role })
     .from(users)
-    .where(eq(users.id, userId));
+    .where(eq(users.id, userId))
+    // Locked, so a role change at the same moment lands first or waits before the role check.
+    .for("update");
   if (!user) throw new NotFoundError("User not found.");
-  if (user.role === "admin" && actor.role !== "admin") throw new ForbiddenError("Only admins can manage admin accounts.");
+  assertCanTouchRole(actor, user.role);
   if (!user.active) throw new ValidationError("This account is deactivated.");
   if (await hasPassword(tx, userId)) throw new ValidationError("This person has already set a password, so there is no invite to send. Send a password reset instead.");
 

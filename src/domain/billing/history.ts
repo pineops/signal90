@@ -2,6 +2,7 @@ import { and, asc, eq, gte, lte, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, invoices, jobs, users, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
+import { isStaff } from "@/domain/auth/roles";
 import { ForbiddenError } from "@/domain/errors";
 import { formatInvoiceNumber } from "@/domain/invoices/invoices";
 import { getSettings } from "@/domain/settings/settings";
@@ -47,7 +48,7 @@ export type BillingHistory = {
 
 async function loadRows(actor: Actor, tx: Tx, filter: HistoryFilter): Promise<HistoryRow[]> {
   if (actor.role === "vendor") throw new ForbiddenError();
-  const staff = actor.role === "coordinator" || actor.role === "admin";
+  const staff = isStaff(actor.role);
   if (!staff && filter.payeeUserId !== undefined && filter.payeeUserId !== actor.userId) throw new ForbiddenError();
   const payee = staff ? filter.payeeUserId : actor.userId;
 

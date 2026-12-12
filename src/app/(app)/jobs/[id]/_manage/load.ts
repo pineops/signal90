@@ -6,12 +6,13 @@ import { NotFoundError } from "@/domain/errors";
 import { loadJobStatus } from "@/domain/jobs/status";
 import { openJob, reactivationPreview } from "@/domain/jobs/jobs";
 import { confidentialViews, seesAllConfidential } from "@/domain/jobs/confidential";
-import { getJobOpsPlan, mayReview } from "@/domain/ops-plans/ops-plans";
+import { getJobOpsPlan, mayReview, opsPlanUploads } from "@/domain/ops-plans/ops-plans";
 import { jobActivity } from "@/domain/personnel/views";
 import { getSettings } from "@/domain/settings/settings";
 import { w9Mode } from "@/domain/w9/in-use";
 import { outsideRange } from "@/domain/jobs/rate";
 import { openSignupRequests } from "@/domain/shifts/requests";
+import { actsAsDeputyOnOwnRecord, isStaff } from "@/domain/auth/roles";
 
 /** Everything the coordinator's detail page shows, in one transaction; null when there is no such detail. */
 export async function loadDetail(actor: Actor, id: string, now: Date) {
@@ -35,6 +36,7 @@ export async function loadDetail(actor: Actor, id: string, now: Date) {
       admin,
       ops,
       canReview,
+      opsUploads: opsPlanUploads(actor, ops?.incidentCommanderId ?? null),
       people: people.filter((p) => p.role !== "vendor"),
       notes: await deputyNotesForJob(actor, tx, id),
       activity: await jobActivity(actor, tx, id, 20),
@@ -49,7 +51,9 @@ export async function loadDetail(actor: Actor, id: string, now: Date) {
       status: await loadJobStatus(tx, id, now),
       views: job.confidential && seesAllConfidential(actor) ? await confidentialViews(actor, tx, id, 50) : [],
       // Deputies asking to sign up past their shift, the rest rule or a missing flag; coordinators and admins decide them.
-      signupRequests: actor.role === "coordinator" || actor.role === "admin" ? await openSignupRequests(tx, job.id) : [],
+      signupRequests: isStaff(actor.role) ? await openSignupRequests(tx, job.id) : [],
+      // An assistant coordinator never decides their own sign-up request (owner decision 10).
+      ownId: actsAsDeputyOnOwnRecord(actor.role) ? actor.userId : null,
     };
   });
 }

@@ -27,14 +27,17 @@ import {
 } from "../_admin/actions";
 import { SIGNUP_STATUS_LABEL, UNPAID_STATUS_LABEL } from "./departure-labels";
 import { Check, CheckGroup } from "../_admin/forms";
+import { ROLE_LABEL } from "../_admin/labels";
 import { AddressField } from "@/ui/components/AddressField";
-import { addressValue } from "@/ui/components/address-value";
+import { addressCheck, addressValue } from "@/ui/components/address-value";
 import { saveMailingAddressAction, sendPasswordResetAction, signOutEverywhereAction } from "./user-actions";
 
 type Option = { id: string; name: string };
 type Account = { name: string; phone: string; role: Role; rankId: string; badgeNumber: string };
 
-function AccountFields({ value, onChange, ranks, canPickAdmin, email }: Readonly<{ value: Account; onChange: (v: Account) => void; ranks: Option[]; canPickAdmin: boolean; email?: { value: string; set: (v: string) => void } }>) {
+/** `roleChoices`: the roles the picker offers; none hides it, and the account keeps its role (a new one is Personnel). */
+/** `ranks`: null leaves Rank out (an assistant coordinator's own account), and the rank is kept. */
+function AccountFields({ value, onChange, ranks, roleChoices, email }: Readonly<{ value: Account; onChange: (v: Account) => void; ranks: Option[] | null; roleChoices: Role[]; email?: { value: string; set: (v: string) => void } }>) {
   const set = (k: keyof Account) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => onChange({ ...value, [k]: e.target.value });
   return (
     <div className="grid gap-3 md:grid-cols-2">
@@ -46,23 +49,29 @@ function AccountFields({ value, onChange, ranks, canPickAdmin, email }: Readonly
           <Input type="email" value={email.value} onChange={(e) => email.set(e.target.value)} required maxLength={320} autoComplete="off" />
         </FormField>
       ) : null}
-      <FormField label="Role">
-        <Select value={value.role} onChange={set("role")}>
-          <option value="personnel">Personnel</option>
-          <option value="coordinator">Coordinator</option>
-          {canPickAdmin ? <option value="admin">Admin</option> : null}
-        </Select>
-      </FormField>
-      <FormField label="Rank">
-        <Select value={value.rankId} onChange={set("rankId")}>
-          <option value="">No rank</option>
-          {ranks.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </Select>
-      </FormField>
+      {roleChoices.length ? (
+        <FormField label="Role">
+          <Select value={value.role} onChange={set("role")}>
+            {roleChoices.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABEL[r]}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      ) : null}
+      {ranks ? (
+        <FormField label="Rank">
+          <Select value={value.rankId} onChange={set("rankId")}>
+            <option value="">No rank</option>
+            {ranks.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      ) : null}
       <FormField label="Phone">
         <PhoneField value={value.phone} onValue={(phone) => onChange({ ...value, phone })} />
       </FormField>
@@ -105,7 +114,7 @@ function ShiftFields({ shifts, team, time, onTeam, onTime }: Readonly<{ shifts: 
  * `agencyAddress` is the agency's address; blank hides "Use the agency address". `addressLocked`: deputies cannot
  * change their own address, so the box starts ticked.
  */
-export function InviteUser({ canInviteAdmins, ranks, flags, shifts, agencyAddress, addressLocked = false }: Readonly<{ canInviteAdmins: boolean; ranks: Option[]; flags: Option[]; shifts: { teams: Option[]; times: Option[] }; agencyAddress: string; addressLocked?: boolean }>) {
+export function InviteUser({ roleChoices, ranks, flags, shifts, agencyAddress, addressLocked = false }: Readonly<{ roleChoices: Role[]; ranks: Option[]; flags: Option[]; shifts: { teams: Option[]; times: Option[] }; agencyAddress: string; addressLocked?: boolean }>) {
   const empty: Account = { name: "", phone: "", role: "personnel", rankId: "", badgeNumber: "" };
   const [open, setOpen] = useState(false);
   const [v, setV] = useState<Account>(empty);
@@ -150,7 +159,7 @@ export function InviteUser({ canInviteAdmins, ranks, flags, shifts, agencyAddres
           );
         }}
       >
-        <AccountFields value={v} onChange={setV} ranks={ranks} canPickAdmin={canInviteAdmins} email={{ value: email, set: setEmail }} />
+        <AccountFields value={v} onChange={setV} ranks={ranks} roleChoices={roleChoices} email={{ value: email, set: setEmail }} />
         {flags.length ? <CheckGroup legend="Special flags" options={flags} value={flagIds} onChange={setFlagIds} /> : null}
         {shifts.teams.length && shifts.times.length ? <ShiftFields shifts={shifts} team={team} time={time} onTeam={setTeam} onTime={setTime} /> : null}
         {agencyAddress ? (
@@ -178,7 +187,8 @@ export function InviteUser({ canInviteAdmins, ranks, flags, shifts, agencyAddres
   );
 }
 
-export function EditAccount({ userId, initial, ranks, canPickAdmin }: Readonly<{ userId: string; initial: Account; ranks: Option[]; canPickAdmin: boolean }>) {
+/** `ranks`: null on an assistant coordinator's own account, whose rank someone else sets (owner decision 10). */
+export function EditAccount({ userId, initial, ranks, roleChoices }: Readonly<{ userId: string; initial: Account; ranks: Option[] | null; roleChoices: Role[] }>) {
   const [open, setOpen] = useState(false);
   const [v, setV] = useState(initial);
   const { run, busy } = useCoordAction();
@@ -193,10 +203,15 @@ export function EditAccount({ userId, initial, ranks, canPickAdmin }: Readonly<{
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => updateUserAction({ ...v, id: userId }), () => setOpen(false));
+        // Their own account leaves the rank out, and a hidden role picker the role, so a rank or role someone else
+        // changed meanwhile is not sent back stale.
+        const { name, phone, role, rankId, badgeNumber } = v;
+        const fields = { name, phone, badgeNumber, ...(ranks ? { rankId } : {}), ...(roleChoices.length ? { role } : {}) };
+        run(() => updateUserAction({ ...fields, id: userId }), () => setOpen(false));
       }}
     >
-      <AccountFields value={v} onChange={setV} ranks={ranks} canPickAdmin={canPickAdmin} />
+      <AccountFields value={v} onChange={setV} ranks={ranks} roleChoices={roleChoices} />
+      {ranks ? null : <p className="m-0 text-sm text-muted">A coordinator or another assistant coordinator sets your rank.</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" busy={busy}>
           Save account
@@ -553,7 +568,7 @@ export function EditMailingAddress({ userId, mailingAddress }: Readonly<{ userId
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => saveMailingAddressAction(userId, a.address), () => setOpen(false));
+        run(() => saveMailingAddressAction(userId, a.address, addressCheck(a)), () => setOpen(false));
       }}
     >
       <AddressField label="Mailing address" hint="Prints on their invoices so vendors can mail checks." value={a} onChange={setA} multiline maxLength={500} />

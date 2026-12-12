@@ -1,7 +1,23 @@
 import type { Role } from "@/domain/actor";
 import type { NotePresetContext } from "@/domain/jobs/job-types";
+import type { StaffRole } from "@/domain/users/bulk";
 
-export const ROLE_LABEL: Record<Role, string> = { admin: "Admin", coordinator: "Coordinator", personnel: "Personnel", vendor: "Vendor" };
+export const ROLE_LABEL: Record<Role, string> = { admin: "Admin", coordinator: "Coordinator", assistant_coordinator: "Assistant coordinator", personnel: "Personnel", vendor: "Vendor" };
+
+/**
+ * The roles a role picker offers to someone of `role`: coordinators and admins give Assistant coordinator, only admins
+ * give Admin, and assistant coordinators give none, so they see no role picker (owner decision).
+ */
+export function roleChoices(role: Role): StaffRole[] {
+  switch (role) {
+    case "admin":
+      return ["personnel", "assistant_coordinator", "coordinator", "admin"];
+    case "coordinator":
+      return ["personnel", "assistant_coordinator", "coordinator"];
+    default:
+      return [];
+  }
+}
 
 /** Where each note preset is offered. */
 export const PRESET_CONTEXT_LABEL: Record<NotePresetContext, string> = {

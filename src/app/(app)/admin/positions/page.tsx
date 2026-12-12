@@ -6,7 +6,7 @@ import { ladderHighestFirst, listRanks, outsideLadder } from "@/domain/ranks/ran
 import { Card } from "@/ui/components/Card";
 import { Chip } from "@/ui/components/Chip";
 import { PageTitle } from "../../_personnel/TabLinks";
-import { managementActor } from "../_admin/session";
+import { agencySettingsActor } from "../_admin/session";
 import { AddPosition, PositionRowActions } from "./PositionActions";
 import { dollars } from "@/ui/components/PayLabel";
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Position types" };
 
 /** The spots a detail can have, who can fill each and whether vendors may ask for it. */
 export default async function PositionsPage() {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const { positions, ranks, flags, used } = await withTx(async (tx) => {
     const list = await listPositionTypes(actor, tx);
     const usage = new Map<string, string | null>();

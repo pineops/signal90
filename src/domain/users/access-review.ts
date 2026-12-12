@@ -5,10 +5,12 @@ import { accessReviewItems, accessReviews, qualifications, ranks, userQualificat
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { assertAgencyStaff } from "../auth/roles";
 import { NotFoundError, ValidationError } from "../errors";
 import { getSettings } from "../settings/settings";
 import { agencyDateParts } from "../time/agency-time";
-import { deactivateUser } from "./users";
+import { lockUsers } from "../assignments/signup";
+import { deactivateUser, lockActiveAdmins, lockForRoleChange } from "./users";
 import { applyUserChange, type StaffRole } from "./bulk";
 
 const ACCESS_REVIEW_DUE_DAYS = 30;
@@ -87,7 +89,10 @@ export async function accessReviewTick(tx: Tx, now: Date): Promise<Review | null
  * The worker starts it as "system"; a coordinator or admin may start one early from Management.
  */
 export async function startAccessReview(tx: Tx, now: Date, actor: Actor | "system" = "system"): Promise<Review | null> {
-  if (actor !== "system") assertCan(actor, "user.manage");
+  if (actor !== "system") {
+    assertAgencyStaff(actor);
+    assertCan(actor, "user.manage");
+  }
   if (await findOpenReview(tx)) return null;
   const [review] = await tx
     .insert(accessReviews)
@@ -115,6 +120,7 @@ export async function decideAccessReviewItem(
   now: Date = new Date(),
   tag?: { bulkId?: string },
 ): Promise<Item> {
+  assertAgencyStaff(actor);
   assertCan(actor, "user.manage");
   if (!["keep", "change", "deactivate"].includes(input.decision)) throw new ValidationError("Decision is not valid.");
   const [before] = await tx.select().from(accessReviewItems).where(eq(accessReviewItems.id, itemId)).for("update");
@@ -207,6 +213,7 @@ async function openItems(tx: Tx, itemIds: unknown) {
 
 /** The Keep all (or Keep selected) confirm step: who is kept, and who is left out and why. No writes. */
 export async function planKeepItems(actor: Actor, tx: Tx, itemIds: unknown, now: Date = new Date()): Promise<KeepPlan> {
+  assertAgencyStaff(actor);
   assertCan(actor, "user.manage");
   const plan: KeepPlan = { keep: [], excluded: [] };
   for (const r of await openItems(tx, itemIds)) {
@@ -224,20 +231,26 @@ export async function planKeepItems(actor: Actor, tx: Tx, itemIds: unknown, now:
  * `include`, which the reviewer ticks on purpose. Items already decided are left alone.
  */
 export async function keepAccessReviewItems(actor: Actor, tx: Tx, itemIds: unknown, include: readonly string[] = [], now: Date = new Date()): Promise<{ bulkId: string; kept: number; excluded: number }> {
+  assertAgencyStaff(actor);
   const plan = await planKeepItems(actor, tx, itemIds, now);
   const chosen = [...plan.keep, ...plan.excluded.filter((e) => include.includes(e.itemId))];
   const bulkId = uuidv7();
   let excluded = plan.excluded.filter((e) => !include.includes(e.itemId)).length;
   if (chosen.length === 0) return { bulkId, kept: 0, excluded };
   // The chosen items, then the accounts of those still undecided, each set locked in one query: items before
-  // accounts, the order every review decision locks them in. An item another reviewer decided since the plan is left
-  // as they decided it. Eligibility is checked again under the locks, so an account promoted or otherwise changed
-  // since the plan is kept only if included.
+  // accounts, the order every review decision locks them in. The people's own locks, in id order as an assign takes
+  // them (see offeredSpotGuard), then the active admins, come before the accounts, as every role change takes them
+  // before the person's row (see lockForRoleChange). An item another reviewer decided since the plan is left as they
+  // decided it. Eligibility is checked again under the locks, so an account promoted or otherwise changed since the
+  // plan is kept only if included.
   const items = new Map((await tx.select().from(accessReviewItems).where(inArray(accessReviewItems.id, chosen.map((c) => c.itemId))).orderBy(asc(accessReviewItems.id)).for("update")).map((i) => [i.id, i]));
   const open = chosen.filter((c) => items.get(c.itemId)?.decision === null);
+  // In id order, so two of these, or this and an assign, lock the same people in the same order.
+  await lockUsers(tx, [...new Set(open.map((c) => c.userId))].sort(byId));
+  if (open.length) await lockActiveAdmins(tx);
   const accounts = new Map(
     open.length
-      ? (await tx.select({ id: users.id, role: users.role, lastSignInAt: users.lastSignInAt }).from(users).where(inArray(users.id, open.map((c) => c.userId))).orderBy(asc(users.id)).for("update")).map((a) => [a.id, a])
+      ? (await tx.select({ id: users.id, role: users.role, lastSignInAt: users.lastSignInAt }).from(users).where(inArray(users.id, open.map((c) => c.userId))).orderBy(asc(users.id)).for("no key update")).map((a) => [a.id, a])
       : [],
   );
   const keep = open.filter((c) => {
@@ -255,6 +268,9 @@ export async function keepAccessReviewItems(actor: Actor, tx: Tx, itemIds: unkno
   return { bulkId, kept: keep.length, excluded };
 }
 
+/** Ids in code-unit order, the order every multi-person lock takes them in. */
+const byId = (a: string, b: string) => Number(a > b) - Number(a < b);
+
 export type ReviewChangeInput = { role?: StaffRole; rankId?: string | null; addFlagIds?: string[]; removeFlagIds?: string[]; reason: string; note?: string };
 
 /**
@@ -264,13 +280,16 @@ export type ReviewChangeInput = { role?: StaffRole; rankId?: string | null; addF
  * no rank or flags. All in the caller's transaction, so a refused change leaves the item undecided.
  */
 export async function changeThroughReview(actor: Actor, tx: Tx, itemId: string, input: ReviewChangeInput, now: Date = new Date()): Promise<Item> {
+  assertAgencyStaff(actor);
   assertCan(actor, "user.manage");
   // The item, then the account: the order every review decision locks them in.
   const [item] = await tx.select().from(accessReviewItems).where(eq(accessReviewItems.id, itemId)).for("update");
   if (!item) throw new NotFoundError("Review item not found.");
   if (item.decision) throw new ValidationError("This item has already been decided.");
-  // Locked before the snapshot, so it cannot change under a concurrent edit until this commits.
-  await tx.select({ id: users.id }).from(users).where(eq(users.id, item.userId)).for("update");
+  // Locked before the snapshot, so it cannot change under a concurrent edit until this commits. A role change takes
+  // the person's lock and the active admins first, as updateUser does (see lockForRoleChange).
+  if (input.role) await lockForRoleChange(tx, item.userId);
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, item.userId)).for("no key update");
   const before = await accessSnapshot(tx, item.userId);
   if (before.role === "vendor") throw new ValidationError("Vendor logins have no role, rank or flags to change here.");
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
@@ -321,6 +340,7 @@ export type AccessReviewReport = {
 };
 
 export async function accessReviewReport(actor: Actor, tx: Tx, reviewId: string): Promise<AccessReviewReport> {
+  assertAgencyStaff(actor);
   assertCan(actor, "user.manage");
   const [review] = await tx.select().from(accessReviews).where(eq(accessReviews.id, reviewId));
   if (!review) throw new NotFoundError("Access review not found.");

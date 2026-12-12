@@ -111,11 +111,11 @@ describe("a coordinator changes a backup turn", () => {
     expect(await refusal(f.run((tx) => changeTurnDeadline(f.coord, tx, s.offer.id, { endsAt: later }, s.now)))).toBe("First come has begun on this detail, so backups get no turns.");
   });
 
-  test("only coordinators and admins change a turn", async () => {
+  test("only staff change a turn", async () => {
     const s = await openTurn();
     const e = await f.run((tx) => changeTurnDeadline(s.backups[0], tx, s.offer.id, { endNow: true }, s.now)).then(() => null, (err: unknown) => err);
     expect(e).toBeInstanceOf(ForbiddenError);
-    expect((e as Error).message).toBe("Only coordinators and admins change a backup turn.");
+    expect((e as Error).message).toBe("Only coordinators, assistant coordinators and admins change a backup turn.");
   });
 
   test("every turn on this detail: the open turn moves, the next turn uses it, and clearing it returns to the ranges", async () => {

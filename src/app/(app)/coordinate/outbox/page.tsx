@@ -12,6 +12,7 @@ import { dateTime } from "../../_personnel/format";
 import { coordinatorActor } from "../_coordinator/session";
 import { Row, Rows } from "../_coordinator/ui";
 import { ResetTrainingButton } from "./ResetTrainingButton";
+import { outboxWording, type OutboxSite } from "./wording";
 
 export const metadata: Metadata = { title: "Outbox" };
 
@@ -25,19 +26,20 @@ export default async function OutboxPage() {
   if (!canOpenOutbox(actor, training ? "training" : "live")) redirect("/");
   const rows = await withTx((tx) => listOutbox(actor, tx));
 
-  let when = "while outgoing email was paused";
-  if (training) when = "in training";
-  else if (appEnvFromProcess() === "staging") when = "on this site";
+  let site: OutboxSite = "paused";
+  if (training) site = "training";
+  else if (appEnvFromProcess() === "staging") site = "staging";
+  const wording = outboxWording(site, OUTBOX_PAGE_SIZE);
   return (
     <div className="flex flex-col gap-5.5">
       <PageTitle
-        sub={`Email the app would have sent ${when}. Nothing here was sent to anyone. The newest ${OUTBOX_PAGE_SIZE} are shown.`}
+        sub={wording.sub}
         action={training ? <ResetTrainingButton /> : null}
       >
         Outbox
       </PageTitle>
       {rows.length === 0 ? (
-        <EmptyState title="No email yet">Invoices, alerts and other email show up here instead of being sent.</EmptyState>
+        <EmptyState title="No email yet">{wording.empty}</EmptyState>
       ) : (
         <Rows>
           {rows.map((m) => (

@@ -19,7 +19,9 @@ const KEEPS_VISIBLE = ["pending_short", "signed_up", "backup", "billed", "paid",
 
 /**
  * A vendor restriction hides that vendor's details from the deputy fully (owner decision 2026-11-29): opening one
- * answers as for a missing detail. A detail they are already on stays visible, and so do the vendors they manage.
+ * answers as for a missing detail. A detail they are already on stays visible, and so do the vendors they manage. An
+ * assistant coordinator's restriction stops only their own work (sign-up and assignment, through the eligibility
+ * check): the details stay visible to them for office work.
  */
 export async function hiddenByRestriction(tx: Tx, actor: Actor, job: { id: string; vendorId: string }): Promise<boolean> {
   if (actor.role !== "personnel" || managesVendor(actor, job.vendorId)) return false;

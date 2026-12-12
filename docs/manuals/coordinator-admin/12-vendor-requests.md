@@ -4,7 +4,7 @@
 
    ![Vendor requests](../images/coordinator-admin/12-vendor-requests-1-desktop.webp)
 
-2. Open a request. Check the date, positions, rate and description. Use **Edit detail** to fix anything first.
+2. Open a request. Check the date, positions, rate and description. When the rate is not the vendor's default, for example a rate the vendor gave while vendors could set the rate, the **Vendor request** card names it. Use **Edit detail** to fix anything first.
 3. Choose **Approve request** to post it. It is released under the normal rules. Or choose **Decline** and give the vendor a reason.
 
    ![A vendor request](../images/coordinator-admin/12-vendor-requests-2-desktop.webp)

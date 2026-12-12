@@ -484,6 +484,13 @@
       "when": 1796678085031,
       "tag": "0068_w9_received",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1796884830732,
+      "tag": "0069_assistant_coordinator",
+      "breakpoints": true
     }
   ]
 }

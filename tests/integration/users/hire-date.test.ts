@@ -136,7 +136,7 @@ describe("date of hire requests", () => {
     expect(await hireDateOf(p.userId)).toBe("2013-01-06");
     await f.run((tx) => setHireDate(f.coord, tx, p.userId, null, NOW));
     expect(await hireDateOf(p.userId)).toBeNull();
-    await expect(f.run((tx) => setHireDate(f.coord, tx, admin.userId, "2001-01-01", NOW))).rejects.toThrow("Only admins can change admin accounts.");
+    await expect(f.run((tx) => setHireDate(f.coord, tx, admin.userId, "2001-01-01", NOW))).rejects.toThrow("Only admins can manage admin accounts.");
     await f.run((tx) => setHireDate(admin, tx, admin.userId, "2001-01-01", NOW));
     await f.run((tx) => setHireDate(f.coord, tx, f.coord.userId, "2005-05-05", NOW));
     expect(await hireDateOf(f.coord.userId)).toBe("2005-05-05");

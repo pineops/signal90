@@ -10,7 +10,7 @@ Messages are for people inside the agency: deputies, coordinators and admins. Ve
    - **People by name**: start typing a name and choose **Add**.
    - **Everyone with a rank**. Where your agency does not allow **Everyone**, choosing every rank at once is refused the same way.
    - **A detail's roster**: everyone signed up, waiting on a shorter shift or backing up on one of your details. The same rule as **About a detail** applies: only a detail you are signed up for, waiting on or offered a spot on, that has not ended.
-   - **The coordinators**.
+   - **The coordinators**: coordinators, assistant coordinators and admins. The chip still says **Coordinators**.
 
    Each one shows as a chip. Choose the cross on a chip to remove it. Someone covered twice, for example by name and by rank, still gets one copy.
 

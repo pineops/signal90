@@ -3,16 +3,16 @@ import { alertBestEffort, recordSent, recordW9Reads } from "./record-sent";
 import { errorForLog } from "@/lib/log-error";
 import { allowLongTransaction, withTx, type Tx } from "@/db/client";
 import { invoices, notifications, users, vendors } from "@/db/schema";
-import { coordinatorAudience } from "@/domain/notifications/audiences";
+import { audienceFor } from "@/domain/notifications/audiences";
 import { emit } from "@/domain/notifications/notify";
 import { recordAudit } from "@/domain/audit/audit";
 import { DomainError, NotFoundError, ValidationError } from "@/domain/errors";
-import { accessibilityContact, getSettings } from "@/domain/settings/settings";
+import { accessibilityContact, getSettings, getSettingsShared } from "@/domain/settings/settings";
 import { appLink } from "@/lib/app-link";
 import { w9Mode, w9OutsideEmail } from "@/domain/w9/in-use";
 import { approvedW9, attachableW9, readW9ForInvoiceEmail, type W9ReadAudit } from "@/domain/w9/w9";
 import { queueInvoiceJob } from "@/jobs/boss";
-import { EMAIL_PAUSED_MESSAGE, emailConfigProblem, REPLY_TO_PROBLEM, settingsProblemMessage, type SettingsProblem } from "@/lib/email/provider";
+import { EMAIL_PAUSED_MESSAGE, emailConfigProblem, REPLY_TO_PROBLEM, SEND_PAUSED_MESSAGE, settingsProblemMessage, type SettingsProblem } from "@/lib/email/provider";
 import { outboxActive } from "@/lib/email/outbox";
 import { getEmailSender } from "@/lib/email/sender";
 import { invoiceEmailValues } from "@/lib/email/templates/invoice";
@@ -36,18 +36,19 @@ export function invoiceSettingsProblem(email: Parameters<typeof emailConfigProbl
  * write to an admin instead. Exported for tests.
  */
 export function settingsAlertFor(problem: SettingsProblem, role: string): { body: string; link: string } {
+  if (!problem.adminOnly && role === "assistant_coordinator") return { body: `Ask a coordinator or admin to set ${problem.what} in Management, Settings, Billing and invoices before ${PURPOSE}.`, link: "/messages/new" };
   if (!problem.adminOnly) return { body: `Set ${problem.what} in Management, Settings, Billing and invoices before ${PURPOSE}.`, link: "/admin/settings/billing" };
   if (role === "admin") return { body: `Set ${problem.what} in Management, System, Email before ${PURPOSE}.`, link: "/admin/system/email" };
   return { body: `Ask an admin to set ${problem.what} in Management, System, Email before ${PURPOSE}.`, link: "/messages/new" };
 }
 
 /**
- * Tells coordinators and admins what to set, once per person until they read it. It commits in its own
+ * Tells the staff what to set (or whom to ask), once per person until they read it. It commits in its own
  * transaction: the caller's transaction rolls back with the error that follows, and the alert must outlive it.
  */
 async function alertSettingsIncomplete(problem: SettingsProblem): Promise<void> {
   await withTx(async (tx) => {
-    const audience = await coordinatorAudience(tx);
+    const audience = await audienceFor(tx, "settings.email_incomplete");
     const roles = new Map((await tx.select({ id: users.id, role: users.role }).from(users).where(inArray(users.id, audience))).map((u) => [u.id, u.role]));
     // Sequential: the reads and alert writes share this transaction.
     for (const id of audience) {
@@ -194,7 +195,7 @@ async function markFailed(invoiceId: string, reason: string, summary: string): P
     });
     const { invoiceNumberPrefix } = await getSettings(tx);
     const number = formatInvoiceNumber(invoiceNumberPrefix, inv.number);
-    const recipients = new Set([inv.payeeUserId, ...(await coordinatorAudience(tx))]);
+    const recipients = new Set([inv.payeeUserId, ...(await audienceFor(tx, "invoice.email_failed"))]);
     const link = await invoiceHrefById(tx, invoiceId);
     await alertBestEffort(tx, `Invoice ${invoiceId}`, (sp) =>
       emit(sp, { recipients: [...recipients], ownWork: [inv.payeeUserId], type: "invoice.email_failed", title: `Invoice ${number} could not be emailed`, body: summary, link }),
@@ -275,8 +276,17 @@ export async function deliverInvoiceEmail(invoiceId: string, o: { finalAttempt: 
  * While outgoing email is paused an invoice is not kept in the outbox, where it would count as sent: it fails at once
  * with the reason, and can be sent again once email is back on. Training mode and staging keep it in the outbox.
  */
-export async function refuseWhilePaused(tx: Tx): Promise<void> {
-  if (!outboxActive() && (await getSettings(tx)).email.paused) throw new ValidationError(EMAIL_PAUSED_MESSAGE);
+export async function refuseWhilePaused(tx: Tx, message: string = EMAIL_PAUSED_MESSAGE): Promise<void> {
+  if (!outboxActive() && (await getSettings(tx)).email.paused) throw new ValidationError(message);
+}
+
+/**
+ * Send now, a batch send or a resend while outgoing email is paused: refused, so nothing is marked sent or queued.
+ * The settings row is read with a share lock, so a pause being saved at the same moment is waited for and applies.
+ * Not for the email workers: they send while their transaction is open and must not hold the settings row.
+ */
+export async function refuseSendWhilePaused(tx: Tx): Promise<void> {
+  if (!outboxActive() && (await getSettingsShared(tx)).email.paused) throw new ValidationError(SEND_PAUSED_MESSAGE);
 }
 
 /** A send that did not reach the vendor: a DomainError fails at once; anything else retries until the final attempt. */
@@ -296,7 +306,7 @@ async function alertNotMarked(invoiceId: string): Promise<void> {
     const [inv] = await tx.select({ number: invoices.number }).from(invoices).where(eq(invoices.id, invoiceId));
     const { invoiceNumberPrefix } = await getSettings(tx);
     await emit(tx, {
-      recipients: await coordinatorAudience(tx),
+      recipients: await audienceFor(tx, "invoice.email_failed"),
       type: "invoice.email_failed",
       title: `Invoice ${inv ? formatInvoiceNumber(invoiceNumberPrefix, inv.number) : ""} was emailed but is not marked sent`,
       body: "The vendor got the email, but it could not be recorded, so the invoice still shows as being sent. Do not send it again.",

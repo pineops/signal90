@@ -13,7 +13,8 @@ Every release is one container image. The same image runs in two deployments, wh
 | Staging | `staging` | Made-up demo data only | Never sent; kept in the Outbox |
 
 **Production** is the live site. It carries **training mode** with it: coordinators and admins can switch to
-training (top bar, "Switch to training") and practice as a deputy, coordinator, admin or vendor. Training has its
+training (top bar, "Switch to training") and practice as a deputy, assistant coordinator, coordinator, admin or vendor;
+assistant coordinators as a deputy, assistant coordinator or vendor. Training has its
 own database (`TRAINING_DATABASE_URL`) and its own file storage (`TRAINING_STORAGE_LOCAL_DIR` on disk, or
 `TRAINING_BUCKET` with S3), filled with made-up demo data. Nothing done in training reaches live data, and no email leaves
 training: every message is kept in the Outbox (an "Outbox" item in the staff menu while in training). Every page and

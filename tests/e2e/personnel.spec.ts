@@ -151,6 +151,26 @@ test("billing with changed hours requires a reason", async ({ page, context }) =
   await expect(page.getByRole("status").filter({ hasText: "Invoice sent to a coordinator for review." })).toBeVisible();
 });
 
+test("Flag request sent. stays on Profile after the page redraws with the flag Requested", async ({ page, context }) => {
+  // Its own flag, so no seeded request other tests count is touched; removed again afterwards.
+  const name = "Profile request check";
+  await query("insert into qualifications (id, name) values (gen_random_uuid(), $1) on conflict do nothing", [name]);
+  try {
+    await signInAs(context, "capped");
+    await page.setViewportSize(DESKTOP);
+    await page.goto("/profile");
+    const row = page.getByRole("list", { name: "Flags" }).getByRole("listitem").filter({ hasText: name });
+    await row.getByRole("button", { name: `Request ${name}` }).click();
+    // The Requested chip shows the page has redrawn; the confirmation is still there.
+    await expect(row.getByText("Requested", { exact: true })).toBeVisible();
+    await expect(row.getByRole("button", { name: `Request ${name}` })).toHaveCount(0);
+    await expect(row.getByRole("status").filter({ hasText: "Flag request sent." })).toBeVisible();
+  } finally {
+    await query("delete from qualification_requests where qualification_id = (select id from qualifications where name = $1)", [name]);
+    await query("delete from qualifications where name = $1", [name]);
+  }
+});
+
 test("the personal .ics feed lists the deputy's own details and stops when turned off", async ({ page, context, request }) => {
   await signInAs(context, "capped");
   await page.setViewportSize(DESKTOP);

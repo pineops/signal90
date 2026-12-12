@@ -10,7 +10,7 @@ import { agencyDateOnly, agencyDateParts, agencyDayKey, agencyMonthKey, agencyWe
 import { centsText, toCsv } from "@/lib/csv";
 import { formatMoney } from "@/lib/pdf/invoice-pdf";
 import { renderReportPdf } from "@/lib/pdf/report-pdf";
-import { DATASETS, MAX_ROWS, ageBucket, type ActivityKind, type DatasetName, type Fact, type GroupBy, type Measure, type ReportSpec } from "./datasets";
+import { DATASETS, MAX_ROWS, ageBucket, assertMayUseDataset, type ActivityKind, type DatasetName, type Fact, type GroupBy, type Measure, type ReportSpec } from "./datasets";
 
 export type { DatasetName, GroupBy, Measure, ReportSpec } from "./datasets";
 
@@ -22,7 +22,7 @@ export type SavedSpec = Omit<ReportSpec, "from" | "to"> & { from?: Date; to?: Da
 
 const DATASET_NAMES = Object.keys(DATASETS) as [DatasetName, ...DatasetName[]];
 const GROUPS = [
-  "day", "week", "month", "year", "deputy", "vendor", "job_type", "location", "status", "responsible_party", "age_bucket", "action", "entity_type", "confidential",
+  "day", "week", "month", "year", "deputy", "vendor", "vendor_type", "job_type", "location", "status", "responsible_party", "age_bucket", "action", "entity_type", "confidential",
 ] as const satisfies readonly GroupBy[];
 const MEASURES = [
   "count", "billed_count", "hours", "billed_cents", "paid_cents", "outstanding_cents", "recipients", "cap_hours", "over_under_hours",
@@ -122,6 +122,8 @@ const DIMS: Record<GroupBy, Dim> = {
   year: (f) => same(String(agencyDateParts(f.at).year)),
   deputy: (f) => ({ key: f.userId ?? "", label: nameOf(f.userName, "None") }),
   vendor: (f) => ({ key: f.vendorId ?? "", label: nameOf(f.vendorName, "None") }),
+  // Keyed apart from any type's name, so a type named "None" and vendors without a type stay two rows.
+  vendor_type: (f) => ({ key: f.vendorTypeName === null ? "" : `type:${f.vendorTypeName}`, label: nameOf(f.vendorTypeName, "None") }),
   job_type: (f) => ({ key: f.typeId ?? "", label: nameOf(f.typeName, "None") }),
   location: (f) => ({ key: f.locationId ?? "", label: nameOf(f.locationName, "No location") }),
   status: (f) => same(f.status),
@@ -181,6 +183,7 @@ const PER_GROUP: ReadonlySet<Measure> = new Set(["cap_hours", "over_under_hours"
 export async function runReport(actor: Actor, tx: Tx, rawSpec: ReportSpec, now: Date = new Date()): Promise<ReportResult> {
   assertCan(actor, "report.run");
   const spec = validateReportSpec(rawSpec);
+  assertMayUseDataset(actor.role, spec.dataset);
   const facts = await DATASETS[spec.dataset].load(tx, spec, now);
   if (facts.length > MAX_ROWS) throw new ValidationError(`This report covers more than ${MAX_ROWS.toLocaleString("en-US")} records. Narrow the date range or add filters.`);
 
@@ -214,6 +217,7 @@ export const LABEL: Record<GroupBy | Measure, string> = {
   year: "Year",
   deputy: "Deputy",
   vendor: "Vendor",
+  vendor_type: "Vendor type",
   job_type: "Job type",
   location: "Location",
   status: "Status",

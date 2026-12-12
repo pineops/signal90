@@ -1,10 +1,11 @@
-import { and, desc, eq, exists, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, billingLockOverrides, invoices, jobs, paymentIssues, users } from "@/db/schema";
 import type { BillingLockReader } from "@/domain/assignments/signup";
 import type { Actor } from "@/domain/actor";
 import { ownRecord, recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { assertNotOwnRecord } from "@/domain/auth/roles";
 import { NotFoundError, ValidationError } from "@/domain/errors";
 import { emit } from "@/domain/notifications/notify";
 import { getSettings, type AgencySettings } from "@/domain/settings/settings";
@@ -131,8 +132,11 @@ export async function activeOverride(tx: Tx, userId: string, now: Date) {
 export const realBillingLockReader: BillingLockReader = async (tx, userId, now) => {
   const s = await getSettings(tx);
   if (!s.billingLockEnabled && s.paymentAckLockMode === "off") return { locked: false, unbilledCount: 0, unacknowledgedCount: 0 };
-  const unbilled = s.billingLockEnabled ? await loadUnbilled(tx, userId, now) : [];
+  // Sent invoices first, then unbilled details: a send-back moves a sent invoice to an unbilled detail in one commit,
+  // and each read sees the newest commits. In this order a send-back committing between the reads is seen as the
+  // invoice, the detail or both, so a person locked before and after it is never read as unlocked.
   const unacknowledged = s.paymentAckLockMode === "off" ? [] : await loadSentInvoices(tx, userId);
+  const unbilled = s.billingLockEnabled ? await loadUnbilled(tx, userId, now) : [];
   const override = await activeOverride(tx, userId, now);
   return billingLockStatus({ unbilled, unacknowledged, now, s, override });
 };
@@ -216,7 +220,7 @@ async function activeOverrides(tx: Tx, ids: string[], now: Date): Promise<Map<st
 export async function lockedPeople(tx: Tx, now: Date): Promise<Array<LockStatus & { userId: string; name: string }>> {
   const s = await getSettings(tx);
   if (!s.billingLockEnabled && s.paymentAckLockMode === "off") return [];
-  const people = and(eq(users.active, true), inArray(users.role, ["personnel", "coordinator", "admin"]));
+  const people = and(eq(users.active, true), inArray(users.role, ["personnel", "assistant_coordinator", "coordinator", "admin"]));
   const unbilled = s.billingLockEnabled ? await unbilledByPerson(tx, people, now) : new Map<string, Array<{ endAt: Date }>>();
   const unack = s.paymentAckLockMode === "off" ? new Map<string, UnackInput[]>() : await unacknowledgedByPerson(tx, people);
   const ids = [...new Set([...unbilled.keys(), ...unack.keys()])];
@@ -247,7 +251,18 @@ export function reminderDue(lastSentAt: Date | null, frequency: keyof typeof REM
   return lastSentAt === null || agencyDayNumber(now) - agencyDayNumber(lastSentAt) >= REMINDER_DAYS[frequency];
 }
 
-/** A coordinator or admin lifts the person's billing lock until `until`; the person is told. */
+const REASON_MAX = 500;
+
+/** The trimmed reason for a lift or its change. A crafted call with a value that is not text is refused plainly. */
+function overrideReason(userId: unknown, reason: unknown, missing: string): string {
+  if (typeof userId !== "string") throw new ValidationError("Choose a person.");
+  if (typeof reason !== "string" || !reason.trim()) throw new ValidationError(missing);
+  const trimmed = reason.trim();
+  if (trimmed.length > REASON_MAX) throw new ValidationError(`Keep the reason to ${REASON_MAX} characters.`);
+  return trimmed;
+}
+
+/** Staff lift the person's billing lock until `until`; the person is told. An assistant coordinator never lifts their own. */
 export async function overrideBillingLock(
   actor: Actor,
   tx: Tx,
@@ -256,8 +271,8 @@ export async function overrideBillingLock(
   now: Date = new Date(),
 ) {
   assertCan(actor, "billing.overrideLock");
-  const reason = input.reason?.trim();
-  if (!reason) throw new ValidationError("Give a reason for the override.");
+  assertNotOwnRecord(actor, userId, "A coordinator or another assistant coordinator lifts your billing lock.");
+  const reason = overrideReason(userId, input.reason, "Give a reason for the override.");
   if (!(input.until instanceof Date) || Number.isNaN(input.until.getTime()) || input.until.getTime() <= now.getTime()) {
     throw new ValidationError("The override must end in the future.");
   }
@@ -276,4 +291,68 @@ export async function overrideBillingLock(
     link: "/",
   }, now);
   return row;
+}
+
+export type LiftedLock = { userId: string; name: string; until: Date; reason: string };
+
+/**
+ * Everyone whose billing lock is lifted now: the latest end among their unexpired lifts (the lock stays lifted until
+ * then) and the newest lift's reason. For the To-do page, where a lift is ended or shortened.
+ */
+export async function liftedLocks(actor: Actor, tx: Tx, now: Date = new Date()): Promise<LiftedLock[]> {
+  assertCan(actor, "billing.overrideLock");
+  const rows = await tx
+    .select({ userId: billingLockOverrides.userId, name: users.name, until: billingLockOverrides.until, reason: billingLockOverrides.reason })
+    .from(billingLockOverrides)
+    .innerJoin(users, eq(users.id, billingLockOverrides.userId))
+    .where(gt(billingLockOverrides.until, now))
+    .orderBy(desc(billingLockOverrides.createdAt), desc(billingLockOverrides.id));
+  const byPerson = new Map<string, LiftedLock>();
+  for (const r of rows) {
+    const seen = byPerson.get(r.userId);
+    if (!seen) byPerson.set(r.userId, { ...r });
+    else if (r.until.getTime() > seen.until.getTime()) seen.until = r.until;
+  }
+  return [...byPerson.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Ends a person's lifted billing lock now (`until` null), or gives it an earlier end. Every unexpired lift for the
+ * person ends by then, so no older lift keeps the lock lifted. Each changed lift is audited with the reason.
+ */
+export async function endBillingLockOverride(
+  actor: Actor,
+  tx: Tx,
+  userId: string,
+  input: { reason: string; until: Date | null },
+  clock: () => Date = () => new Date(),
+) {
+  assertCan(actor, "billing.overrideLock");
+  const reason = overrideReason(userId, input.reason, "Give a reason for the change.");
+  // Locked until commit: two changes at once run one after the other. The time is read again once the lock is held,
+  // so a change that waited sees the first one's ends as past and changes nothing twice.
+  const locked = await tx
+    .select()
+    .from(billingLockOverrides)
+    .where(and(eq(billingLockOverrides.userId, userId), gt(billingLockOverrides.until, clock())))
+    .orderBy(asc(billingLockOverrides.id))
+    .for("update");
+  const now = clock();
+  const active = locked.filter((o) => o.until.getTime() > now.getTime());
+  if (active.length === 0) throw new ValidationError("This person's lock is not lifted.");
+  const currentEnd = Math.max(...active.map((o) => o.until.getTime()));
+  const until = input.until ?? now;
+  if (input.until !== null) {
+    if (!(input.until instanceof Date) || Number.isNaN(input.until.getTime()) || input.until.getTime() <= now.getTime()) {
+      throw new ValidationError("The new end must be in the future. To end it now, choose Now.");
+    }
+    if (input.until.getTime() >= currentEnd) throw new ValidationError("The new end must be earlier than the current end.");
+  }
+  const action = input.until === null ? "billing.lock_override_end" : "billing.lock_override_shorten";
+  // Sequential: writes in this transaction.
+  for (const before of active) {
+    if (before.until.getTime() <= until.getTime()) continue;
+    const [after] = await tx.update(billingLockOverrides).set({ until }).where(eq(billingLockOverrides.id, before.id)).returning();
+    await recordAudit(tx, { actor, action, entityType: "billing_lock_override", entityId: before.id, before, after: { ...after, ...ownRecord(actor, userId) }, reason });
+  }
 }

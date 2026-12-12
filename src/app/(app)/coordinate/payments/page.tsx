@@ -17,6 +17,8 @@ import { PageTitle } from "../../_personnel/TabLinks";
 import { PaymentsFilters } from "./PaymentsFilters";
 import { clock, dateLabel, plural } from "../../_personnel/format";
 import { coordinatorActor } from "../_coordinator/session";
+import { OwnRequestNote } from "../_coordinator/ui";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { turnChip } from "../../invoices/[id]/StaffInvoice";
 import { SendNowButton } from "../TodoActions";
 import { InvoicePdfLink } from "../../invoices/[id]/InvoicePdfLink";
@@ -35,7 +37,9 @@ const loadPayments = cache(async () => {
     const unsent = await unsentInvoices(actor, tx);
     const scheduled = await scheduledInvoices(actor, tx, now);
     const notConfirmed = await vendorNotConfirmedInvoices(actor, tx);
-    return { board, unsent, scheduled, notConfirmed };
+    // An assistant coordinator's own invoice is sent by someone else (owner decision 10).
+    const ownId = actsAsDeputyOnOwnRecord(actor.role) ? actor.userId : null;
+    return { board, unsent, scheduled, notConfirmed, ownId };
   });
 });
 
@@ -126,7 +130,7 @@ export default async function PaymentsPage({ searchParams }: Readonly<Props>) {
   const filters = parsePaymentFilters(sp);
   const openId = openParam(sp);
   const [data, open] = await Promise.all([loadPayments(), loadOpen(openId)]);
-  const { board, unsent, scheduled, notConfirmed } = data;
+  const { board, unsent, scheduled, notConfirmed, ownId } = data;
   const lists = shown(data, filters);
   const { rows, unsentShown, scheduledShown, notConfirmedRows } = lists;
   const queuedCard = scheduledCard(scheduled, unsent);
@@ -313,7 +317,15 @@ export default async function PaymentsPage({ searchParams }: Readonly<Props>) {
                   { header: "Amount", render: (r) => dollars(r.totalCents), align: "end" },
                   { header: "Deputy paid", render: (r) => (r.deputyPaid ? "Yes" : "No") },
                   { header: "PDF", render: (r) => <InvoicePdfLink number={r.number} compact /> },
-                  { header: "Action", render: (r) => <SendNowButton invoiceId={r.id} number={r.number} w9Email={r.w9Emailed ? { payeeName: r.payeeName, vendorName: r.vendorName } : undefined} /> },
+                  {
+                    header: "Action",
+                    render: (r) =>
+                      r.payeeUserId === ownId ? (
+                        <OwnRequestNote text="Another coordinator or assistant coordinator sends your invoice." />
+                      ) : (
+                        <SendNowButton invoiceId={r.id} number={r.number} w9Email={r.w9Emailed ? { payeeName: r.payeeName, vendorName: r.vendorName } : undefined} />
+                      ),
+                  },
                 ]}
               />
             ) : null}

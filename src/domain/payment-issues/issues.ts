@@ -4,6 +4,7 @@ import { assignments, invoiceEvents, invoices, jobs, paymentIssueNotes, paymentI
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRecord, isStaff } from "@/domain/auth/roles";
 import {
   applyResponsibility,
   coordinatorCloseInvoice,
@@ -14,7 +15,7 @@ import {
 } from "@/domain/billing/payments";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
 import { formatInvoiceNumber, type Invoice } from "@/domain/invoices/invoices";
-import { coordinatorAudience } from "@/domain/notifications/audiences";
+import { audienceExceptOwner } from "@/domain/notifications/audiences";
 import { agencyAllows, emit } from "@/domain/notifications/notify";
 import { getSettings } from "@/domain/settings/settings";
 import { queueEmail } from "@/jobs/boss";
@@ -63,11 +64,17 @@ async function lockIssue(tx: Tx, issueId: string): Promise<{ issue: PaymentIssue
   return { issue, inv };
 }
 
+const OWN_ISSUE = "A coordinator or another assistant coordinator moves or closes the payment issue on your invoice.";
+
+/** Staff acting as staff on the issue: not an assistant coordinator on their own invoice, who acts as its payee (owner decision 10). */
+function actsAsStaffOn(actor: Actor, inv: Invoice): boolean {
+  return isStaff(actor.role) && !(actsAsDeputyOnOwnRecord(actor.role) && actor.userId === inv.payeeUserId);
+}
+
 function requireOpen(issue: PaymentIssue): void {
   if (issue.status !== "open") throw violation("closed", "This payment issue is already closed");
 }
 
-const isStaff = (a: Actor) => a.role === "coordinator" || a.role === "admin";
 
 /** A note appended to an alert body, or nothing when there is no note. */
 const noteSuffix = (text: string | null) => (text ? ` Note: ${text}` : "");
@@ -98,7 +105,7 @@ export async function reportNonPayment(actor: Actor, tx: Tx, invoiceId: string, 
   await emit(
     tx,
     {
-      recipients: await coordinatorAudience(tx),
+      recipients: await audienceExceptOwner(tx, "payment_issue.opened", inv.payeeUserId),
       type: "payment_issue.opened",
       title: "Non-payment reported",
       body: `${payee?.name ?? "A deputy"} reports not being paid on invoice ${formatInvoiceNumber(s.invoiceNumberPrefix, inv.number)}.${noteSuffix(text)}`,
@@ -110,8 +117,8 @@ export async function reportNonPayment(actor: Actor, tx: Tx, invoiceId: string, 
 }
 
 /**
- * Adds a note. Coordinators and admins choose `deputy` (default, the payee sees it) or `internal` (staff
- * only); the payee's own notes are always `deputy`.
+ * Adds a note. Staff choose `deputy` (default, the payee sees it) or `internal` (staff only); the payee's own notes,
+ * an assistant coordinator's on their own invoice included, are always `deputy`.
  */
 export async function addIssueNote(
   actor: Actor,
@@ -122,7 +129,8 @@ export async function addIssueNote(
   now: Date = new Date(),
 ): Promise<void> {
   const { issue, inv } = await lockIssue(tx, issueId);
-  if (isStaff(actor)) assertCan(actor, "paymentIssue.manage");
+  const staff = actsAsStaffOn(actor, inv);
+  if (staff) assertCan(actor, "paymentIssue.manage");
   else {
     assertCan(actor, "paymentIssue.report");
     if (actor.userId !== inv.payeeUserId) throw new ForbiddenError();
@@ -137,7 +145,7 @@ export async function addIssueNote(
     invoiceId: inv.id,
     actorUserId: actor.userId,
     event: "issue_note",
-    party: isStaff(actor) ? "coordinator" : "deputy",
+    party: staff ? "coordinator" : "deputy",
     note: visibility === "internal" ? null : text,
     vendorVisible: false,
     at: now,
@@ -210,6 +218,7 @@ export async function setIssueWaitingOn(
   assertCan(actor, "paymentIssue.manage");
   if (party !== "vendor" && party !== "deputy" && party !== "coordinator") throw new ValidationError("Choose who the issue waits on: the vendor, the deputy or a coordinator.");
   const { issue, inv } = await lockIssue(tx, issueId);
+  assertNotOwnRecord(actor, inv.payeeUserId, OWN_ISSUE);
   requireOpen(issue);
   const text = note?.trim() || null;
   // A note to the vendor is the one note the vendor reads; the others stay with the payee and staff.
@@ -236,7 +245,7 @@ export async function setIssueWaitingOn(
   if (party === "vendor") {
     await vendorEmail(tx, inv, "payment_issue.waiting_on", text);
   } else {
-    const recipients = party === "deputy" ? [inv.payeeUserId] : (await coordinatorAudience(tx)).filter((id) => id !== actor.userId);
+    const recipients = party === "deputy" ? [inv.payeeUserId] : (await audienceExceptOwner(tx, "payment_issue.waiting_on", inv.payeeUserId)).filter((id) => id !== actor.userId);
     await emit(
       tx,
       {
@@ -270,6 +279,7 @@ export async function closeIssue(
   assertCan(actor, "paymentIssue.manage");
   if (outcome !== "paid" && outcome !== "resolved" && outcome !== "written_off") throw new ValidationError("Choose Paid, Resolved or Written off.");
   const { issue, inv } = await lockIssue(tx, issueId);
+  assertNotOwnRecord(actor, inv.payeeUserId, OWN_ISSUE);
   requireOpen(issue);
   const text = note?.trim() || null;
   if (outcome === "written_off" && !text) throw new ValidationError("Give a reason for writing this off");
@@ -311,7 +321,8 @@ export async function getPaymentIssue(actor: Actor, tx: Tx, issueId: string): Pr
   const [issue] = await tx.select().from(paymentIssues).where(eq(paymentIssues.id, issueId));
   if (!issue) throw new NotFoundError("Payment issue not found.");
   const [inv] = await tx.select().from(invoices).where(eq(invoices.id, issue.invoiceId));
-  const staff = isStaff(actor);
+  // An assistant coordinator on their own invoice sees what the payee sees (owner decision 10).
+  const staff = actsAsStaffOn(actor, inv);
   if (!staff && !(actor.role !== "vendor" && actor.userId === inv.payeeUserId)) throw new ForbiddenError();
   const rows = await tx
     .select()

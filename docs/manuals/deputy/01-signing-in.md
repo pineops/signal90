@@ -15,7 +15,7 @@ You sign in with a password and, unless your agency has turned codes off for dep
 ## If something goes wrong
 
 - No code arrived: choose **Send a new code**. Codes expire after 15 minutes.
-- Forgot your password: choose **Forgot password?** on the Sign in page and follow the email.
+- Forgot your password: choose **Forgot password?** on the Sign in page and follow the email. Only the newest link works: asking again ends the earlier link.
 - An account that has not signed in for a few months must reset its password first. The amber note on the Sign in page says so. If you sign in with such an account, Signal 90 emails you a link to reset your password.
 - "Too many failed sign-ins from this network": too many wrong passwords were entered from your network, on any account. Wait the time shown, or ask an admin to lift the block.
 

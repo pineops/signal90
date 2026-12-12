@@ -9,7 +9,7 @@ import { Card, CardTitle } from "@/ui/components/Card";
 import { PageTitle } from "../../../_personnel/TabLinks";
 import { saveSettingsAction } from "../../_admin/actions";
 import { SettingsForm } from "../../_admin/forms";
-import { managementActor } from "../../_admin/session";
+import { agencySettingsActor } from "../../_admin/session";
 import { GROUPS, PAGE_GROUPS, groupValues } from "../../_admin/settings-groups";
 import { ROLE_LABEL } from "../../_admin/labels";
 import { EmailMessages } from "../../_admin/EmailMessages";
@@ -78,7 +78,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /** One group of agency rules on one page with one Save. */
 export default async function SettingsGroupPage({ params }: Readonly<Props>) {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const group = groupOf((await params).group);
   if (!group) notFound();
   const { settings, positions, reviewers, messages } = await withTx(async (tx) => ({

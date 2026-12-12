@@ -24,6 +24,7 @@ import {
   mayGetSignInCode,
   normalizeEmail,
   recordSignIn,
+  revokeEarlierResetTokens,
   signInCodeRequired,
   takeAttempt,
   type ThrottleKind,
@@ -272,12 +273,16 @@ export function createAuth(o: CreateAuthOptions) {
       // response time never reveals which addresses have accounts. A failed send is logged without the link.
       // better-auth expects a promise: it resolves at once, and a throw while starting the send still rejects it.
       // An account that is turned off gets nothing (its new link is removed and the block audited), and the answer
-      // is the same as for an unknown address.
-      sendResetPassword: ({ user, url }) =>
+      // is the same as for an unknown address. A new link ends the account's earlier unused ones before it is sent, and
+      // a link a newer request already ended is not sent.
+      sendResetPassword: ({ user, url, token }) =>
         new Promise<void>((resolve) => {
           allowResetEmail(db, user.id)
             .then(async (allowed) => {
-              if (allowed) await o.emailSender.send(await resetEmail(db, user.email, url));
+              if (!allowed) return;
+              // A newer request already removed this link: its own email carries the working one.
+              if (!(await revokeEarlierResetTokens(db, user.id, token))) return;
+              await o.emailSender.send(await resetEmail(db, user.email, url));
             })
             .catch((err: unknown) => {
               console.error("password reset email failed:", err instanceof Error ? err.message : String(err));

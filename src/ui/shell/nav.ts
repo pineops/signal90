@@ -72,7 +72,7 @@ function build(desktop: NavItem[], phoneLabels: string[]): ShellNav {
 /** A deputy who manages vendors (owner decision 2026-11-27): their vendors' details, requests, locations and contacts. */
 const MANAGE: NavItem = { label: "Manage", href: "/manage", icon: "building" };
 
-/** Staff see the Outbox where email is kept instead of sent (training mode and staging). */
+/** The Outbox, where email is kept instead of sent: coordinators and admins in training, admins on staging and while email is paused. */
 const OUTBOX: NavItem = { label: "Outbox", href: "/coordinate/outbox", icon: "mail" };
 
 export function navFor(role: Role, opts: { outbox?: boolean; manager?: boolean } = {}): ShellNav {
@@ -80,6 +80,7 @@ export function navFor(role: Role, opts: { outbox?: boolean; manager?: boolean }
     case "personnel":
       return { home: "/home", desktop: SHARED, staff: opts.manager ? [MANAGE] : [], phone: SHARED_PHONE, more: SHARED_MORE };
     case "coordinator":
+    case "assistant_coordinator":
     case "admin":
       return { home: "/home", desktop: SHARED, staff: opts.outbox ? [...STAFF, OUTBOX] : STAFF, phone: SHARED_PHONE, more: SHARED_MORE };
     case "vendor":

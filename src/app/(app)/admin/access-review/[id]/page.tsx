@@ -11,7 +11,7 @@ import { Table } from "@/ui/components/Table";
 import { PageTitle } from "../../../_personnel/TabLinks";
 import { dateLabel } from "../../../_personnel/format";
 import { decisionLabel, ROLE_LABEL } from "../../_admin/labels";
-import { managementActor } from "../../_admin/session";
+import { agencySettingsActor } from "../../_admin/session";
 import type { Role } from "@/domain/actor";
 
 export const metadata: Metadata = { title: "Access review report" };
@@ -20,7 +20,7 @@ type Props = { params: Promise<{ id: string }> };
 
 /** Every account in one review with the decision, who made it and when. */
 export default async function AccessReviewReportPage({ params }: Readonly<Props>) {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const { id } = await params;
   const data = await withTx(async (tx) => {
     try {
