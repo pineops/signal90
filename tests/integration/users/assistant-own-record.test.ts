@@ -177,7 +177,7 @@ describe("an assistant coordinator's own record", () => {
       const at = section.indexOf(`#${n} `);
       expect(at).toBeGreaterThan(-1);
       const next = section.indexOf("<li", at);
-      return section.slice(at, next === -1 ? undefined : next);
+      return next === -1 ? section.slice(at) : section.slice(at, next);
     };
     const own = row(mine.job.number);
     expect(own).toContain("Another coordinator or assistant coordinator decides your request.");

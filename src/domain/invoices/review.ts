@@ -265,6 +265,17 @@ function editMarks(actor: Actor, inv: Invoice, rateOverrideReason: string | null
   return { ...(rateOverrideReason ? { rateOverrideReason } : {}), ...(vendorPaidCleared ? { vendorPaidCleared } : {}), ...ownRecord(actor, inv.payeeUserId) };
 }
 
+/** Billed minutes from the times and minimum rules, with the minimum that raised them (0 when none did). */
+function recomputedMinutes(
+  lateCancel: boolean,
+  t: { job: { startAt: Date; endAt: Date }; startAt: Date; endAt: Date },
+  rules: { minimumBillableMinutes: number; hourRoundingMinutes: number; lateCancelPayBasis: "minimum" | "scheduled" },
+): { minutes: number; minimumApplied: number } {
+  if (lateCancel) return { minutes: lateCancelMinutes({ startAt: t.job.startAt, endAt: t.job.endAt }, rules), minimumApplied: 0 };
+  const worked = minutesBetween(t.startAt, t.endAt);
+  return { minutes: billableMinutes(worked, rules), minimumApplied: appliedMinimumMinutes(worked, rules) };
+}
+
 /**
  * Corrects a pending or sent invoice and recomputes it. A pending invoice stays pending (approve it
  * separately). A sent invoice gets the next revision and is emailed again as Revised.
@@ -306,14 +317,10 @@ export async function editInvoice(actor: Actor, tx: Tx, id: string, input: EditI
   const minimumChanged = overrideMinutes !== inv.minimumOverrideMinutes;
   // Minutes are recomputed only when the times or this invoice's minimum change. Otherwise they stay as billed:
   // a rate-only correction never picks up rounding or a minimum that changed in the settings since billing.
-  let minutes = inv.minutes;
-  let minimumApplied = inv.minimumAppliedMinutes;
-  if (timesChanged || minimumChanged) {
-    minutes = lateCancel
-      ? lateCancelMinutes({ startAt: job.startAt, endAt: job.endAt }, { ...rules, lateCancelPayBasis: settings.lateCancelPayBasis })
-      : billableMinutes(minutesBetween(startAt, endAt), rules);
-    minimumApplied = lateCancel ? 0 : appliedMinimumMinutes(minutesBetween(startAt, endAt), rules);
-  }
+  const { minutes, minimumApplied } =
+    timesChanged || minimumChanged
+      ? recomputedMinutes(lateCancel, { job, startAt, endAt }, { ...rules, lateCancelPayBasis: settings.lateCancelPayBasis })
+      : { minutes: inv.minutes, minimumApplied: inv.minimumAppliedMinutes };
   const rateCents = input.rateCents ?? inv.rateCents;
   const resend = inv.status === "sent";
   if (rateCents === inv.rateCents && !minimumChanged && !timesChanged) throw new ValidationError("Nothing changed");

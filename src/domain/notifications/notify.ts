@@ -20,6 +20,11 @@ import { parseDetailNumber } from "../jobs/detail-name";
 import { parseInvoiceRef } from "../links";
 import { DEFAULT_CHANNELS, type NotificationEvent } from "./types";
 
+/** A person's stored choice for an alert. One their own Alerts list no longer shows (after a role change) does not apply: the defaults do. */
+function storedChoice<T>(prefs: Map<string, T>, p: { id: string; role: Parameters<typeof storedChoiceApplies>[0] }, type: Parameters<typeof storedChoiceApplies>[1]): T | undefined {
+  return storedChoiceApplies(p.role, type) ? prefs.get(p.id) : undefined;
+}
+
 /** A queued notification delivery (email or push). The content is encrypted at rest, like queued email. */
 export type NotifyJob = { enc: string };
 export type NotifyJobContent = {
@@ -137,8 +142,7 @@ export async function emit(tx: Tx, event: NotificationEvent, now: Date = new Dat
     }
   };
   for (const p of active) {
-    // A choice the person's own Alerts list no longer shows (after a role change) does not apply: the defaults do.
-    const pref = storedChoiceApplies(p.role, event.type) ? prefs.get(p.id) : undefined;
+    const pref = storedChoice(prefs, p, event.type);
     if (p.email && agencyOn(p, "email") && (event.mandatory || (pref?.email ?? DEFAULT_CHANNELS[event.type].email))) {
       await attempt(p, "email", NOTIFY_EMAIL_QUEUE, null, async (sp) => job(p, { rendered: await rendered(sp, p) })); // NOSONAR: savepoints of one transaction
     }
