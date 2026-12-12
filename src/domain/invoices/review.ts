@@ -7,7 +7,7 @@ import { ownRecord, recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
 import { assertNotOwnRecord } from "@/domain/auth/roles";
 import { applyResponsibility, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } from "@/domain/billing/payments";
-import { billableMinutes, invoiceTotal, lateCancelMinutes, resolveMinimum } from "@/domain/billing/rules";
+import { appliedMinimumMinutes, billableMinutes, invoiceTotal, lateCancelMinutes, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
 import { isBatched, OWN_INVOICE_SEND, queueForBatch, queuePaidSend } from "@/domain/invoices/batch";
 import { queueInvoiceEmail, queueInvoiceResend, refuseSendWhilePaused } from "@/domain/invoices/email";
@@ -307,10 +307,12 @@ export async function editInvoice(actor: Actor, tx: Tx, id: string, input: EditI
   // Minutes are recomputed only when the times or this invoice's minimum change. Otherwise they stay as billed:
   // a rate-only correction never picks up rounding or a minimum that changed in the settings since billing.
   let minutes = inv.minutes;
+  let minimumApplied = inv.minimumAppliedMinutes;
   if (timesChanged || minimumChanged) {
     minutes = lateCancel
       ? lateCancelMinutes({ startAt: job.startAt, endAt: job.endAt }, { ...rules, lateCancelPayBasis: settings.lateCancelPayBasis })
       : billableMinutes(minutesBetween(startAt, endAt), rules);
+    minimumApplied = lateCancel ? 0 : appliedMinimumMinutes(minutesBetween(startAt, endAt), rules);
   }
   const rateCents = input.rateCents ?? inv.rateCents;
   const resend = inv.status === "sent";
@@ -326,6 +328,7 @@ export async function editInvoice(actor: Actor, tx: Tx, id: string, input: EditI
       rateCents,
       totalCents,
       minimumOverrideMinutes: overrideMinutes,
+      minimumAppliedMinutes: minimumApplied,
       revision: resend ? inv.revision + 1 : inv.revision,
       ...paidMark.set,
     })

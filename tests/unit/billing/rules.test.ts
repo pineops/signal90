@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  appliedMinimumMinutes,
   billableMinutes,
   hoursChanged,
   invoiceTotal,
@@ -23,6 +24,12 @@ describe("billing rules", () => {
     expect(roundMinutes(360, 15)).toBe(360);
     expect(roundMinutes(361, 15)).toBe(375);
     expect(roundMinutes(367, 15)).toBe(375);
+  });
+  it("names the minimum only when it raised the rounded time", () => {
+    expect(appliedMinimumMinutes(150, s)).toBe(240);
+    expect(appliedMinimumMinutes(240, s)).toBe(0);
+    expect(appliedMinimumMinutes(226, s)).toBe(0);
+    expect(appliedMinimumMinutes(130, { minimumBillableMinutes: 120, hourRoundingMinutes: 30 })).toBe(0);
   });
   it("applies minimum after rounding", () => {
     expect(billableMinutes(150, s)).toBe(240);

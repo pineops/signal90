@@ -18,6 +18,7 @@ function page(over: Partial<InvoicePdfData> = {}): InvoicePdfData {
     workedMinutes: 240,
     minutes: 240,
     minimumMinutes: 240,
+    minimumApplied: false,
     rateCents: 7500,
     totalCents: 30000,
     paid: null,

@@ -72,6 +72,11 @@ export const invoices = pgTable(
     revision: integer("revision").notNull().default(0),
     /** Minimum for this invoice only; wins over the job, vendor and agency minimums. */
     minimumOverrideMinutes: integer("minimum_override_minutes"),
+    /**
+     * The minimum that raised the billed time when it was last worked out, 0 when no minimum did, or null for an
+     * invoice billed before this was kept (its page then works it out from today's rounding).
+     */
+    minimumAppliedMinutes: integer("minimum_applied_minutes"),
     sentAt: tstz("sent_at"),
     /** When the invoice was approved into the batch queue (status ready_to_send). */
     readyAt: tstz("ready_at"),

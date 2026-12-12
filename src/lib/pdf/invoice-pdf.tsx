@@ -33,6 +33,8 @@ export type InvoicePdfData = {
   minutes: number;
   /** The resolved minimum (job, vendor, then agency), in minutes. */
   minimumMinutes: number;
+  /** Whether the minimum raised the billed time: shows the "minimum applied" note. */
+  minimumApplied: boolean;
   rateCents: number;
   totalCents: number;
   paid: { method: string; reference: string; paidAt: Date } | null;
@@ -160,7 +162,6 @@ function PayTo({ payee, quote, w9Note }: Readonly<{ payee: InvoicePdfData["payee
 /** Hours, minimum, rate and total. */
 function BillLines({ d, quote }: Readonly<{ d: InvoicePdfData; quote?: QuotePageNote }>) {
   const lateCancel = d.kind === "late_cancel";
-  const minimumApplied = !lateCancel && d.minutes > d.workedMinutes && d.minutes === d.minimumMinutes;
   return (
     <View style={s.section}>
       {lateCancel ? (
@@ -175,7 +176,7 @@ function BillLines({ d, quote }: Readonly<{ d: InvoicePdfData; quote?: QuotePage
         <Text>Hours billed</Text>
         <Text>{formatHours(d.minutes)}</Text>
       </View>
-      {minimumApplied ? <Text style={s.muted}>{`${formatHours(d.minimumMinutes)}-hour minimum applied`}</Text> : null}
+      {!lateCancel && d.minimumApplied ? <Text style={s.muted}>{`${formatHours(d.minimumMinutes)}-hour minimum applied`}</Text> : null}
       <View style={s.row}>
         <Text>Rate</Text>
         <Text>{`${formatMoney(d.rateCents)}/hr`}</Text>

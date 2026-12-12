@@ -7,7 +7,7 @@ import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
 import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { applyResponsibility, closeIfPaidOnSpot, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } from "@/domain/billing/payments";
-import { billableMinutes, hoursChanged, invoiceTotal, lateCancelBillableText, lateCancelMinutes, resolveMinimum, reviewDecision } from "@/domain/billing/rules";
+import { appliedMinimumMinutes, billableMinutes, hoursChanged, invoiceTotal, lateCancelBillableText, lateCancelMinutes, resolveMinimum, reviewDecision } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
 import { isJobLocked } from "@/domain/vendor-portal/holds";
 import { positionRateCents } from "@/domain/jobs/rate";
@@ -121,6 +121,13 @@ export function billedMinutes(job: Job, vendor: Vendor, settings: AgencySettings
     : billableMinutes(minutesBetween(times.startAt, times.endAt), rules);
 }
 
+/** The minimum that raised the billed time, or 0; a late cancellation never shows one. */
+function billedMinimumApplied(job: Job, vendor: Vendor, settings: AgencySettings, lateCancel: boolean, times: { startAt: Date; endAt: Date }): number {
+  if (lateCancel) return 0;
+  const minimum = resolveMinimum(job.minimumBillableMinutes, vendor.minimumBillableMinutes, settings.minimumBillableMinutes);
+  return appliedMinimumMinutes(minutesBetween(times.startAt, times.endAt), { minimumBillableMinutes: minimum, hourRoundingMinutes: settings.hourRoundingMinutes });
+}
+
 /**
  * Why this bill goes to review whatever the review mode: a re-bill after a send back, worked times more than the
  * agency's allowance past the scheduled (or flexible) times, or times that overlap another detail the person billed as
@@ -201,9 +208,9 @@ async function saveBilledInvoice(
   actor: Actor,
   tx: Tx,
   assignmentId: string,
-  bill: { fields: ReturnType<typeof billFields>; minutes: number; rateCents: number; status: BillStatus },
+  bill: { fields: ReturnType<typeof billFields>; minutes: number; minimumApplied: number; rateCents: number; status: BillStatus },
 ): Promise<{ invoice: Invoice; prior: Invoice | undefined }> {
-  const { fields, minutes, rateCents, status } = bill;
+  const { fields, minutes, minimumApplied, rateCents, status } = bill;
   const [prior] = await tx.select().from(invoices).where(eq(invoices.assignmentId, assignmentId)).for("update");
   if (!prior) {
     const created = await createInvoice(tx, {
@@ -212,7 +219,11 @@ async function saveBilledInvoice(
       rateCents,
       status,
     });
-    const [invoice] = await tx.update(invoices).set(fields).where(eq(invoices.id, created.id)).returning();
+    const [invoice] = await tx
+      .update(invoices)
+      .set({ ...fields, minimumAppliedMinutes: minimumApplied })
+      .where(eq(invoices.id, created.id))
+      .returning();
     return { invoice, prior };
   }
   if (prior.status !== "returned") throw violation("already_billed", "This detail is already billed");
@@ -227,6 +238,7 @@ async function saveBilledInvoice(
       // A revision shows the vendor what changed after it saw the invoice; one never sent keeps its revision.
       revision: prior.sentAt ? prior.revision + 1 : prior.revision,
       minimumOverrideMinutes: null,
+      minimumAppliedMinutes: minimumApplied,
       closedReason: null,
     })
     .where(eq(invoices.id, prior.id))
@@ -355,11 +367,12 @@ export async function billAssignment(
 
   const settings = await getSettings(tx);
   const minutes = billedMinutes(job, vendor, settings, lateCancel, { startAt, endAt });
+  const minimumApplied = billedMinimumApplied(job, vendor, settings, lateCancel, { startAt, endAt });
   const reviewReasons = await forcedReviewReasons(tx, { a, job, lateCancel, startAt, endAt }, settings);
   const route = await billRoute(tx, settings, vendor, changed, reviewReasons.length > 0);
   const { status, delivery } = billOutcome(route.send, route.batched, route.unsent);
   const fields = billFields(input, lateCancel, route.send, now);
-  const saved = await saveBilledInvoice(actor, tx, assignmentId, { fields, minutes, rateCents, status });
+  const saved = await saveBilledInvoice(actor, tx, assignmentId, { fields, minutes, minimumApplied, rateCents, status });
   const { prior } = saved;
 
   await tx

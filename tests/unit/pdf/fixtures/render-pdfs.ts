@@ -20,6 +20,7 @@ const invoice = await renderInvoicePdf({
   workedMinutes: 240,
   minutes: 240,
   minimumMinutes: 240,
+  minimumApplied: false,
   rateCents: 5000,
   totalCents: 20000,
   paid: null,

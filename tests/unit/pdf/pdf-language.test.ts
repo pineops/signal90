@@ -26,6 +26,7 @@ test("a rendered PDF carries the language in its catalog", async () => {
     workedMinutes: 240,
     minutes: 240,
     minimumMinutes: 0,
+    minimumApplied: false,
     rateCents: 7500,
     totalCents: 30000,
     paid: null,

@@ -24,6 +24,14 @@ export function billableMinutes(
   return Math.max(roundMinutes(actual, s.hourRoundingMinutes), s.minimumBillableMinutes);
 }
 
+/** The minimum when it raised the rounded worked time, else 0: what an invoice's "minimum applied" note shows. */
+export function appliedMinimumMinutes(
+  actual: Minutes,
+  s: { minimumBillableMinutes: number; hourRoundingMinutes: number },
+): Minutes {
+  return s.minimumBillableMinutes > roundMinutes(actual, s.hourRoundingMinutes) ? s.minimumBillableMinutes : 0;
+}
+
 export function invoiceTotal(minutes: Minutes, rateCents: Cents): Cents {
   if (!Number.isInteger(minutes) || minutes < 0) throw new ValidationError("Minutes must be a non-negative integer");
   if (!Number.isInteger(rateCents) || rateCents < 0) throw new ValidationError("Rate must be a non-negative integer");

@@ -10,6 +10,7 @@ import { makeUser } from "../users/helpers";
 import { assignments, auditLog, invoiceEvents, invoices, jobs, paymentMethods, users, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { billAssignment, type BillInput } from "@/domain/billing/bill";
+import { buildInvoicePdfData } from "@/domain/invoices/invoices";
 import { ForbiddenError, RuleViolation, ValidationError } from "@/domain/errors";
 import { updateSettings } from "@/domain/settings/settings";
 import { agencyDateParts, agencyInstant } from "@/domain/time/agency-time";
@@ -224,6 +225,28 @@ describe("billing a detail", () => {
     const r3 = await bill(three.person, three.a.id, input(three.job, { ...short(three.job), changeReason: "Short" }));
     expect(r3.invoice.minutes).toBe(180);
     await db.update(vendors).set({ minimumBillableMinutes: null }).where(eq(vendors.id, fx.vendorId));
+  });
+
+  test("an invoice keeps whether the minimum raised its time, so later rounding or minimum changes do not move its note", async () => {
+    await setSettings({ invoiceReviewMode: "all", minimumBillableMinutes: 120, hourRoundingMinutes: 30 });
+    const note = async (id: string) => {
+      const d = await get().db.transaction((tx) => buildInvoicePdfData(tx, id));
+      return { applied: d.minimumApplied, minimum: d.minimumMinutes };
+    };
+    // 2 hours 10 minutes rounds to 2.5 hours under 30-minute rounding: no minimum raised it.
+    const rounded = await mk();
+    const r1 = await bill(rounded.person, rounded.a.id, input(rounded.job, { endAt: new Date(rounded.job.startAt.getTime() + 130 * 60_000), changeReason: "Short" }));
+    expect(r1.invoice.minutes).toBe(150);
+    expect(r1.invoice.minimumAppliedMinutes).toBe(0);
+    // One hour worked, raised to the 2-hour minimum.
+    const raised = await mk();
+    const r2 = await bill(raised.person, raised.a.id, input(raised.job, { endAt: new Date(raised.job.startAt.getTime() + HOUR), changeReason: "Short" }));
+    expect(r2.invoice.minutes).toBe(120);
+    expect(r2.invoice.minimumAppliedMinutes).toBe(120);
+    // Today's 15-minute rounding would read the first as raised to a minimum; a new minimum would rename the second's.
+    await setSettings({ hourRoundingMinutes: 15, minimumBillableMinutes: 240 });
+    expect(await note(r1.invoice.id)).toMatchObject({ applied: false });
+    expect(await note(r2.invoice.id)).toEqual({ applied: true, minimum: 120 });
   });
 
   test("attachW9 without a W-9 throws and creates no invoice; with one it is stored", async () => {

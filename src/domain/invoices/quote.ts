@@ -5,7 +5,7 @@ import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
 import { billedMinutes } from "@/domain/billing/bill";
-import { invoiceTotal, resolveMinimum } from "@/domain/billing/rules";
+import { appliedMinimumMinutes, invoiceTotal, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation } from "@/domain/errors";
 import { invoiceParties, loadAgencyHeader } from "@/domain/invoices/invoices";
 import { positionRateCents } from "@/domain/jobs/rate";
@@ -91,6 +91,7 @@ export async function buildQuote(
         workedMinutes: minutesBetween(times.startAt, times.endAt),
         minutes,
         minimumMinutes,
+        minimumApplied: appliedMinimumMinutes(minutesBetween(times.startAt, times.endAt), { minimumBillableMinutes: minimumMinutes, hourRoundingMinutes: settings.hourRoundingMinutes }) > 0,
         rateCents,
         totalCents: invoiceTotal(minutes, rateCents),
         paid: null,

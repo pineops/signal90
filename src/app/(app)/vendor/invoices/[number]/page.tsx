@@ -69,7 +69,7 @@ export default async function VendorInvoicePage({ params }: Readonly<Props>) {
   const { d } = v;
   const chip = vendorInvoiceChip(v);
   const lateCancel = d.kind === "late_cancel";
-  const minimumApplied = !lateCancel && d.minutes > d.workedMinutes && d.minutes === d.minimumMinutes;
+  const minimumApplied = !lateCancel && d.minimumApplied;
   const address = d.payee.mailingAddress.split("\n").filter((l) => l.trim());
   const agencyLines = [d.agency.sheriffName ? `Sheriff ${d.agency.sheriffName}` : "", d.agency.address, d.agency.phone].filter(Boolean);
   const revision = d.revision > 0 ? ` Revision ${d.revision}.` : "";

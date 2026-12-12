@@ -65,6 +65,7 @@ function data(over: Partial<InvoicePdfData> = {}): InvoicePdfData {
     workedMinutes: 240,
     minutes: 360,
     minimumMinutes: 240,
+    minimumApplied: false,
     rateCents: 7500,
     totalCents: 45000,
     paid: null,
@@ -110,15 +111,15 @@ describe("renderInvoicePdf", () => {
     expect(t).toContain("Revision 2");
   });
 
-  test("shows the minimum note only when billed minutes exceed worked minutes", async () => {
-    const raised = await text(await renderInvoicePdf(data({ workedMinutes: 120, minutes: 240, totalCents: 30000 })));
+  test("shows the minimum note only when the minimum raised the billed time", async () => {
+    const raised = await text(await renderInvoicePdf(data({ workedMinutes: 120, minutes: 240, minimumApplied: true, totalCents: 30000 })));
     expect(raised).toContain("4-hour minimum applied");
     const notRaised = await text(await renderInvoicePdf(data({ workedMinutes: 240, minutes: 240, totalCents: 30000 })));
     expect(notRaised).not.toContain("minimum applied");
   });
 
   test("the note uses the resolved minimum in hours", async () => {
-    const t = await text(await renderInvoicePdf(data({ workedMinutes: 60, minutes: 180, minimumMinutes: 180, totalCents: 22500 })));
+    const t = await text(await renderInvoicePdf(data({ workedMinutes: 60, minutes: 180, minimumMinutes: 180, minimumApplied: true, totalCents: 22500 })));
     expect(t).toContain("3-hour minimum applied");
   });
 
@@ -185,7 +186,7 @@ describe("renderInvoicePdf", () => {
   });
 
   test("late cancellation invoices have no hours worked line and no minimum note", async () => {
-    const t = await text(await renderInvoicePdf(data({ kind: "late_cancel", workedMinutes: 0, minutes: 240, minimumMinutes: 240, totalCents: 30000 })));
+    const t = await text(await renderInvoicePdf(data({ kind: "late_cancel", workedMinutes: 0, minutes: 240, minimumMinutes: 240, minimumApplied: true, totalCents: 30000 })));
     expect(t).toContain("Late cancellation by the vendor");
     expect(t).toContain("Hours billed");
     expect(t).not.toContain("Hours worked");

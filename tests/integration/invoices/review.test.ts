@@ -199,6 +199,8 @@ describe("invoice review", () => {
     expect(out.minimumOverrideMinutes).toBe(120);
     const data = await get().db.transaction((tx) => buildInvoicePdfData(tx, inv.id));
     expect(data.minimumMinutes).toBe(120);
+    expect(data.minimumApplied).toBe(true);
+    expect((await get().db.select().from(invoices).where(eq(invoices.id, inv.id)))[0].minimumAppliedMinutes).toBe(120);
   });
 
   test("editing a sent invoice sets revision 1 and queues a Revised email", async () => {

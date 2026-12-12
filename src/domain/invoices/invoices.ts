@@ -5,7 +5,7 @@ import { assignments, files, invoices, jobs, paymentMethods, users, vendorLocati
 import { recordAudit } from "@/domain/audit/audit";
 import { invoiceTotal, resolveMinimum, roundMinutes } from "@/domain/billing/rules";
 import { NotFoundError } from "@/domain/errors";
-import { getSettings } from "@/domain/settings/settings";
+import { getSettings, type AgencySettings } from "@/domain/settings/settings";
 import { minutesBetween } from "@/domain/time/agency-time";
 import type { Cents, Minutes } from "@/domain/types";
 import type { InvoicePdfData } from "@/lib/pdf/invoice-pdf";
@@ -112,6 +112,28 @@ export async function invoiceParties(
   };
 }
 
+/**
+ * The minimum an invoice shows and whether its "minimum applied" note shows. An invoice billed since 0.19.0 keeps the
+ * minimum that raised its time, so later changes to the minimums or the rounding never change what it says. An older
+ * one works it out: billed time above the worked time rounded by today's setting was raised to the minimum in force
+ * when it was billed, so it is that minimum.
+ */
+function invoiceMinimum(
+  inv: Invoice,
+  workedMinutes: number,
+  ctx: { job: typeof jobs.$inferSelect; vendor: typeof vendors.$inferSelect; settings: AgencySettings },
+): { minimumMinutes: number; minimumApplied: boolean } {
+  const lateCancel = inv.kind === "late_cancel";
+  const resolved = () => resolveMinimum(ctx.job.minimumBillableMinutes, ctx.vendor.minimumBillableMinutes, ctx.settings.minimumBillableMinutes);
+  if (inv.minimumAppliedMinutes !== null) {
+    const applied = !lateCancel && inv.minimumAppliedMinutes > 0;
+    return { minimumMinutes: applied ? inv.minimumAppliedMinutes : (inv.minimumOverrideMinutes ?? resolved()), minimumApplied: applied };
+  }
+  const raisedToMinimum = !lateCancel && inv.minutes > roundMinutes(workedMinutes, ctx.settings.hourRoundingMinutes);
+  const minimumMinutes = inv.minimumOverrideMinutes ?? (raisedToMinimum ? inv.minutes : resolved());
+  return { minimumMinutes, minimumApplied: !lateCancel && inv.minutes > workedMinutes && inv.minutes === minimumMinutes };
+}
+
 /** Loads everything the invoice PDF shows. */
 export async function buildInvoicePdfData(tx: Tx, invoiceId: string, storage?: Storage): Promise<InvoicePdfData> {
   const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
@@ -126,12 +148,7 @@ export async function buildInvoicePdfData(tx: Tx, invoiceId: string, storage?: S
   const start = assignment.actualStartAt ?? assignment.plannedStartAt ?? job.startAt;
   const end = assignment.actualEndAt ?? assignment.plannedEndAt ?? job.endAt;
   const workedMinutes = inv.kind === "late_cancel" ? 0 : minutesBetween(start, end);
-  // Billed time above the rounded worked time was raised to the minimum in force when it was billed, so it is that
-  // minimum: a later change to the agency or vendor minimum does not change what an issued invoice says.
-  const raisedToMinimum = inv.kind !== "late_cancel" && inv.minutes > roundMinutes(workedMinutes, settings.hourRoundingMinutes);
-  const minimumMinutes =
-    inv.minimumOverrideMinutes ??
-    (raisedToMinimum ? inv.minutes : resolveMinimum(job.minimumBillableMinutes, vendor.minimumBillableMinutes, settings.minimumBillableMinutes));
+  const { minimumMinutes, minimumApplied } = invoiceMinimum(inv, workedMinutes, { job, vendor, settings });
 
   const vendorPaid = inv.vendorPaidAt !== null;
   const paidAt = inv.vendorPaidAt ?? inv.deputyPaidAt;
@@ -153,6 +170,7 @@ export async function buildInvoicePdfData(tx: Tx, invoiceId: string, storage?: S
     workedMinutes,
     minutes: inv.minutes,
     minimumMinutes,
+    minimumApplied,
     rateCents: inv.rateCents,
     totalCents: inv.totalCents,
     paid,
