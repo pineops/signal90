@@ -81,7 +81,9 @@ export async function practiceActor(tx: Tx, role: PracticeRole): Promise<Actor |
 /**
  * The context for a signed-in session (null when the person is not active). Training applies only to staff, only as a
  * role their current role may practice as (a coordinator practicing as Admin who is made an assistant is back on
- * live), only where a training database is configured, and only while its demo user exists; anything else is live.
+ * live), and only where a training database is configured; anything else is live. A training session whose demo user
+ * is missing or cannot act (deactivated, locked, or a login of a deactivated vendor) has no context, so the person
+ * signs in again, on live, and is never moved to live data unseen.
  * A demo account whose role was changed inside training keeps the session in training on that account, acting with
  * the practice role's own role: a change made only in the training database never sends a session to live data, and
  * never lifts a session above the role the person may practice. switchMode refuses to start training on such an
@@ -102,8 +104,10 @@ export async function contextForSession(session: { id: string; userId: string })
       // account's role was changed to.
       return account && practice === "vendor" ? { ...account, vendorId: (await loginVendor(tx, account.userId))?.vendorId ?? null } : account;
     });
-    const actor = demo ? { ...demo, role: PRACTICE_ACCOUNT_ROLE[practice] } : null;
-    if (actor) return { sessionId: session.id, user, actor, mode: "training", practiceRole: practice, run };
+    // A demo account that is missing, deactivated, locked or a login of a deactivated vendor ends the session rather
+    // than sending it to live: a change made in the training database never puts a practicing person on live data.
+    if (!demo) return null;
+    return { sessionId: session.id, user, actor: { ...demo, role: PRACTICE_ACCOUNT_ROLE[practice] }, mode: "training", practiceRole: practice, run };
   }
   return { sessionId: session.id, user, actor: user, mode: "live", practiceRole: null, run: runnerFor("live") };
 }

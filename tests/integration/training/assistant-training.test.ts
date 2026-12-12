@@ -8,7 +8,7 @@ import { closeDb, dbFor, liveDb, runInMode } from "@/db/client";
 import { ensurePracticeUsers, seedDemo } from "@/db/demo-seed";
 import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
-import { files, sessions, users, vendorUsers, w9s } from "@/db/schema";
+import { files, sessions, users, vendors, vendorUsers, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { contextForSession, PRACTICE_USER_EMAILS, practiceRolesFor, switchMode } from "@/domain/training/mode";
@@ -167,6 +167,29 @@ describe("training mode for assistant coordinators", () => {
     }
   });
 
+  test("a practice account that cannot act ends the training session instead of moving it to live", async () => {
+    const tdb = dbFor("training");
+    const [practice] = await tdb.select({ id: users.id }).from(users).where(eq(users.email, PRACTICE_USER_EMAILS.vendor));
+    const [link] = await tdb.select({ vendorId: vendorUsers.vendorId }).from(vendorUsers).where(eq(vendorUsers.userId, practice.id));
+    const session = await newSession(asst.userId);
+    await liveDb.transaction((tx) => switchMode(asst, tx, session.id, "training", "vendor"));
+    // Someone practicing as Admin deactivates the practice vendor: a change made only in the training database.
+    await tdb.update(vendors).set({ active: false }).where(eq(vendors.id, link.vendorId));
+    try {
+      expect(await contextForSession(session)).toBeNull();
+    } finally {
+      await tdb.update(vendors).set({ active: true }).where(eq(vendors.id, link.vendorId));
+    }
+    // A deactivated practice account does the same.
+    await tdb.update(users).set({ active: false }).where(eq(users.id, practice.id));
+    try {
+      expect(await contextForSession(session)).toBeNull();
+    } finally {
+      await tdb.update(users).set({ active: true }).where(eq(users.id, practice.id));
+    }
+    expect(await contextForSession(session)).toMatchObject({ mode: "training", practiceRole: "vendor" });
+  });
+
   test("ensurePracticeUsers adds only missing accounts and changes nothing else", async () => {
     const tdb = dbFor("training");
     const [practice] = await tdb.select().from(users).where(eq(users.email, PRACTICE_USER_EMAILS.assistant_coordinator));
@@ -190,5 +213,18 @@ describe("training mode for assistant coordinators", () => {
     expect(file.ownerUserId).toBe(back.id);
     expect(await runInMode("training", () => ensurePracticeUsers(tdb))).toBe(0);
     expect(await others()).toBe(before);
+  });
+
+  test("ensurePracticeUsers links a practice vendor account that has no vendor, as a new load does", async () => {
+    const tdb = dbFor("training");
+    const [practice] = await tdb.select({ id: users.id }).from(users).where(eq(users.email, PRACTICE_USER_EMAILS.vendor));
+    const [link] = await tdb.select({ vendorId: vendorUsers.vendorId }).from(vendorUsers).where(eq(vendorUsers.userId, practice.id));
+    // An account added by an earlier release without its vendor.
+    await tdb.delete(vendorUsers).where(eq(vendorUsers.userId, practice.id));
+    expect(await runInMode("training", () => ensurePracticeUsers(tdb))).toBe(0);
+    expect(await tdb.select({ vendorId: vendorUsers.vendorId }).from(vendorUsers).where(eq(vendorUsers.userId, practice.id))).toEqual([link]);
+    const session = await newSession(asst.userId);
+    await liveDb.transaction((tx) => switchMode(asst, tx, session.id, "training", "vendor"));
+    expect((await contextForSession(session))!.actor).toMatchObject({ role: "vendor", vendorId: link.vendorId });
   });
 });

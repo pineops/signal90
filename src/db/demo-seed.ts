@@ -9,7 +9,7 @@
  * buildDemoData is pure (rows with catalog names); loadDemoData writes them into a database that already has the
  * built-in seed (ranks, position and detail types, payment methods).
  */
-import { eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import type { Db, Tx } from "./client";
 import {
@@ -761,8 +761,10 @@ export async function loadDemoData(tx: Tx, data: DemoData): Promise<void> {
 /**
  * Adds each practice account missing from a database that already has demo data (a practice role added in a later
  * release), with the role, rank, name and W-9 the demo seed gives it, and returns how many it added. A W-9 the seed
- * reviewed is credited to the same demo reviewer when that account exists. Nothing else changes. Run it in the
- * database's own mode (the W-9 files go to its storage).
+ * reviewed is credited to the same demo reviewer when that account exists. The practice vendor account, added now or
+ * by an earlier release without one, is linked to a vendor as a new load links it: the demo's first vendor, found by
+ * name, else the oldest active vendor (none: no link). Nothing else changes. Run it in the database's own mode (the
+ * W-9 files go to its storage).
  */
 export async function ensurePracticeUsers(db: Db, today: Date = new Date()): Promise<number> {
   const emails = Object.values(PRACTICE_USER_EMAILS);
@@ -771,7 +773,10 @@ export async function ensurePracticeUsers(db: Db, today: Date = new Date()): Pro
     const have = new Map(existing.map((u) => [u.email, u.id]));
     const data = buildDemoData(today);
     const missing = data.users.filter((u) => emails.includes(u.email) && !have.has(u.email));
-    if (!missing.length) return 0;
+    if (!missing.length) {
+      await linkPracticeVendor(tx, data, have.get(PRACTICE_USER_EMAILS.vendor));
+      return 0;
+    }
     const rankId = new Map((await tx.select().from(ranks)).map((r) => [r.name, r.id]));
     const qualId = new Map((await tx.select().from(qualifications)).map((q) => [q.name, q.id]));
     // As in loadDemoData: only the users table's columns are written.
@@ -784,8 +789,21 @@ export async function ensurePracticeUsers(db: Db, today: Date = new Date()): Pro
     const reviewerId = (id: string | null) => (id && (added.has(id) ? id : have.get(emailOf.get(id) ?? ""))) || null;
     // Sequential: each W-9 file is stored and recorded in this transaction.
     for (const w of data.w9s.filter((r) => added.has(r.userId))) await insertDemoW9(tx, { ...w, reviewedBy: reviewerId(w.reviewedBy) }); // NOSONAR: files stored in one transaction
+    const vendorPractice = missing.find((u) => u.email === PRACTICE_USER_EMAILS.vendor)?.id ?? have.get(PRACTICE_USER_EMAILS.vendor);
+    await linkPracticeVendor(tx, data, vendorPractice);
     return missing.length;
   });
+}
+
+/** Links the practice vendor account `userId` to a vendor when it has none (see ensurePracticeUsers). */
+async function linkPracticeVendor(tx: Tx, data: DemoData, userId: string | undefined): Promise<void> {
+  if (!userId) return;
+  const [linked] = await tx.select({ id: vendorUsers.vendorId }).from(vendorUsers).where(eq(vendorUsers.userId, userId)).limit(1);
+  if (linked) return;
+  const demoFirst = data.vendorUsers[0] && data.vendors.find((v) => v.id === data.vendorUsers[0].vendorId)?.name;
+  const [byName] = demoFirst ? await tx.select({ id: vendors.id }).from(vendors).where(eq(vendors.name, demoFirst)).limit(1) : [];
+  const [oldest] = byName ? [byName] : await tx.select({ id: vendors.id }).from(vendors).where(eq(vendors.active, true)).orderBy(asc(vendors.id)).limit(1); // ids are time-ordered
+  if (oldest) await tx.insert(vendorUsers).values({ userId, vendorId: oldest.id });
 }
 
 /** The built-in seed, then the demo data for `today`, on `db`. Run it in the mode whose storage should hold the files. */
