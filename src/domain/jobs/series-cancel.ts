@@ -10,7 +10,7 @@ import { getSettings } from "../settings/settings";
 import { cancelOrRequest, vendorCancelJob } from "../vendor-portal/requests";
 import { cancelRequestReason, vendorEditAllowed } from "../vendor-portal/rules";
 import { confidentialVisible } from "./confidential";
-import { cancelJob, latePayIfCanceled } from "./jobs";
+import { cancelJob, latePayIfCanceled, lockSeriesFrom } from "./jobs";
 import { actsAsDeputyOnOwnRecord, isStaff } from "../auth/roles";
 
 type Job = typeof jobs.$inferSelect;
@@ -164,15 +164,20 @@ export async function cancelSeries(
   if (!why) throw new ValidationError("A cancellation reason is required.");
   const picked = new Set(Array.isArray(input.jobIds) ? input.jobIds : []);
   if (picked.size === 0) throw new ValidationError("Tick at least one date to cancel.");
+  // The series' dates are locked first, in the order every series edit and cancel takes them (lockSeriesFrom), so the
+  // dates offered, and that each comes at or after this detail, are decided again under the locks: a date moved
+  // before this detail since the page loaded is no longer one of them, and the cancel is refused.
+  const first = await firstDetail(actor, tx, jobId);
+  const locked = first.seriesId ? new Set((await lockSeriesFrom(tx, first)).dates.map((d) => d.id)) : null;
   const targets = await seriesCancelTargets(actor, tx, jobId, now ?? new Date());
-  const chosen = targets.filter((t) => picked.has(t.id));
+  const chosen = targets.filter((t) => picked.has(t.id) && (!locked || locked.has(t.id)));
   if (chosen.length !== picked.size) throw new ValidationError("Some of those dates are not this detail or a later date of its series. Reload the page and try again.");
   const refused = chosen.find((t) => t.blocked);
   if (refused) throw new ValidationError(`#${refused.number}: ${refused.blocked}`);
   let canceled = 0;
   let requested = 0;
-  // Sequential, soonest first (one lock order for every series cancel): each cancel locks, writes and alerts in this
-  // transaction, and without a fixed `now` re-checks its own cutoff and late pay by the clock after its lock.
+  // Sequential, soonest first: each cancel writes and alerts in this transaction, and without a fixed `now` re-checks
+  // its own cutoff and late pay by the clock under its lock.
   for (const t of chosen) {
     if ((await cancelOne(actor, tx, t.id, why, input, now)) === "requested") requested++; // NOSONAR: cancels in one transaction
     else canceled++;

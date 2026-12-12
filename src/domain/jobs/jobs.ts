@@ -710,27 +710,51 @@ export async function updateJob(actor: Actor, tx: Tx, id: string, patch: Partial
 }
 
 /**
- * The detail and, for `series`, every later open detail of its series; times cannot change that way. With `lock` each
- * row is read under its row lock, so an edit decides from the detail as a concurrent cancel or sign-up left it.
+ * The detail and, for `series`, every later open detail of its series; times cannot change that way. With `lock` the
+ * series is read under its row locks (lockSeriesFrom), so an edit decides from the details as a concurrent cancel or
+ * sign-up left them.
  */
 async function editTargets(tx: Tx, first: Job, patch: Partial<JobInput>, scope: "one" | "series", lock = false): Promise<Job[]> {
   if (scope !== "series" || !first.seriesId) return [first];
   if (patch.startAt !== undefined || patch.endAt !== undefined || patch.flex !== undefined) {
     throw new ValidationError("Change times one detail at a time.");
   }
-  const q = tx
+  if (lock) return (await lockSeriesFrom(tx, first)).dates;
+  return tx
     .select()
     .from(jobs)
     .where(and(eq(jobs.seriesId, first.seriesId), gte(jobs.startAt, first.startAt), notInArray(jobs.state, ["canceled", "declined"])))
     .orderBy(asc(jobs.startAt), asc(jobs.id));
-  return lock ? await q.for("update") : await q;
+}
+
+/**
+ * The open details of `first`'s series from its start on, locked in one query in start order, then id: the one order
+ * every series edit and series cancel takes, whichever date it starts from, so two of them never hold a date the other
+ * waits for. `first` is locked in the same query whatever its state and read again: the dates are those from its start
+ * as it now stands, and only ones this query locked (one moved before it since it was read is left out). Refused when
+ * `first` moved earlier meanwhile, as dates between the two starts would not be locked.
+ */
+export async function lockSeriesFrom(tx: Tx, first: Job): Promise<{ first: Job; dates: Job[] }> {
+  const closed = ["canceled", "declined"] as const;
+  const rows = await tx
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.seriesId, first.seriesId ?? ""), or(eq(jobs.id, first.id), and(gte(jobs.startAt, first.startAt), notInArray(jobs.state, [...closed])))))
+    .orderBy(asc(jobs.startAt), asc(jobs.id))
+    .for("update");
+  const current = rows.find((r) => r.id === first.id);
+  if (!current) throw new NotFoundError("Job not found.");
+  if (current.startAt.getTime() < first.startAt.getTime()) throw new ValidationError("This detail's date changed. Reload the page and try again.");
+  const dates = rows.filter((r) => r.startAt.getTime() >= current.startAt.getTime() && !(closed as readonly string[]).includes(r.state));
+  return { first: current, dates };
 }
 
 /** updateJob without the policy check, for services that have authorized the actor themselves (vendor portal). */
 export async function updateJobUnchecked(actor: Actor, tx: Tx, id: string, patch: Partial<JobInput>, scope: "one" | "series", opts: { alertContent?: boolean } = {}): Promise<Job[]> {
   // Every edit holds the detail (lockJob), not only a position change: an edit and a cancel landing together then
-  // run one after the other, and the edit sees the cancel.
-  const targets = await editTargets(tx, await lockJob(tx, id), patch, scope, true);
+  // run one after the other, and the edit sees the cancel. A series edit takes its dates in the series order.
+  const first = scope === "series" ? await getRow(tx, id) : undefined;
+  const targets = first?.seriesId ? await editTargets(tx, first, patch, scope, true) : [await lockJob(tx, id)];
   const settings = await getSettings(tx);
   const positions = patch.positions ? await normalizePositions(tx, patch.positions, settings) : null;
   const out: Job[] = [];
