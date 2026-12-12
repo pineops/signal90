@@ -7,7 +7,7 @@ import { auditQueryParams, parseAuditQuery, searchAudit, type AuditQuery } from 
 import { ActionLink } from "@/ui/components/Button";
 import { PageTitle } from "../../_personnel/TabLinks";
 import { dateTime } from "../../_personnel/format";
-import { managementActor } from "../_admin/session";
+import { agencySettingsActor } from "../_admin/session";
 import { AuditFilters } from "./AuditFilters";
 import { AuditResults, type AuditListRow } from "./AuditResults";
 
@@ -35,7 +35,7 @@ const asRecord = (p: URLSearchParams) => {
  * formal Audit Record PDF.
  */
 export default async function AuditPage({ searchParams }: Readonly<Props>) {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const sp = await searchParams;
   const q = parseAuditQuery(sp);
   const page = Math.max(1, Number(typeof sp.page === "string" ? sp.page : "") || 1);

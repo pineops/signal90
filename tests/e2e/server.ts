@@ -21,6 +21,7 @@ import { seedCoordinator } from "./coordinator-fixtures";
 import { seedPersonnel } from "./personnel-fixtures";
 import { seedAdmin } from "./admin-fixtures";
 import { seedVendor } from "./vendor-fixtures";
+import { ASSIST, seedAssistant } from "./assistant-fixtures";
 import { startFakeNominatim } from "./fake-nominatim";
 import { seedApprovedW9 } from "./w9-seed";
 import { DIST_DIR, NEXT_CLI, ensureBuild } from "./build-cache";
@@ -52,7 +53,7 @@ async function seedE2E(): Promise<void> {
         email: u.email,
         emailVerified: true,
         role: u.role,
-        rankId: u.role === "personnel" ? deputyRank.id : null,
+        rankId: u.role === "personnel" || u.role === "assistant_coordinator" ? deputyRank.id : null,
       })
       .returning();
     if (u.role === "vendor") await db.insert(vendorUsers).values({ userId: row.id, vendorId: vendor.id });
@@ -61,8 +62,10 @@ async function seedE2E(): Promise<void> {
   await seedCoordinator(db);
   await seedAdmin(db);
   await seedVendor(db);
-  // Everyone who works details has an approved W-9, except the two people the specs need without one.
-  const noW9 = new Set(["capped@e2e.test", "riley@e2e.test"]);
+  await seedAssistant(db);
+  // Everyone who works details has an approved W-9, except the two people the specs need without one and the deputy
+  // whose W-9 waits for review.
+  const noW9 = new Set(["capped@e2e.test", "riley@e2e.test", ASSIST.deputy.email]);
   const people = await db.select({ id: users.id, email: users.email }).from(users).where(sql`${users.role} <> 'vendor'`);
   // Sequential: each W-9 is stored and recorded in its own transaction.
   for (const p of people) if (!noW9.has(p.email)) await seedApprovedW9(db, p.id);

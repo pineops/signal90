@@ -233,6 +233,8 @@ export const A11Y_PAGES: Record<"signed-out" | E2EUser, string[]> = {
   devices: [],
   vendor: ["/vendor", "/vendor/invoices", "/vendor/invoices/:vendorInvoice", "/vendor/locations", "/vendor/details/:vendorJob"],
   coordinator: ["/coordinate", "/coordinate/payments", "/coordinate/send-invoices", "/coordinate/vendors", "/coordinate/vendors/:vendor", "/invoices/:invoice", "/calendar?view=month"],
+  // The assistant coordinator's pages are checked in assistant.spec.ts.
+  assistant: [],
   admin: ["/admin", "/admin/settings/billing", "/admin/settings/map", "/admin/users", "/admin/users/:deputy", "/admin/ranks", "/admin/audit", "/admin/accessibility-reports"],
 };
 

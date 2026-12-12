@@ -111,9 +111,9 @@ describe("server health tick", () => {
   test("both alerts are locked on: the agency cannot switch them off, and a stored off switch is ignored", async () => {
     for (const type of ["server.backup_overdue", "server.disk_low"] as const) {
       expect(CATALOG[type].locked).toBeTruthy();
-      expect(agencyChannelOn({ [type]: { staff: { email: false, push: false } } }, type, "staff", "email")).toBe(true);
+      expect(agencyChannelOn({ [type]: { admin: { email: false, push: false } } }, type, "admin", "email")).toBe(true);
       const admin = (await makeUser(get().db, "admin", `sh-save-${type}@example.test`)).actor;
-      await expect(get().db.transaction((tx) => saveNotificationChannels(admin, tx, { [type]: { staff: { email: false } } }))).rejects.toThrow(/cannot be turned off/);
+      await expect(get().db.transaction((tx) => saveNotificationChannels(admin, tx, { [type]: { admin: { email: false } } }))).rejects.toThrow(/cannot be turned off/);
     }
   });
 

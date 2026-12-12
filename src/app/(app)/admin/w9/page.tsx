@@ -10,6 +10,7 @@ import { dayText, pendingW9Reviews } from "@/domain/w9/w9";
 import { W9S_OFF, w9Mode } from "@/domain/w9/in-use";
 import { lastDownloadFoundNone, storedW9Count, storedW9sNotDownloaded, w9FilesAwaitingRemoval, w9sBlockingDelete } from "@/domain/w9/stored-files";
 import { getSettings } from "@/domain/settings/settings";
+import { isAgencyStaff } from "@/domain/auth/roles";
 import { Card } from "@/ui/components/Card";
 import { Chip } from "@/ui/components/Chip";
 import { Disclosure } from "@/ui/components/Disclosure";
@@ -37,6 +38,7 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
  * The W-9 choice, W-9s waiting for review, asking people for a new W-9, and every request with who is done, pending,
  * rejected or missing. Kept outside Signal 90, a request's people are ticked as received, the review list shows
  * only while uploads from before the switch still wait, and W-9 files stored before it can be downloaded and deleted.
+ * The W-9 choice, its address and the stored files are agency-wide: an assistant coordinator does not see them.
  */
 export default async function W9Page({ searchParams }: Readonly<Props>) {
   const actor = await managementActor();
@@ -45,6 +47,7 @@ export default async function W9Page({ searchParams }: Readonly<Props>) {
   const now = new Date();
   const settings = await withTx((tx) => getSettings(tx));
   const mode = w9Mode(settings);
+  const agency = isAgencyStaff(actor.role);
   if (mode === "off") {
     return (
       <div className="flex flex-col gap-4.5">
@@ -52,11 +55,12 @@ export default async function W9Page({ searchParams }: Readonly<Props>) {
           <Link href="/admin">Management</Link>
         </p>
         <PageTitle>W-9s</PageTitle>
-        <W9Mode mode="off" email={settings.w9Email} />
+        {agency ? <W9Mode mode="off" email={settings.w9Email} /> : null}
         <EmptyState title={W9S_OFF} />
       </div>
     );
   }
+  const showFiles = agency && mode === "outside";
   const data = await withTx(async (tx) => {
     const requests = await listW9Requests(actor, tx, now);
     const people = new Map<string, Awaited<ReturnType<typeof w9RequestDetail>>["people"]>();
@@ -64,11 +68,11 @@ export default async function W9Page({ searchParams }: Readonly<Props>) {
     for (const r of requests) people.set(r.id, (await w9RequestDetail(actor, tx, r.id)).people);
     return {
       pending: await pendingW9Reviews(tx),
-      stored: mode === "outside" ? await storedW9Count(tx) : 0,
-      blocking: mode === "outside" ? await w9sBlockingDelete(tx) : [],
-      notDownloaded: mode === "outside" ? await storedW9sNotDownloaded(tx) : 0,
-      awaitingRemoval: mode === "outside" ? await w9FilesAwaitingRemoval(tx) : 0,
-      foundNone: mode === "outside" ? await lastDownloadFoundNone(tx) : 0,
+      stored: showFiles ? await storedW9Count(tx) : 0,
+      blocking: showFiles ? await w9sBlockingDelete(tx) : [],
+      notDownloaded: showFiles ? await storedW9sNotDownloaded(tx) : 0,
+      awaitingRemoval: showFiles ? await w9FilesAwaitingRemoval(tx) : 0,
+      foundNone: showFiles ? await lastDownloadFoundNone(tx) : 0,
       requests,
       people,
       ranks: (await listRanks(tx)).filter((r) => r.active).map((r) => ({ id: r.id, name: r.name })),
@@ -86,7 +90,7 @@ export default async function W9Page({ searchParams }: Readonly<Props>) {
         <Link href="/admin">Management</Link>
       </p>
       <PageTitle sub={outside ? OUTSIDE_SUB : "Every W-9 is stored encrypted, and every view, approval and rejection is kept in the audit log."}>W-9s</PageTitle>
-      <W9Mode mode={mode} email={settings.w9Email} />
+      {agency ? <W9Mode mode={mode} email={settings.w9Email} /> : null}
 
       {/* Kept outside, only uploads from before the switch can wait for review: the list shows while any do. */}
       {outside && data.pending.length === 0 ? null : (
@@ -117,7 +121,7 @@ export default async function W9Page({ searchParams }: Readonly<Props>) {
 
       {/* Kept outside, W-9 files stored before the switch can be downloaded and then deleted: shown while any are, and
           while any deleted file still waits to be removed from storage. */}
-      {outside && (data.stored > 0 || data.awaitingRemoval > 0) ? (
+      {showFiles && (data.stored > 0 || data.awaitingRemoval > 0) ? (
         <CountSection title="Stored W-9 files" count={data.stored}>
           <StoredW9Files count={data.stored} blocking={data.blocking} notDownloaded={data.notDownloaded} awaitingRemoval={data.awaitingRemoval} foundNone={data.foundNone} />
         </CountSection>

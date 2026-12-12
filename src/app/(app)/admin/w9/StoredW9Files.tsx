@@ -38,6 +38,7 @@ type Props = Readonly<{
  */
 export function StoredW9Files({ count, blocking, notDownloaded, awaitingRemoval, foundNone }: Props) {
   const [open, setOpen] = useState(false);
+  const [zipChecked, setZipChecked] = useState(false);
   const { run, busy } = useCoordAction();
   const { panelRef, triggerRef } = usePanelFocus<HTMLFormElement>(open);
   const files = plural(count, "W-9 file");
@@ -107,9 +108,15 @@ export function StoredW9Files({ count, blocking, notDownloaded, awaitingRemoval,
             message={confirmText(count)}
             confirm="Delete W-9 files"
             busy={busy}
-            onConfirm={() => run(() => deleteStoredW9FilesAction())}
+            onConfirm={() => run(() => deleteStoredW9FilesAction({ zipChecked }))}
             onCancel={() => setOpen(false)}
-          />
+          >
+            {/* The server cannot tell whether the browser saved the zip, so the person says they checked it. */}
+            <label className="flex items-start gap-2 text-sm text-danger-ink">
+              <input type="checkbox" className="mt-0.5 size-4.5 shrink-0 accent-accent" required checked={zipChecked} onChange={(e) => setZipChecked(e.target.checked)} />
+              <span>I opened the downloaded zip and it holds the W-9 files.</span>
+            </label>
+          </ConfirmPanel>
         ) : null}
       </div>
     </Card>

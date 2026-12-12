@@ -35,7 +35,7 @@ Going ahead leaves those sign-ups as they are. Handle each one on its detail, fo
 
 ## Shift requests
 
-A deputy picks a **Team**, a **Shift time** and the date they want it to start on **Profile**, adds a note if they like, and chooses **Request shift**. Their first shift waits for approval like any change. A new request replaces the one waiting, and they can withdraw it until you answer. Only deputies send shift requests; coordinators and admins set their own shift on their user page.
+A deputy picks a **Team**, a **Shift time** and the date they want it to start on **Profile**, adds a note if they like, and chooses **Request shift**. Their first shift waits for approval like any change. A new request replaces the one waiting, and they can withdraw it until you answer. Deputies and assistant coordinators send shift requests; coordinators and admins set their own shift on their user page, with no approval.
 
 1. Open **To-do**. **Shift requests** lists them oldest first: the deputy, the shift they ask for, their current shift, the date they want it to start, their note, and the sign-ups it would block. The person's **Shift** card on their user page shows the request too.
 2. Type a **Note** if you want the deputy to see one, then choose **Approve** or **Deny**. **Approve** sets the shift today, whatever date they asked for. **Deny** keeps their shift as it is. The deputy is told either way, with your note.

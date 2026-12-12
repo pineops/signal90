@@ -353,7 +353,7 @@ test("with self-service addresses off, a deputy's Profile shows the address read
     await context.clearCookies();
     await signInAs(context, "coordinator");
     await page.goto("/admin/users");
-    const reset = page.getByRole("button", { name: "Set deputies and coordinators to the agency address" });
+    const reset = page.getByRole("button", { name: "Set deputies, assistant coordinators and coordinators to the agency address" });
     await reset.click();
     const confirm = page.getByRole("alertdialog");
     await expect(confirm).toContainText("to the agency address?");

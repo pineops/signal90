@@ -1,8 +1,11 @@
+import { getSettings } from "@/domain/settings/settings";
 import type { Metadata } from "next";
+import type { Actor } from "@/domain/actor";
 import { rateDollars } from "@/domain/jobs/rate";
 import Link from "next/link";
 import { withTx } from "@/ui/shell/request";
 import { can } from "@/domain/auth/policy";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { liftedLocks, type LiftedLock } from "@/domain/billing/lock";
 import { coordinatorTodo, type CoordinatorTodo } from "@/domain/coordinator/views";
 import { waitingText } from "@/domain/invoices/batch";
@@ -21,7 +24,7 @@ import { clock, dateTime, dayLabel, hoursText, longDay, monthDay, plural, prefix
 import { coordinatorActor } from "./_coordinator/session";
 import { manageHref, todoCount, todoLine } from "./_coordinator/todo";
 import { uploadedBy } from "../_shared/w9";
-import { CountSection, Row, Rows } from "./_coordinator/ui";
+import { CountSection, DecidedAboveNote, OwnRequestNote, Row, Rows } from "./_coordinator/ui";
 import { ApproveAddress, ApproveInvoiceButton, ChangeLift, FlagDecision, HireDateRequestDecision, LiftLock, LockedCancel, NoteReview, ShiftRequestDecision, SignupRequestDecision } from "./TodoActions";
 import type { SignupRequestRow } from "@/domain/shifts/requests";
 import type { ShiftRequestRow } from "@/domain/shifts/shift-requests";
@@ -45,8 +48,12 @@ const missingW9Text = (missing: Array<{ name: string }>) => (missing.length ? ` 
 
 /** Rows past the first few fold into a disclosure, so a long list does not push the rest of the to-do down. */
 
-/** "Addresses to review": a deputy's or vendor's address kept as entered. Approve keeps it; Correct opens where it is kept. */
-function AddressReviews({ items }: Readonly<{ items: OpenAddressReview[] }>) {
+/**
+ * "Addresses to review": a deputy's or vendor's address kept as entered. Approve keeps it; Correct opens where it is
+ * kept. An assistant coordinator's own address is approved by someone else (owner decision 10).
+ */
+/** `ownLocked`: the agency keeps the viewer's own address to coordinators and admins, so they cannot correct it. */
+function AddressReviews({ items, ownId, ownLocked }: Readonly<{ items: OpenAddressReview[]; ownId: string | null; ownLocked: boolean }>) {
   if (!items.length) return null;
   return (
     <CountSection title="Addresses to review" count={items.length} id="addresses">
@@ -59,10 +66,12 @@ function AddressReviews({ items }: Readonly<{ items: OpenAddressReview[] }>) {
             meta={`${r.address}. Kept as entered by ${r.submittedByName}, ${dateTime(r.since)}. Approve it, or correct it where it is kept.`}
             actions={
               <div className="flex flex-wrap gap-2">
-                <ApproveAddress reviewId={r.id} address={r.address} who={r.name} />
-                <ButtonLink href={r.href} size="sm" variant="secondary" aria-label={`Correct address, ${r.name}`}>
-                  Correct
-                </ButtonLink>
+                {r.userId !== null && r.userId === ownId ? <OwnRequestNote /> : <ApproveAddress reviewId={r.id} address={r.address} who={r.name} />}
+                {ownLocked && r.userId !== null && r.userId === ownId ? null : (
+                  <ButtonLink href={r.href} size="sm" variant="secondary" aria-label={`Correct address, ${r.name}`}>
+                    Correct
+                  </ButtonLink>
+                )}
               </div>
             }
           />
@@ -261,7 +270,7 @@ function ScheduledSends({ sends }: Readonly<{ sends: CoordinatorTodo["scheduledS
 }
 
 /** "Sign-up requests": deputies asking to sign up past their shift, the rest rule or a missing flag, oldest first. */
-function SignupRequests({ rows, now }: Readonly<{ rows: SignupRequestRow[]; now: Date }>) {
+function SignupRequests({ rows, now, ownId }: Readonly<{ rows: SignupRequestRow[]; now: Date; ownId: string | null }>) {
   if (rows.length === 0) return null;
   return (
     <CountSection id="signup-requests" title="Sign-up requests" count={rows.length}>
@@ -272,7 +281,7 @@ function SignupRequests({ rows, now }: Readonly<{ rows: SignupRequestRow[]; now:
             title={`${r.userName}: #${r.number} ${r.title}`}
             href={manageHref(r.number)}
             meta={`${whenText(r.plannedStartAt ?? r.startAt, r.plannedEndAt ?? r.endAt, now)}, ${r.positionName}. Asked ${dateTime(r.requestedAt)}.`}
-            actions={<SignupRequestDecision requestId={r.id} who={r.userName} />}
+            actions={r.userId === ownId ? <OwnRequestNote /> : <SignupRequestDecision requestId={r.id} who={r.userName} />}
           >
             <p className="m-0 max-w-[70ch]">{r.checks.map((m) => (m.endsWith(".") ? m : `${m}.`)).join(" ")}</p>
             {r.note ? <p className="m-0 max-w-[70ch]">Note: {r.note}</p> : null}
@@ -284,7 +293,7 @@ function SignupRequests({ rows, now }: Readonly<{ rows: SignupRequestRow[]; now:
 }
 
 /** "Shift requests": deputies asking for a team and shift time, oldest first, with the sign-ups it would block. */
-function ShiftRequests({ rows }: Readonly<{ rows: ShiftRequestRow[] }>) {
+function ShiftRequests({ rows, ownId }: Readonly<{ rows: ShiftRequestRow[]; ownId: string | null }>) {
   if (rows.length === 0) return null;
   return (
     <CountSection id="shift-requests" title="Shift requests" count={rows.length}>
@@ -295,7 +304,7 @@ function ShiftRequests({ rows }: Readonly<{ rows: ShiftRequestRow[] }>) {
             title={`${r.userName}: ${r.requested}`}
             href={`/admin/users/${r.userId}#shift`}
             meta={`Now ${r.currentShift === "No shift" ? "on no shift" : r.currentShift}. Wants it from ${dayText(r.wantedOn)}. Asked ${dateTime(r.requestedAt)}.`}
-            actions={<ShiftRequestDecision requestId={r.id} who={r.userName} />}
+            actions={r.userId === ownId ? <OwnRequestNote /> : <ShiftRequestDecision requestId={r.id} who={r.userName} />}
           >
             {r.note ? <p className="m-0 max-w-[70ch]">Note: {r.note}</p> : null}
             <ClashList clashes={r.clashes} lead="Approving would block these sign-ups. They stay as they are; handle each on its detail." />
@@ -307,7 +316,7 @@ function ShiftRequests({ rows }: Readonly<{ rows: ShiftRequestRow[] }>) {
 }
 
 /** "Date of hire to approve": deputies who entered their date of hire, oldest first. */
-function HireDateRequests({ rows }: Readonly<{ rows: HireDateRequestRow[] }>) {
+function HireDateRequests({ rows, ownId }: Readonly<{ rows: HireDateRequestRow[]; ownId: string | null }>) {
   if (rows.length === 0) return null;
   return (
     <CountSection id="hire-date-requests" title="Date of hire to approve" count={rows.length}>
@@ -318,12 +327,24 @@ function HireDateRequests({ rows }: Readonly<{ rows: HireDateRequestRow[] }>) {
             title={`${r.userName}: ${dayText(r.hireDate)}`}
             href={`/admin/users/${r.userId}#hire-date`}
             meta={`${plural(r.years, "year")} of service today. Entered ${dateTime(r.requestedAt)}.`}
-            actions={<HireDateRequestDecision requestId={r.id} who={r.userName} />}
+            actions={r.userId === ownId ? <OwnRequestNote /> : <HireDateRequestDecision requestId={r.id} who={r.userName} />}
           />
         ))}
       </Rows>
     </CountSection>
   );
+}
+
+/** Grant and Deny, or who decides the request instead, as on Special flags. */
+function flagActions(f: Todo["flagRequests"][number], ownId: string | null, viewer: Actor) {
+  if (f.userId === ownId) return <OwnRequestNote />;
+  if (f.canDecide) return <FlagDecision requestId={f.id} who={f.userName} />;
+  return <DecidedAboveNote viewerRole={viewer.role} />;
+}
+
+/** An assistant coordinator's own requests and invoices show without Approve and Deny (owner decision 10). */
+function ownRecordId(actor: Actor): string | null {
+  return actsAsDeputyOnOwnRecord(actor.role) ? actor.userId : null;
 }
 
 /**
@@ -334,9 +355,10 @@ export default async function TodoPage() {
   const actor = await coordinatorActor();
   const shell = await loadShell();
   const now = new Date();
+  const ownId = ownRecordId(actor);
   // Only someone who may change lifts sees them; anyone else who opens To-do gets the page without the list.
-  const [t, lifted] = await withTx(
-    async (tx) => [await coordinatorTodo(actor, tx, now), can(actor, "billing.overrideLock") ? await liftedLocks(actor, tx, now) : []] as const,
+  const [t, lifted, addressSelfEdit] = await withTx(
+    async (tx) => [await coordinatorTodo(actor, tx, now), can(actor, "billing.overrideLock") ? await liftedLocks(actor, tx, now) : [], (await getSettings(tx)).staffAddressSelfEdit] as const,
   );
   const first = shell?.profile.name.split(" ")[0] ?? "";
   const total = todoCount(t);
@@ -396,15 +418,15 @@ export default async function TodoPage() {
         <CountSection title="Flag requests" count={t.flagRequests.length}>
           <Rows>
             {t.flagRequests.map((f) => (
-              <Row key={f.id} title={`${f.userName}: ${f.qualificationName}`} meta={f.note ?? `Asked ${dateTime(f.requestedAt)}`} actions={<FlagDecision requestId={f.id} who={f.userName} />} />
+              <Row key={f.id} title={`${f.userName}: ${f.qualificationName}`} meta={f.note ?? `Asked ${dateTime(f.requestedAt)}`} actions={flagActions(f, ownId, actor)} />
             ))}
           </Rows>
         </CountSection>
       ) : null}
 
-      <SignupRequests rows={t.signupRequests} now={now} />
-      <ShiftRequests rows={t.shiftRequests} />
-      <HireDateRequests rows={t.hireDateRequests} />
+      <SignupRequests rows={t.signupRequests} now={now} ownId={ownId} />
+      <ShiftRequests rows={t.shiftRequests} ownId={ownId} />
+      <HireDateRequests rows={t.hireDateRequests} ownId={ownId} />
 
       {t.w9Reviews.length ? (
         <CountSection title="W-9 to review" count={t.w9Reviews.length}>
@@ -417,9 +439,13 @@ export default async function TodoPage() {
                 href={`/admin/users/${w.userId}#w9`}
                 meta={`Uploaded ${dateTime(w.uploadedAt)}${uploadedBy(w.uploadedByName)}. Approve it or say what to fix.`}
                 actions={
-                  <ButtonLink href={`/admin/users/${w.userId}#w9`} size="sm" variant="secondary" aria-label={`Review W-9, ${w.name}`}>
-                    Review
-                  </ButtonLink>
+                  w.userId === ownId ? (
+                    <OwnRequestNote text="Another coordinator or assistant coordinator reviews your W-9." />
+                  ) : (
+                    <ButtonLink href={`/admin/users/${w.userId}#w9`} size="sm" variant="secondary" aria-label={`Review W-9, ${w.name}`}>
+                      Review
+                    </ButtonLink>
+                  )
                 }
               />
             )}
@@ -427,7 +453,7 @@ export default async function TodoPage() {
         </CountSection>
       ) : null}
 
-      <AddressReviews items={t.addressReviews} />
+      <AddressReviews items={t.addressReviews} ownId={ownId} ownLocked={!addressSelfEdit} />
 
       {t.missingContract.length ? (
         <CountSection title="Details missing a contract" count={t.missingContract.length}>
@@ -450,12 +476,16 @@ export default async function TodoPage() {
                 href={invoicePath(i.formattedNumber)}
                 meta={`${i.formattedNumber}, ${i.jobTitle}. Worked ${hoursText(i.workedMinutes, true)}, scheduled ${hoursText(i.scheduledMinutes, true)}.`}
                 actions={
-                  <>
-                    <ApproveInvoiceButton invoiceId={i.id} batched={i.batched} sendByDefault={i.sendByDefault} w9Email={i.w9Emailed ? { payeeName: i.payeeName, vendorName: i.vendorName } : undefined} />
-                    <ButtonLink href={invoicePath(i.formattedNumber)} size="sm" variant="secondary" aria-label={`Edit or send back, ${i.formattedNumber}`}>
-                      Edit or send back
-                    </ButtonLink>
-                  </>
+                  i.payeeUserId === ownId ? (
+                    <OwnRequestNote text="Another coordinator or assistant coordinator reviews your invoice." />
+                  ) : (
+                    <>
+                      <ApproveInvoiceButton invoiceId={i.id} batched={i.batched} sendByDefault={i.sendByDefault} w9Email={i.w9Emailed ? { payeeName: i.payeeName, vendorName: i.vendorName } : undefined} />
+                      <ButtonLink href={invoicePath(i.formattedNumber)} size="sm" variant="secondary" aria-label={`Edit or send back, ${i.formattedNumber}`}>
+                        Edit or send back
+                      </ButtonLink>
+                    </>
+                  )
                 }
               >
                 {i.changeReason ? <p className="m-0 text-sm">Reason given: &ldquo;{i.changeReason}&rdquo;</p> : null}

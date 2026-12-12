@@ -80,6 +80,7 @@ export function navFor(role: Role, opts: { outbox?: boolean; manager?: boolean }
     case "personnel":
       return { home: "/home", desktop: SHARED, staff: opts.manager ? [MANAGE] : [], phone: SHARED_PHONE, more: SHARED_MORE };
     case "coordinator":
+    case "assistant_coordinator":
     case "admin":
       return { home: "/home", desktop: SHARED, staff: opts.outbox ? [...STAFF, OUTBOX] : STAFF, phone: SHARED_PHONE, more: SHARED_MORE };
     case "vendor":

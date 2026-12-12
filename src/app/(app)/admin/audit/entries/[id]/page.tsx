@@ -11,7 +11,7 @@ import { agencyStamp } from "@/domain/time/agency-time";
 import { Card } from "@/ui/components/Card";
 import { Chip } from "@/ui/components/Chip";
 import { Icon } from "@/ui/icons";
-import { managementActor } from "../../../_admin/session";
+import { agencySettingsActor } from "../../../_admin/session";
 import { PrintEntryButton } from "../../PrintButton";
 
 type Props = { params: Promise<{ id: string }> };
@@ -40,7 +40,7 @@ function Fact({ label, children }: Readonly<{ label: string; children: React.Rea
 
 /** One audit entry in full, as the printed record shows it, with Print this entry. */
 export default async function AuditEntryPage({ params }: Readonly<Props>) {
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const entry = await withTx(async (tx) => {

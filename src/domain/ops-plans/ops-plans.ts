@@ -16,9 +16,10 @@ import {
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan, can } from "@/domain/auth/policy";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
 import { putFile, readStoredFile, recordFile, type FileRow, type StoredObject } from "@/domain/files/files";
-import { coordinatorAudience } from "@/domain/notifications/audiences";
+import { audienceFor } from "@/domain/notifications/audiences";
 import { emit } from "@/domain/notifications/notify";
 import { HIDDEN_FROM_PERSONNEL } from "@/domain/jobs/jobs";
 import { getSettings } from "@/domain/settings/settings";
@@ -123,8 +124,17 @@ async function latestVersion(tx: Tx, planId: string): Promise<OpsPlanVersion | n
  */
 export function mayReview(actor: Actor, reviewerIds: readonly string[], submittedBy: string | null, icId: string | null): boolean {
   if (can(actor, "opsPlan.manage")) return true;
-  if (actor.role !== "personnel") return false;
+  if (!actsAsDeputyOnOwnRecord(actor.role)) return false;
   return reviewerIds.includes(actor.userId) && actor.userId !== submittedBy && actor.userId !== icId;
+}
+
+/**
+ * The plan uploads `actor` may make, as submitOpsPlan and addAgreedOpsPlan check them: adding a plan as agreed needs
+ * opsPlan.manage; submitting one for review needs that or being the detail's current Incident Commander (`icId`).
+ */
+export function opsPlanUploads(actor: Actor, icId: string | null): { submit: boolean; agree: boolean } {
+  const agree = can(actor, "opsPlan.manage");
+  return { agree, submit: agree || (can(actor, "opsPlan.submit") && icId !== null && icId === actor.userId) };
 }
 
 /** Who is alerted to review a plan: the settings list, minus the person who submitted the version and the job's current IC. */
@@ -245,7 +255,7 @@ async function notifySubmission(tx: Tx, job: typeof jobs.$inferSelect, actor: Ac
     await emit(
       tx,
       {
-        recipients: [...new Set([...(ic ? [ic] : []), ...(await coordinatorAudience(tx))])],
+        recipients: [...new Set([...(ic ? [ic] : []), ...(await audienceFor(tx, "ops_plan.agreed"))])],
         ...(ic ? { ownWork: [ic] } : {}),
         type: "ops_plan.agreed",
         title: `Ops plan agreed: Detail #${job.number}`,
@@ -273,7 +283,7 @@ async function notifySubmission(tx: Tx, job: typeof jobs.$inferSelect, actor: Ac
     await emit(
       tx,
       {
-        recipients: await coordinatorAudience(tx),
+        recipients: await audienceFor(tx, "ops_plan.no_reviewers"),
         type: "ops_plan.no_reviewers",
         title: `Ops plan needs a reviewer: Detail #${job.number}`,
         body: `${job.title} has an ops plan, but no one is set to review ops plans. A coordinator or admin can review it on the detail, or add a reviewer in settings.`,
@@ -343,7 +353,7 @@ async function notifyReview(tx: Tx, jobId: string, submitterAndIc: (string | nul
     await emit(
       tx,
       {
-        recipients: [...new Set([...people, ...(await coordinatorAudience(tx))])],
+        recipients: [...new Set([...people, ...(await audienceFor(tx, "ops_plan.agreed"))])],
         ownWork: people,
         type: "ops_plan.agreed",
         title: `Ops plan agreed: Detail #${job.number}`,

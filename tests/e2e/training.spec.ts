@@ -9,7 +9,7 @@ const banner = (page: Page) => page.getByRole("region", { name: "Training mode" 
 async function startTraining(page: Page, role: "Deputy" | "Coordinator" | "Vendor") {
   await page.goto("/coordinate");
   await page.getByRole("button", { name: "Switch to training" }).click();
-  await page.getByRole("radio", { name: role }).check();
+  await page.getByRole("radio", { name: role, exact: true }).check();
   await page.getByRole("button", { name: "Start training" }).click();
   await expect(banner(page)).toContainText(`TRAINING: practicing as ${role}`);
 }
@@ -99,7 +99,7 @@ test.describe("on a phone", () => {
     await page.goto("/more");
     const training = page.getByRole("region", { name: "Training" });
     await training.getByRole("button", { name: "Switch to training" }).click();
-    await training.getByRole("radio", { name: "Coordinator" }).check();
+    await training.getByRole("radio", { name: "Coordinator", exact: true }).check();
     await training.getByRole("button", { name: "Start training" }).click();
     await expect(banner(page)).toContainText("TRAINING: practicing as Coordinator");
     await page.goto("/more");

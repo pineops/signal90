@@ -2,10 +2,10 @@ import type { Tx } from "@/db/client";
 import type { Actor, Role } from "../actor";
 import { assertCan } from "../auth/policy";
 import { ValidationError } from "../errors";
-import { getSettings, saveNotificationChannels } from "../settings/settings";
+import { getSettings, getSettingsLocked, saveNotificationChannels } from "../settings/settings";
 import { W9S_OFF } from "../w9/in-use";
-import { agencyChannelOn, CATALOG, channelsFor, groupFor, isW9Alert, withoutW9Alerts, type AgencyChannels } from "./catalog";
-import { personalAlertTypes } from "./personal";
+import { agencyChannelOn, CATALOG, channelsFor, groupFor, isW9Alert, legacyStaffOnSave, STAFF_GROUPS, withoutW9Alerts, type AgencyChannels } from "./catalog";
+import { SENT_AS_OWN_WORK } from "./personal";
 import { NOTIFICATION_TYPES, type NotificationType } from "./types";
 
 /**
@@ -21,11 +21,16 @@ export async function agencyNotificationSettings(actor: Actor, tx: Tx): Promise<
 
 /**
  * Changes the switches in `patch` (type, then group, then channel) and returns them as listed. Switches not sent,
- * hidden W-9 ones included, stay as stored. While the agency does not use W-9s, a patch that sets a W-9 switch is
- * refused and nothing is saved. Coordinators and admins; audited.
+ * hidden W-9 ones included, stay as stored. The old single staff group, from a page or script older than the split,
+ * is still accepted and sets each staff group the type lists (`legacyStaffOnSave`). While the agency does not use
+ * W-9s, a patch that sets a W-9 switch is refused and nothing is saved. Coordinators and admins; audited.
  */
-export async function saveAgencyNotifications(actor: Actor, tx: Tx, patch: AgencyChannels): Promise<AgencyChannels> {
+export async function saveAgencyNotifications(actor: Actor, tx: Tx, sent: AgencyChannels): Promise<AgencyChannels> {
   assertCan(actor, "settings.notifications");
+  // Checked against the locked stored switches, the same ones the save below merges into.
+  const moved = legacyStaffOnSave(sent, (await getSettingsLocked(tx)).notificationChannels as AgencyChannels);
+  if ("problem" in moved) throw new ValidationError(moved.problem);
+  const { patch } = moved;
   // Settled on the locked settings row, so a save turning W-9s off that commits first governs this one.
   let w9Enabled = true;
   const saved = await saveNotificationChannels(actor, tx, patch, (locked) => {
@@ -39,14 +44,12 @@ export async function saveAgencyNotifications(actor: Actor, tx: Tx, patch: Agenc
 export async function agencyTurnedOff(tx: Tx, role: Role): Promise<Partial<Record<NotificationType, { email: boolean; push: boolean }>>> {
   const stored = (await getSettings(tx)).notificationChannels as AgencyChannels;
   const out: Partial<Record<NotificationType, { email: boolean; push: boolean }>> = {};
-  // The alerts on a person's own Profile list are about their own work.
-  const ownWork = new Set<NotificationType>(personalAlertTypes({ userId: "", role, rankId: null, vendorId: null }).map((t) => t.type));
   for (const type of NOTIFICATION_TYPES) {
     const entry = CATALOG[type];
     const group = groupFor(role, entry);
     const has = channelsFor(entry, group);
     // A staff member's own-work alert also goes out under the deputy switch (owner decision 2026-12-02).
-    const alsoDeputy = group === "staff" && entry.groups.includes("personnel") && ownWork.has(type);
+    const alsoDeputy = (STAFF_GROUPS as readonly string[]).includes(group) && entry.groups.includes("personnel") && SENT_AS_OWN_WORK.has(type);
     const off = (channel: "email" | "push") => has.includes(channel) && !agencyChannelOn(stored, type, group, channel) && !(alsoDeputy && agencyChannelOn(stored, type, "personnel", channel));
     const email = off("email");
     const push = off("push");

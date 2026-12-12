@@ -21,6 +21,7 @@ export type ManualId = (typeof MANUALS)[number]["id"];
 const ACCESS: Record<Role, ManualId[]> = {
   personnel: ["deputy"],
   coordinator: ["deputy", "coordinator-admin", "vendor"],
+  assistant_coordinator: ["deputy", "coordinator-admin", "vendor"],
   admin: ["deputy", "coordinator-admin", "vendor"],
   vendor: ["vendor"],
 };

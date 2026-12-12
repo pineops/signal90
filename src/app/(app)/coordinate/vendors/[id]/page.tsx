@@ -272,16 +272,20 @@ export default async function VendorPage({ params, searchParams }: Readonly<Prop
                     <span className="flex flex-col">
                       <span className="font-semibold">{r.userName}</span>
                       <span className="text-sm text-muted">
-                        {r.reason}, {dateLabel(r.createdAt)}.{r.placedBy ? ` Placed by ${r.placedBy}.` : ""}
+                        {r.own ? "You are restricted. The reason is kept from you" : r.reason}, {dateLabel(r.createdAt)}.{r.placedBy ? ` Placed by ${r.placedBy}.` : ""}
                       </span>
                     </span>
-                    <LiftRestriction restrictionId={r.id} name={r.userName} />
+                    {r.own ? (
+                      <span className="text-sm text-muted">Another assistant coordinator, a coordinator or an admin lifts it.</span>
+                    ) : (
+                      <LiftRestriction restrictionId={r.id} name={r.userName} />
+                    )}
                   </li>
                 ))}
               </ul>
             )}
-            <Restrict vendorId={v.id} people={data.people.filter((p) => p.role === "personnel")} />
-            <p className="m-0 text-xs text-muted">Coordinators only. The vendor and the deputy are not told the reason.</p>
+            <Restrict vendorId={v.id} people={data.people.filter((p) => p.role === "personnel" || p.role === "assistant_coordinator")} />
+            <p className="m-0 text-xs text-muted">Staff only. The vendor and the restricted person are not told the reason.</p>
           </Card>
           <Card>
             <CardTitle>Vendor logins</CardTitle>

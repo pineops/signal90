@@ -4,12 +4,13 @@ import { w9RequestPeople, w9Requests, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { ownRecord, recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRecord } from "@/domain/auth/roles";
 import { NotFoundError, ValidationError } from "@/domain/errors";
 import { emit } from "@/domain/notifications/notify";
 import { getSettings, getSettingsLocked } from "@/domain/settings/settings";
 import { w9Mode, w9NextStep } from "./in-use";
 import { personStatus } from "./requests";
-import { approvedW9, checkSignedOn, currentW9, dayText, w9Person } from "./w9";
+import { approvedW9, checkSignedOn, currentW9, dayText, OWN_W9_REVIEW, w9Person } from "./w9";
 
 const MAX_REASON = 500;
 
@@ -22,6 +23,7 @@ async function assertOutside(actor: Actor, tx: Tx): Promise<void> {
 
 /** The person's new current W-9, approved at once with no file. The previous current row stops being current. */
 async function insertReceived(actor: Actor, tx: Tx, userId: string, signedOn: string, now: Date): Promise<{ w9Id: string; signedOn: string }> {
+  assertNotOwnRecord(actor, userId, OWN_W9_REVIEW);
   await w9Person(tx, userId, true);
   const previous = await currentW9(tx, userId);
   if (previous) await tx.update(w9s).set({ current: false }).where(eq(w9s.id, previous.id));
@@ -59,7 +61,7 @@ export async function recordW9sReceived(
   userIds: string[],
   signedOn: string,
   now: Date = new Date(),
-): Promise<{ recorded: number }> {
+): Promise<{ recorded: number; skipped: Array<{ userId: string; reason: string }> }> {
   await assertOutside(actor, tx);
   const day = checkSignedOn(signedOn, now);
   const [request] = typeof requestId === "string" ? await tx.select().from(w9Requests).where(eq(w9Requests.id, requestId)) : [];
@@ -69,7 +71,13 @@ export async function recordW9sReceived(
   const asked = await tx.select({ userId: w9RequestPeople.userId }).from(w9RequestPeople).where(eq(w9RequestPeople.requestId, request.id)).orderBy(asc(w9RequestPeople.userId));
   const people = asked.map((p) => p.userId).filter((id) => wanted.has(id));
   let recorded = 0;
+  const skipped: Array<{ userId: string; reason: string }> = [];
   for (const userId of people) {
+    // An assistant coordinator's own W-9 is left for someone else to record (owner decision 10).
+    if (actsAsDeputyOnOwnRecord(actor.role) && userId === actor.userId) {
+      skipped.push({ userId, reason: OWN_W9_REVIEW });
+      continue;
+    }
     // Held before their status is read, so a save of the same person at the same moment is seen and not recorded twice.
     await w9Person(tx, userId, true); // NOSONAR: one transaction, so the batch is all or none
     const uploads = await tx.select({ status: w9s.status, uploadedAt: w9s.uploadedAt }).from(w9s).where(eq(w9s.userId, userId)); // NOSONAR: read under the person's lock, in the batch's transaction
@@ -77,7 +85,7 @@ export async function recordW9sReceived(
     await insertReceived(actor, tx, userId, day, now); // NOSONAR: one transaction, so the batch is all or none
     recorded++;
   }
-  return { recorded };
+  return { recorded, skipped };
 }
 
 /**
@@ -92,6 +100,7 @@ export async function removeReceivedW9(actor: Actor, tx: Tx, w9Id: string, reaso
   if (why.length > MAX_REASON) throw new ValidationError(`The reason can be at most ${MAX_REASON} characters.`);
   const [w9] = typeof w9Id === "string" ? await tx.select().from(w9s).where(eq(w9s.id, w9Id)).for("update") : [];
   if (!w9) throw new NotFoundError("W-9 not found.");
+  assertNotOwnRecord(actor, w9.userId, OWN_W9_REVIEW);
   if (w9.source !== "received" || w9.status !== "approved") throw new ValidationError("Only a W-9 recorded as received can be removed.");
   await tx.update(w9s).set({ status: "rejected", rejectReason: why, reviewedBy: actor.userId, reviewedAt: now }).where(eq(w9s.id, w9.id));
   await recordAudit(tx, {

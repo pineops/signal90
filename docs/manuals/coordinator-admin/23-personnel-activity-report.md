@@ -1,6 +1,6 @@
 # The personnel activity report
 
-This report shows who works the most and who cancels the most. Coordinators and admins only.
+This report shows who works the most and who cancels the most. Assistant coordinators, coordinators and admins only.
 
 1. Open **Reports** and choose **Open personnel activity** on the **Personnel activity** card, or **Personnel activity** under **Built in**.
 2. Pick the **Period**: **This month**, **This year**, **Season** or **Custom**. Filter by **Rank** or **Flag**. Choose **Run report**.

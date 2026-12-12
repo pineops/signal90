@@ -14,12 +14,15 @@ import { removeStoredObjects } from "@/domain/files/removals";
 import { updateSettings } from "@/domain/settings/settings";
 import { readW9Lock } from "@/domain/w9/requests";
 import { recordW9Received } from "@/domain/w9/received";
-import { deleteStoredW9Files, lastDownloadFoundNone, NONE_FOUND_TEXT, storedW9Count, storedW9sNotDownloaded, w9FilesAwaitingRemoval, w9FilesZip, w9sBlockingDelete } from "@/domain/w9/stored-files";
+import { deleteStoredW9Files, lastDownloadFoundNone, ZIP_NOT_CHECKED, NONE_FOUND_TEXT, storedW9Count, storedW9sNotDownloaded, w9FilesAwaitingRemoval, w9FilesZip, w9sBlockingDelete } from "@/domain/w9/stored-files";
 import { pendingW9Reviews, readW9, reviewW9, uploadW9For, W9FileDeletedError, w9ForViewer, type W9Row } from "@/domain/w9/w9";
 import { agencyDayKey } from "@/domain/time/agency-time";
 import { byText } from "@/lib/sort";
 import { getStorage, type Storage } from "@/lib/storage";
 import { GET as w9FilesGet } from "@/app/api/v1/w9/files/route";
+
+/** The person deleting says they opened the downloaded zip and checked it. */
+const CHECKED = { zipChecked: true };
 
 const pdf = (text: string) => Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.from(`${text} `.repeat(20))]);
 const EMAIL = "w9@example.test";
@@ -201,7 +204,7 @@ describe("stored W-9 files when kept outside", () => {
     expect(await reads(blair.id)).toHaveLength(0);
     const [finished] = await finishedDownloads();
     expect(finished.after).toMatchObject({ count: 1, missing: [gone.id] });
-    const done = await run((tx) => deleteStoredW9Files(coord, tx));
+    const done = await run((tx) => deleteStoredW9Files(coord, tx, CHECKED));
     expect(done.count).toBe(2);
     await removeStoredObjects(done.removals, getStorage());
   });
@@ -221,7 +224,7 @@ describe("stored W-9 files when kept outside", () => {
     expect(await finishedDownloads()).toHaveLength(before);
     expect(await run((tx) => storedW9sNotDownloaded(tx))).toBe(2);
     expect(await run((tx) => lastDownloadFoundNone(tx))).toBe(2);
-    await expect(run((tx) => deleteStoredW9Files(coord, tx))).rejects.toThrow(new ValidationError(notDownloaded(2)));
+    await expect(run((tx) => deleteStoredW9Files(coord, tx, CHECKED))).rejects.toThrow(new ValidationError(notDownloaded(2)));
     const [entry] = await get().db.select().from(auditLog).where(eq(auditLog.action, "w9.files_download_found_none")).orderBy(desc(auditLog.at));
     expect(entry.after).toMatchObject({ count: 0 });
     const [shown] = await run((tx) => describeAudit(tx, [entry]));
@@ -230,7 +233,7 @@ describe("stored W-9 files when kept outside", () => {
     // Once the storage settings are right, a finished download clears the note and the delete goes ahead.
     await zip(coord);
     expect(await run((tx) => lastDownloadFoundNone(tx))).toBe(0);
-    const done = await run((tx) => deleteStoredW9Files(coord, tx));
+    const done = await run((tx) => deleteStoredW9Files(coord, tx, CHECKED));
     expect(done.count).toBe(2);
     expect(await reads(a.id)).toHaveLength(1);
     await removeStoredObjects(done.removals, getStorage());
@@ -275,7 +278,7 @@ describe("stored W-9 files when kept outside", () => {
     } finally {
       log.mockRestore();
     }
-    await expect(run((tx) => deleteStoredW9Files(coord, tx))).rejects.toThrow(new ValidationError(notDownloaded(1)));
+    await expect(run((tx) => deleteStoredW9Files(coord, tx, CHECKED))).rejects.toThrow(new ValidationError(notDownloaded(1)));
   });
 
   test("a finished download is audited once, with the files it held; a download that stops part way is not", async () => {
@@ -302,11 +305,11 @@ describe("stored W-9 files when kept outside", () => {
   test("delete waits for a finished download that holds every stored file, a file stored during it included", async () => {
     await stored(await person("Avery First"), pdf("first"), "2026-01-10");
     await mode("outside");
-    await expect(run((tx) => deleteStoredW9Files(coord, tx))).rejects.toThrow(new ValidationError(notDownloaded(1)));
+    await expect(run((tx) => deleteStoredW9Files(coord, tx, CHECKED))).rejects.toThrow(new ValidationError(notDownloaded(1)));
     expect(await run((tx) => storedW9sNotDownloaded(tx))).toBe(1);
     // A download that stops part way does not count.
     await stoppedZip(coord);
-    await expect(run((tx) => deleteStoredW9Files(coord, tx))).rejects.toThrow(new ValidationError(notDownloaded(1)));
+    await expect(run((tx) => deleteStoredW9Files(coord, tx, CHECKED))).rejects.toThrow(new ValidationError(notDownloaded(1)));
 
     // A file stored while a download runs, after it read its list, is not in that zip, so it still blocks.
     const z = w9FilesZip(coord, run);
@@ -318,13 +321,13 @@ describe("stored W-9 files when kept outside", () => {
     }
     await z.finished();
     expect(await run((tx) => storedW9sNotDownloaded(tx))).toBe(1);
-    await expect(run((tx) => deleteStoredW9Files(admin, tx))).rejects.toThrow(new ValidationError(notDownloaded(1)));
+    await expect(run((tx) => deleteStoredW9Files(admin, tx, CHECKED))).rejects.toThrow(new ValidationError(notDownloaded(1)));
     expect(await run((tx) => storedW9Count(tx))).toBe(2);
 
     // Any finished download counts, by anyone.
     await zip(admin);
     expect(await run((tx) => storedW9sNotDownloaded(tx))).toBe(0);
-    const done = await run((tx) => deleteStoredW9Files(coord, tx));
+    const done = await run((tx) => deleteStoredW9Files(coord, tx, CHECKED));
     expect(done.count).toBe(2);
     await removeStoredObjects(done.removals, getStorage());
   });
@@ -335,7 +338,7 @@ describe("stored W-9 files when kept outside", () => {
     await mode("outside");
     await zip(coord);
     expect(await run((tx) => w9FilesAwaitingRemoval(tx))).toBe(0);
-    const done = await run((tx) => deleteStoredW9Files(coord, tx));
+    const done = await run((tx) => deleteStoredW9Files(coord, tx, CHECKED));
     // Committed, objects not yet removed (the server stopped, or storage is down).
     expect(await run((tx) => w9FilesAwaitingRemoval(tx))).toBe(2);
     const down = { remove: () => Promise.reject(new Error("Storage is down.")) };
@@ -391,17 +394,32 @@ describe("stored W-9 files when kept outside", () => {
     expect(await finishedDownloads()).toHaveLength(before);
   });
 
+  test("delete is refused until the person says they opened the downloaded zip and checked it, and that is audited", async () => {
+    await stored(await person("Morgan Checked"), pdf("checked"), "2026-05-01");
+    await mode("outside");
+    await zip(coord);
+    for (const input of [{}, { zipChecked: false }, { zipChecked: "yes" }]) {
+      await expect(run((tx) => deleteStoredW9Files(coord, tx, input))).rejects.toThrow(new ValidationError(ZIP_NOT_CHECKED));
+    }
+    expect(await run((tx) => storedW9Count(tx))).toBeGreaterThan(0);
+    const done = await run((tx) => deleteStoredW9Files(coord, tx, CHECKED));
+    expect(done.count).toBeGreaterThan(0);
+    const [entry] = await get().db.select().from(auditLog).where(eq(auditLog.action, "w9.files_deleted")).orderBy(desc(auditLog.at));
+    expect(entry.after).toMatchObject({ count: done.count, zipChecked: true });
+    await removeStoredObjects(done.removals, getStorage());
+  });
+
   test("only coordinators and admins; refused unless kept outside", async () => {
     await stored(await person("Kept Stored"), pdf("kept"), "2026-02-01");
     await mode("outside");
     for (const who of [deputy, vendor]) {
-      await expect(run((tx) => deleteStoredW9Files(who, tx))).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(run((tx) => deleteStoredW9Files(who, tx, CHECKED))).rejects.toBeInstanceOf(ForbiddenError);
       await expect(zip(who)).rejects.toBeInstanceOf(ForbiddenError);
     }
     await mode("app");
-    await expect(run((tx) => deleteStoredW9Files(coord, tx))).rejects.toThrow(new ValidationError("Stored W-9 files are deleted only when W-9s are kept outside Signal 90."));
+    await expect(run((tx) => deleteStoredW9Files(coord, tx, CHECKED))).rejects.toThrow(new ValidationError("Stored W-9 files are deleted only when W-9s are kept outside Signal 90."));
     await run((tx) => updateSettings(admin, tx, { w9Enabled: false }));
-    await expect(run((tx) => deleteStoredW9Files(admin, tx))).rejects.toBeInstanceOf(ValidationError);
+    await expect(run((tx) => deleteStoredW9Files(admin, tx, CHECKED))).rejects.toBeInstanceOf(ValidationError);
     await run((tx) => updateSettings(admin, tx, { w9Enabled: true }));
     expect(await run((tx) => storedW9Count(tx))).toBe(1);
   });
@@ -412,11 +430,11 @@ describe("stored W-9 files when kept outside", () => {
     await mode("app");
     const w1 = await run((tx) => uploadW9For(coord, tx, p1.userId, pdf("pending one")));
     await mode("outside");
-    await expect(run((tx) => deleteStoredW9Files(coord, tx))).rejects.toThrow(new ValidationError("1 uploaded W-9 waits for review. Approve or reject it first. It is listed under Stored W-9 files."));
+    await expect(run((tx) => deleteStoredW9Files(coord, tx, CHECKED))).rejects.toThrow(new ValidationError("1 uploaded W-9 waits for review. Approve or reject it first. It is listed under Stored W-9 files."));
     await mode("app");
     const w2 = await run((tx) => uploadW9For(coord, tx, p2.userId, pdf("pending two")));
     await mode("outside");
-    await expect(run((tx) => deleteStoredW9Files(admin, tx))).rejects.toThrow(new ValidationError("2 uploaded W-9s wait for review. Approve or reject them first. They are listed under Stored W-9 files."));
+    await expect(run((tx) => deleteStoredW9Files(admin, tx, CHECKED))).rejects.toThrow(new ValidationError("2 uploaded W-9s wait for review. Approve or reject them first. They are listed under Stored W-9 files."));
     const before = await run((tx) => storedW9Count(tx));
     for (const f of await get().db.select().from(files).where(inArray(files.id, [w1.fileId!, w2.fileId!]))) expect(f.deletedAt).toBeNull();
     // Decided, nothing waits: the delete may go ahead.
@@ -435,7 +453,7 @@ describe("stored W-9 files when kept outside", () => {
     // W-9 files section lists it so it can be found.
     expect(await run((tx) => pendingW9Reviews(tx))).toHaveLength(0);
     expect(await run((tx) => w9sBlockingDelete(tx))).toEqual([{ w9Id: w.id, userId: gone.userId, name: "Former Deputy", active: false }]);
-    await expect(run((tx) => deleteStoredW9Files(coord, tx))).rejects.toThrow(new ValidationError("1 uploaded W-9 waits for review. Approve or reject it first. It is listed under Stored W-9 files."));
+    await expect(run((tx) => deleteStoredW9Files(coord, tx, CHECKED))).rejects.toThrow(new ValidationError("1 uploaded W-9 waits for review. Approve or reject it first. It is listed under Stored W-9 files."));
     const [file] = await get().db.select().from(files).where(eq(files.id, w.fileId!));
     expect(file.deletedAt).toBeNull();
     await run((tx) => reviewW9(coord, tx, w.id, { decision: "reject", reason: "No longer with the agency" }));
@@ -459,7 +477,7 @@ describe("stored W-9 files when kept outside", () => {
     const recordsBefore = await db.select().from(w9s);
 
     await zip(coord);
-    const done = await run((tx) => deleteStoredW9Files(coord, tx, now));
+    const done = await run((tx) => deleteStoredW9Files(coord, tx, CHECKED, now));
     expect(done.count).toBe(count);
     const bySize = (a: number, b: number) => a - b;
     expect(done.removals.map((r) => r.key).sort(byText)).toEqual(storedRows.map((r) => r.file.storageKey).sort(byText));
@@ -492,10 +510,10 @@ describe("stored W-9 files when kept outside", () => {
     const deletes = async () => (await get().db.select().from(auditLog).where(eq(auditLog.action, "w9.files_deleted"))).length;
     const before = await deletes();
     await zip(admin);
-    const first = await run((tx) => deleteStoredW9Files(admin, tx));
+    const first = await run((tx) => deleteStoredW9Files(admin, tx, CHECKED));
     expect(first.count).toBe(1);
     await removeStoredObjects(first.removals, getStorage());
-    const done = await run((tx) => deleteStoredW9Files(admin, tx));
+    const done = await run((tx) => deleteStoredW9Files(admin, tx, CHECKED));
     expect(done).toEqual({ count: 0, removals: [] });
     expect(await deletes()).toBe(before + 1);
     expect((await zip(coord)).size).toBe(0);
@@ -525,7 +543,7 @@ describe("stored W-9 files when kept outside", () => {
     expect(await run((tx) => w9sBlockingDelete(tx))).toEqual([]);
 
     await zip(coord);
-    const done = await run((tx) => deleteStoredW9Files(coord, tx));
+    const done = await run((tx) => deleteStoredW9Files(coord, tx, CHECKED));
     expect(done.count).toBe(2);
     const deleted = await get().db.select().from(files).where(inArray(files.id, [replaced.fileId!, latest.fileId!]));
     for (const f of deleted) expect(f.deletedAt).not.toBeNull();

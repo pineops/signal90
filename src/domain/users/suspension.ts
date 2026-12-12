@@ -4,14 +4,16 @@ import { accounts, assignments, jobs, users } from "@/db/schema";
 import type { Actor } from "../actor";
 import { ownRecord, recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { assertNotOwnRecord } from "../auth/roles";
 import { emit } from "../notifications/notify";
 import { ValidationError } from "../errors";
 import { isInactive } from "../auth/inactivity";
 import { getSettings } from "../settings/settings";
 import { leaveAssignment } from "../assignments/backups";
+import { assertMayTakeOff } from "../assignments/coordinator";
 import { SUSPENSION_REMOVAL_REASON, SUSPENSION_REMOVE_ACTION } from "../assignments/history";
 import { lockUser } from "../assignments/signup";
-import { assertCanTouchRole, getUserOrThrow, type User } from "./users";
+import { assertCanTouchRole, getUserForUpdate, type User } from "./users";
 
 export type SuspensionInput = { reason: string; until: Date | null; removeFutureAssignments: boolean };
 
@@ -23,12 +25,16 @@ export function isSuspended(user: Pick<User, "suspendedUntil" | "suspensionReaso
 
 export async function suspendUser(actor: Actor, tx: Tx, id: string, input: SuspensionInput): Promise<User> {
   assertCan(actor, "user.suspend");
+  assertNotOwnRecord(actor, id, "A coordinator or another assistant coordinator changes your suspension.");
   const reason = input.reason.trim();
   if (!reason) throw new ValidationError("A reason is required.");
   const now = new Date();
   if (input.until && input.until.getTime() <= now.getTime()) throw new ValidationError("The end date must be in the future.");
-  const before = await getUserOrThrow(tx, id);
+  // Removing sign-ups takes the person's lock, which comes before their row as in assignPerson (see lockUser).
+  if (input.removeFutureAssignments) await lockUser(tx, id);
+  const before = await getUserForUpdate(tx, id);
   assertCanTouchRole(actor, before.role);
+  if (input.removeFutureAssignments) await assertMayTakeOff(actor, tx, id);
 
   const [after] = await tx
     .update(users)
@@ -54,7 +60,6 @@ export async function suspendUser(actor: Actor, tx: Tx, id: string, input: Suspe
   });
 
   if (input.removeFutureAssignments) {
-    await lockUser(tx, id);
     const future = await tx
       .select({ id: assignments.id })
       .from(assignments)
@@ -79,8 +84,11 @@ export async function suspendUser(actor: Actor, tx: Tx, id: string, input: Suspe
 }
 
 export async function liftSuspension(actor: Actor | "system", tx: Tx, id: string): Promise<User> {
-  if (actor !== "system") assertCan(actor, "user.suspend");
-  const before = await getUserOrThrow(tx, id);
+  if (actor !== "system") {
+    assertCan(actor, "user.suspend");
+    assertNotOwnRecord(actor, id, "A coordinator or another assistant coordinator lifts your suspension.");
+  }
+  const before = await getUserForUpdate(tx, id);
   if (actor !== "system") assertCanTouchRole(actor, before.role);
   if (before.suspensionReason === null) return before;
   const [after] = await tx

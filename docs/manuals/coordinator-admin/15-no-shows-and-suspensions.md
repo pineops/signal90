@@ -15,4 +15,4 @@
 
    ![A suspended user](../images/coordinator-admin/15-no-shows-and-suspensions-2-desktop.webp)
 
-> A suspension is a personnel matter. Only coordinators and admins ever see "Removed by suspension". The deputy sees a plain "Canceled", vendors see no reason, and no email or push mentions a suspension. The suspended person gets only an in-app alert, "Your account was suspended", with the reason.
+> A suspension is a personnel matter. Only assistant coordinators, coordinators and admins ever see "Removed by suspension". The deputy sees a plain "Canceled", vendors see no reason, and no email or push mentions a suspension. The suspended person gets only an in-app alert, "Your account was suspended", with the reason.

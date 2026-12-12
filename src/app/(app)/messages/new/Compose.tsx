@@ -246,9 +246,12 @@ export function Compose(p: Readonly<Props>) {
     if (kind === "rank") return <RankAdder ranks={p.ranks} rankId={rankId} setRankId={setRankId} add={add} />;
     if (kind === "job") return <RosterAdder jobs={p.jobs} rosterJob={rosterJob} setRosterJob={setRosterJob} add={add} />;
     return (
-      <Button variant="secondary" className="w-fit" onClick={() => add({ key: "coordinators", label: "Coordinators", audience: { kind: "coordinators" } })}>
-        Add the coordinators
-      </Button>
+      <div className="flex flex-col gap-1">
+        <Button variant="secondary" className="w-fit" onClick={() => add({ key: "coordinators", label: "Coordinators", audience: { kind: "coordinators" } })}>
+          Add the coordinators
+        </Button>
+        <p className="m-0 text-xs text-muted">Coordinators, assistant coordinators and admins.</p>
+      </div>
     );
   };
 

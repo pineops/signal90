@@ -6,10 +6,11 @@ import { recordAudit } from "../audit/audit";
 import { jobAudience, vendorAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { assertCan, managesJob } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { assertMaySeeJob, auditConfidential, CONFIDENTIAL_FIELDS, confidentialReason, confidentialVisible, isAssigned, recordConfidentialView, setConfidential } from "./confidential";
 import { jobVendorId, rowVendorId } from "../auth/scope";
 import { hiddenByRestriction } from "../assignments/restrictions";
-import { NotFoundError, RuleViolation, ValidationError } from "../errors";
+import { ForbiddenError, NotFoundError, RuleViolation, ValidationError } from "../errors";
 import { cleanChangedContactName, cleanContactName } from "../contact-name";
 import { cleanChangedPhone, cleanPhone } from "../phone";
 import { fitsSchedule, loadDuty } from "../planning/schedule";
@@ -139,7 +140,7 @@ function rangeOverride(actor: Actor, rate: Cents, settings: AgencySettings, reas
   if (!outsideRange(rate, settings)) return null;
   const why = reason?.trim();
   if (why && why.length > MAX_OVERRIDE_REASON) throw new ValidationError(`Keep the reason to ${MAX_OVERRIDE_REASON} characters.`);
-  if (why && allowOverride && (actor.role === "coordinator" || actor.role === "admin")) return { rateOverrideReason: why, rateOverrideBy: actor.userId, rateOverrideAt: new Date() };
+  if (why && allowOverride && isStaff(actor.role)) return { rateOverrideReason: why, rateOverrideBy: actor.userId, rateOverrideAt: new Date() };
   throw new ValidationError(`${label}${rateRangeMessage(settings)}.`);
 }
 
@@ -780,7 +781,7 @@ async function keepsLateCancelPay(actor: Actor, tx: Tx, job: Job, opts: CancelOp
   const at = opts.requestedAt ?? now;
   if (at.getTime() >= job.startAt.getTime()) return settings.minimumBillableMinutes > 0;
   if (await isJobLocked(tx, job.id)) {
-    const staff = actor.role === "coordinator" || actor.role === "admin";
+    const staff = isStaff(actor.role);
     const hold = await openHold(tx, job.vendorId);
     return (staff && opts.applyLateCancelPay === true) || (!!hold && job.startAt.getTime() - hold.placedAt.getTime() <= lateMs);
   }
@@ -795,6 +796,23 @@ async function keepsLateCancelPay(actor: Actor, tx: Tx, job: Job, opts: CancelOp
 export async function latePayIfCanceled(actor: Actor, tx: Tx, job: Job, now: Date = new Date()): Promise<{ agency: boolean; vendor: boolean }> {
   const settings = await getSettings(tx);
   return { agency: await keepsLateCancelPay(actor, tx, job, {}, settings, now), vendor: await keepsLateCancelPay(actor, tx, job, { byVendor: true }, settings, now) };
+}
+
+/** The refusal when an assistant coordinator's cancel would pay them late cancellation pay (owner decision 2026-12-11). */
+export const OWN_LATE_PAY = "A coordinator or another assistant coordinator cancels a detail you are on when it pays late cancellation.";
+
+/**
+ * An assistant coordinator cannot pay themselves: a cancel that keeps late cancellation pay is refused while they are
+ * signed up on the detail, however the pay comes about (their choice on a held detail, a vendor cancellation they
+ * record, or a detail that has started). A deputy who manages the vendor keeps the vendor's own cancel rules.
+ */
+async function assertNotPayingThemselves(actor: Actor, tx: Tx, jobId: string): Promise<void> {
+  if (actor.role !== "assistant_coordinator") return;
+  const [mine] = await tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(and(eq(assignments.jobId, jobId), eq(assignments.userId, actor.userId), eq(assignments.status, "signed_up")));
+  if (mine) throw new ForbiddenError(OWN_LATE_PAY);
 }
 
 /**
@@ -813,6 +831,7 @@ export async function cancelJobUnchecked(actor: Actor, tx: Tx, id: string, reaso
   if (before.state === "canceled" || before.state === "declined") throw new ValidationError("This job is already closed.");
   const settings = await getSettings(tx);
   const late = await keepsLateCancelPay(actor, tx, before, opts, settings, now);
+  if (late) await assertNotPayingThemselves(actor, tx, id);
   const audience = await jobAudience(tx, before);
   const [after] = await tx
     .update(jobs)
@@ -847,7 +866,7 @@ export async function cancelJobUnchecked(actor: Actor, tx: Tx, id: string, reaso
     .set({ status: "ended", endedAt: now })
     .where(and(eq(spotGiveaways.status, "open"), inArray(spotGiveaways.assignmentId, tx.select({ id: assignments.id }).from(assignments).where(eq(assignments.jobId, id)))));
   // Billed people: only a coordinator's or admin's choice sends their invoices back (owner decision 2026-11-30).
-  if (opts.cancelInvoices === true && (actor.role === "coordinator" || actor.role === "admin")) await cancelInvoicesWithDetail(actor, tx, id, why, now);
+  if (opts.cancelInvoices === true && isStaff(actor.role)) await cancelInvoicesWithDetail(actor, tx, id, why, now);
   // Everyone else holding a spot or a place in line is released: no pay without a late cancellation.
   const released = await tx
     .update(assignments)
@@ -869,7 +888,7 @@ export async function cancelJobUnchecked(actor: Actor, tx: Tx, id: string, reaso
     link: await jobHrefById(tx, id),
   });
   // Staff canceling tell the vendor's logins; a vendor canceling its own detail already knows. No reason is given.
-  if (actor.role === "coordinator" || actor.role === "admin" || managesJob(actor, after)) {
+  if (isStaff(actor.role) || managesJob(actor, after)) {
     await emit(tx, { recipients: await vendorAudience(tx, after.vendorId), type: "job.canceled", title: "Detail canceled", body: `Detail #${after.number} on ${dayText(after.startAt)} was canceled.`, link: await jobHrefById(tx, id) });
   }
   return after;
@@ -1125,7 +1144,7 @@ export async function getJob(actor: Actor, tx: Tx, id: string): Promise<JobDetai
   assertCan(actor, "job.read", { vendorId: job.vendorId });
   const positions = await positionRows(tx, id);
   const attachments = await tx.select().from(jobAttachments).where(eq(jobAttachments.jobId, id)).orderBy(asc(jobAttachments.createdAt), asc(jobAttachments.id));
-  const staff = actor.role === "admin" || actor.role === "coordinator" || managesJob(actor, job);
+  const staff = isStaff(actor.role) || managesJob(actor, job);
   const seesContracts = staff || actor.role === "vendor";
   const assigned = !staff && actor.role === "personnel" && (await isAssigned(tx, actor.userId, job.id));
   return {
@@ -1154,7 +1173,7 @@ export async function openJob(actor: Actor, tx: Tx, id: string): Promise<JobDeta
  * the row itself, never this view. Every path that hands job rows to non-staff goes through here.
  */
 export function jobFieldsFor<T extends Job>(actor: Actor, job: T, opts: { assigned?: boolean } = {}): T {
-  if (actor.role === "admin" || actor.role === "coordinator" || managesJob(actor, job)) return job;
+  if (isStaff(actor.role) || managesJob(actor, job)) return job;
   const reminderNote = opts.assigned && actor.role === "personnel" ? job.reminderNote : null;
   const staffOnly = { rateOverrideReason: null, rateOverrideBy: null, rateOverrideAt: null, lateCancelWaivedReason: null, reminderNote };
   if (job.state === "canceled" || job.state === "declined") return { ...job, ...staffOnly };

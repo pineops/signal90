@@ -94,7 +94,7 @@ export function ChangeDecision({
   jobId,
   cancel = false,
   billed = [],
-}: Readonly<{ requestId: string; jobId: string; cancel?: boolean; billed?: Array<{ id: string; label: string; cancellable: boolean; status: string }> }>) {
+}: Readonly<{ requestId: string; jobId: string; cancel?: boolean; billed?: Array<{ id: string; label: string; cancellable: boolean; status: string; own?: boolean }> }>) {
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState("");
   const [cancelInvoices, setCancelInvoices] = useState(false);
@@ -139,7 +139,7 @@ export function ChangeDecision({
           onClick={() => {
             guard.submitted();
             run(
-              () => decideChangeAction({ requestId, approve: true, reason: "", jobId, cancelInvoices: cancel && cancelInvoices, ...(guard.override ? { conflictOverride: guard.override } : {}) }),
+              () => decideChangeAction({ requestId, approve: true, reason: "", jobId, cancelInvoices: cancel && cancelInvoices && !ownBilled(billed), ...(guard.override ? { conflictOverride: guard.override } : {}) }),
               guard.reset,
             );
           }}
@@ -518,6 +518,13 @@ type RosterRowProps = {
   started: boolean;
   canNameIc: boolean;
   coordinator?: boolean;
+  /** The viewer's own row: an assistant coordinator never marks themselves a no-show. */
+  own?: boolean;
+  /**
+   * False on an assistant coordinator's row unless the viewer is a coordinator or admin (owner decision 2026-12-11).
+   * Hides Remove and Assign a replacement, which takes them off; Cancel the offer keeps them on and stays.
+   */
+  removable?: boolean;
   /** The deputy offers this spot to someone else: staff may cancel the offer or assign a replacement. */
   offered?: boolean;
   people?: Person[];
@@ -563,7 +570,7 @@ function RowNoteForm({
  * Remove, no-show and Incident Commander for one roster row, plus Cancel the offer and Assign a replacement on a
  * spot its deputy offers. A vendor manager (`coordinator` false) can remove, cancel offers and assign replacements.
  */
-export function RosterRowActions({ assignmentId, jobId, userId, name, status, started, canNameIc, coordinator = true, offered = false, people = [] }: Readonly<RosterRowProps>) {
+export function RosterRowActions({ assignmentId, jobId, userId, name, status, started, canNameIc, coordinator = true, own = false, removable = true, offered = false, people = [] }: Readonly<RosterRowProps>) {
   const [mode, setMode] = useState<"remove" | "noshow" | "replace" | null>(null);
   const { run, busy } = useCoordAction();
   const { panelRef: replacePanel, triggerRef: replaceTrigger } = usePanelFocus(mode === "replace");
@@ -583,18 +590,22 @@ export function RosterRowActions({ assignmentId, jobId, userId, name, status, st
     <div className="flex flex-wrap gap-1.5">
       {offered && !started ? (
         <>
-          <Button ref={replaceTrigger} size="sm" variant="secondary" onClick={() => setMode("replace")} aria-label={`Assign a replacement, ${name}`}>
-            Assign a replacement
-          </Button>
+          {removable ? (
+            <Button ref={replaceTrigger} size="sm" variant="secondary" onClick={() => setMode("replace")} aria-label={`Assign a replacement, ${name}`}>
+              Assign a replacement
+            </Button>
+          ) : null}
           <Button size="sm" variant="secondary" busy={busy} onClick={() => run(() => cancelOfferAction({ assignmentId }))} aria-label={`Cancel the offer, ${name}`}>
             Cancel the offer
           </Button>
         </>
       ) : null}
-      <Button ref={removeTrigger} size="sm" variant="secondary" onClick={() => setMode("remove")} aria-label={`Remove, ${name}`}>
-        Remove
-      </Button>
-      {coordinator && started && status === "signed_up" ? (
+      {removable ? (
+        <Button ref={removeTrigger} size="sm" variant="secondary" onClick={() => setMode("remove")} aria-label={`Remove, ${name}`}>
+          Remove
+        </Button>
+      ) : null}
+      {coordinator && !own && started && status === "signed_up" ? (
         <Button ref={noShowTrigger} size="sm" variant="secondary" onClick={() => setMode("noshow")} aria-label={`No-show, ${name}`}>
           No-show
         </Button>
@@ -715,6 +726,7 @@ export function CancelDetail({
   started = false,
   startedPay = false,
   canRecordVendor = true,
+  ownSignup = false,
   billed = [],
 }: Readonly<{
   jobId: string;
@@ -723,8 +735,13 @@ export function CancelDetail({
   started?: boolean;
   startedPay?: boolean;
   canRecordVendor?: boolean;
+  /**
+   * An assistant coordinator signed up on the detail: they cannot pay themselves late cancellation pay (owner
+   * decision 2026-12-11), so the pay choices are left out and a cancel that pays anyway is someone else's.
+   */
+  ownSignup?: boolean;
   /** Coordinators and admins: the detail's billed invoices, which may be canceled with it. */
-  billed?: Array<{ id: string; label: string; cancellable: boolean; status: string }>;
+  billed?: Array<{ id: string; label: string; cancellable: boolean; status: string; own?: boolean }>;
 }>) {
   const [open, setOpen] = useState(false);
   const { panelRef, triggerRef } = usePanelFocus<HTMLFormElement>(open);
@@ -733,9 +750,14 @@ export function CancelDetail({
   const [applyPay, setApplyPay] = useState(false);
   const [cancelInvoices, setCancelInvoices] = useState(false);
   const { run, busy } = useCoordAction();
+  // As on the server: once started, only the agency minimum pays; a hold matters only before the start.
+  const paysAnyway = started ? startedPay : locked && latePayDefault;
+  const ownBlocked = ownSignup && paysAnyway;
   // Late cancellation pay: fixed by a hold inside the window, chosen on a hold outside it, or "the vendor canceled".
   // A render function, so the choice keeps its place in the form.
   const payChoice = () => {
+    if (ownBlocked) return <Notice tone="warning">You are signed up on this detail, and canceling it now pays late cancellation. A coordinator or another assistant coordinator cancels it.</Notice>;
+    if (ownSignup && !started && !locked) return null;
     if (started) {
       return (
         <Notice tone="warning">
@@ -744,6 +766,7 @@ export function CancelDetail({
       );
     }
     if (locked && latePayDefault) return <Notice tone="warning">The hold came inside the late cancellation window, so the people signed up are paid the minimum.</Notice>;
+    if (locked && ownSignup) return null;
     if (locked)
       return (
         <label className="flex min-h-11 items-center gap-2">
@@ -770,7 +793,7 @@ export function CancelDetail({
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => cancelDetailAction({ jobId, reason, forVendor: !locked && !started && forVendor, applyLateCancelPay: locked ? latePayDefault || applyPay : undefined, cancelInvoices }), () => {
+        run(() => cancelDetailAction({ jobId, reason, forVendor: !ownSignup && !locked && !started && forVendor, applyLateCancelPay: locked ? latePayDefault || (!ownSignup && applyPay) : undefined, cancelInvoices: cancelInvoices && !ownBilled(billed) }), () => {
           setOpen(false);
           setReason(locked ? "Vendor on payment hold" : "");
         });
@@ -782,7 +805,7 @@ export function CancelDetail({
       {payChoice()}
       {billed.length ? <BilledInvoices billed={billed} checked={cancelInvoices} onChange={setCancelInvoices} /> : null}
       <div className="flex gap-2">
-        <Button type="submit" variant="danger" busy={busy}>
+        <Button type="submit" variant="danger" busy={busy} disabled={ownBlocked}>
           Cancel detail
         </Button>
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
@@ -795,8 +818,12 @@ export function CancelDetail({
 
 const CANNOT: Record<string, string> = { paid: "Paid, cannot be canceled", written_off: "Written off, cannot be canceled" };
 
+/** An assistant coordinator: one of the invoices that could be canceled is their own, which someone else sends back. */
+const ownBilled = (billed: ReadonlyArray<{ cancellable: boolean; own?: boolean }>) => billed.some((b) => b.cancellable && b.own);
+
 /** The billed invoices of a detail being canceled, and the choice to cancel them so each person bills the minimum. */
-function BilledInvoices({ billed, checked, onChange }: Readonly<{ billed: Array<{ id: string; label: string; cancellable: boolean; status: string }>; checked: boolean; onChange: (v: boolean) => void }>) {
+function BilledInvoices({ billed, checked, onChange }: Readonly<{ billed: Array<{ id: string; label: string; cancellable: boolean; status: string; own?: boolean }>; checked: boolean; onChange: (v: boolean) => void }>) {
+  const own = ownBilled(billed);
   return (
     <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
       <legend className="mb-1 text-sm font-semibold">Billed invoices</legend>
@@ -809,9 +836,12 @@ function BilledInvoices({ billed, checked, onChange }: Readonly<{ billed: Array<
         ))}
       </ul>
       {billed.some((b) => b.cancellable) ? (
-        <label className="flex min-h-11 items-center gap-2">
-          <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className={check} />Cancel these invoices. Each person bills again at the late cancellation hours.
-        </label>
+        <>
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" checked={checked && !own} disabled={own} onChange={(e) => onChange(e.target.checked)} className={check} />Cancel these invoices. Each person bills again at the late cancellation hours.
+          </label>
+          {own ? <p className="m-0 text-sm text-muted">One of these is your own invoice, so you cannot send these back. To cancel with them sent back, ask a coordinator or another assistant coordinator to cancel.</p> : null}
+        </>
       ) : null}
     </fieldset>
   );
@@ -874,7 +904,7 @@ export function ConfidentialControl({ jobId, on }: Readonly<{ jobId: string; on:
   return (
     <div className="flex flex-col gap-2.5 border-t border-divider pt-3">
       <p className="m-0 text-sm text-muted">
-        {on ? "Confidential: only coordinators, admins and the people assigned can see it." : "Confidential hides it from everyone but coordinators, admins and the people you assign. For example VIP or dignitary protection."}
+        {on ? "Confidential: only assistant coordinators, coordinators, admins and the people assigned can see it." : "Confidential hides it from everyone but assistant coordinators, coordinators, admins and the people you assign. For example VIP or dignitary protection."}
       </p>
       {open ? (
         <form
@@ -1057,7 +1087,8 @@ async function postOpsPlan(jobId: string, file: File, agreedNote: string | null)
  * A coordinator or admin uploads the ops plan (owner decision 2026-12-02): Submit for review, or Add as agreed for a
  * plan approved outside the app, which needs a note saying who approved it.
  */
-export function OpsPlanAdd({ jobId, again }: Readonly<{ jobId: string; again: boolean }>) {
+/** `agree`: the viewer may add a plan as agreed (coordinators and admins); otherwise they only submit it for review. */
+export function OpsPlanAdd({ jobId, again, agree }: Readonly<{ jobId: string; again: boolean; agree: boolean }>) {
   const [file, setFile] = useState<File | null>(null);
   const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -1084,16 +1115,20 @@ export function OpsPlanAdd({ jobId, again }: Readonly<{ jobId: string; again: bo
       <FormField label={again ? "New version of the ops plan" : "Ops plan file"} hint="PDF, DOCX or DOC, up to 20 MB.">
         <Input key={key} type="file" accept=".pdf,.docx,.doc,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="py-2" />
       </FormField>
-      <FormField label="Approval note" hint="Required to add as agreed. For example, who approved it and how." error={noteError ?? undefined}>
-        <TextArea value={note} onChange={(e) => setNote(e.target.value)} maxLength={4000} />
-      </FormField>
+      {agree ? (
+        <FormField label="Approval note" hint="Required to add as agreed. For example, who approved it and how." error={noteError ?? undefined}>
+          <TextArea value={note} onChange={(e) => setNote(e.target.value)} maxLength={4000} />
+        </FormField>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="secondary" busy={busy} disabled={!file} onClick={() => send(false)}>
           Submit for review
         </Button>
-        <Button type="button" size="sm" busy={busy} disabled={!file} onClick={() => send(true)}>
-          Add as agreed
-        </Button>
+        {agree ? (
+          <Button type="button" size="sm" busy={busy} disabled={!file} onClick={() => send(true)}>
+            Add as agreed
+          </Button>
+        ) : null}
       </div>
     </form>
   );

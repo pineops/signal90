@@ -5,11 +5,11 @@ A deputy can manage a few chosen vendors for the agency, so a coordinator does n
 ## Choosing the vendors
 
 1. Open **Management**, then **Users**, and open the deputy.
-2. Under **Vendor manager**, tick the vendors under **Vendors this person manages** and choose **Save vendors**. Clear every box to stop. Coordinators and admins can do this; the change is kept in the audit log.
+2. Under **Vendor manager**, tick the vendors under **Vendors this person manages** and choose **Save vendors**. Clear every box to stop. Coordinators and admins can do this; the change is kept in the audit log. Assistant coordinators can too.
 
    ![Vendors this person manages](../images/coordinator-admin/34-vendor-managers-1-desktop.webp)
 
-Only a deputy (personnel) can be a vendor manager. Coordinators and admins manage every vendor already.
+Only a deputy (personnel) can be a vendor manager. Coordinators, admins and assistant coordinators manage every vendor already. If a vendor manager becomes an assistant coordinator, their list of vendors stays stored but has no effect until they are a deputy again.
 
 ## What a vendor manager can do
 

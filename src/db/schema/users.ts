@@ -4,7 +4,7 @@ import { pk, timestamps, tstz } from "./common";
 import { shiftTeams, shiftTimes } from "./shifts";
 import { APP_VERSION } from "../../lib/app-version";
 
-export const userRole = pgEnum("user_role", ["admin", "coordinator", "personnel", "vendor"]);
+export const userRole = pgEnum("user_role", ["admin", "coordinator", "personnel", "vendor", "assistant_coordinator"]);
 export const accessReviewDecision = pgEnum("access_review_decision", ["keep", "change", "deactivate"]);
 export const themePreference = pgEnum("theme_preference", ["day", "night"]);
 export const mapsApp = pgEnum("maps_app", ["google", "apple", "osm"]);

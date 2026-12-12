@@ -17,13 +17,14 @@ import { AddItem, ListEditor, type ListItem } from "./ListEditor";
 
 /** Client wrappers that bind each Management list to its server actions. */
 
-export function FlagList({ items }: Readonly<{ items: ListItem[] }>) {
+/** The flags, with Rename and Turn off for those who manage flag types (coordinators and admins). */
+export function FlagList({ items, manage }: Readonly<{ items: ListItem[]; manage: boolean }>) {
   return (
     <ListEditor
       items={items}
-      empty={{ title: "No special flags", text: "Add a flag, such as K9 or Motors, to require it on a position." }}
-      onRename={(id, name) => renameFlagAction({ id, name })}
-      onActive={(id, active) => flagActiveAction({ id, active })}
+      empty={{ title: "No special flags", text: manage ? "Add a flag, such as K9 or Motors, to require it on a position." : "A coordinator or admin adds flags." }}
+      onRename={manage ? (id, name) => renameFlagAction({ id, name }) : undefined}
+      onActive={manage ? (id, active) => flagActiveAction({ id, active }) : undefined}
     />
   );
 }

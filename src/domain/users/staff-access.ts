@@ -8,12 +8,13 @@ import { recordAudit } from "../audit/audit";
 import { afterAddressSave } from "../addresses/review";
 import { appUrl } from "../auth/invites";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRecord } from "../auth/roles";
 import { RESET_REQUEST_LIMIT, RESET_TOKEN_PREFIX, RESET_TOKEN_SECONDS, revokeResetTokens } from "../auth/sign-in-policy";
 import { buildEmail } from "../email-messages/store";
 import { NotFoundError, ValidationError } from "../errors";
 import { getSettings, getSettingsLocked } from "../settings/settings";
 import { cleanMailingAddress } from "./contact";
-import { assertCanTouchRole, getUserOrThrow } from "./users";
+import { assertCanTouchRole, getUserOrThrow, lockActiveAdmins, mayTouchRole } from "./users";
 
 /** Ties each person's audit entry to one bulk change (src/domain/users/bulk.ts). */
 export type BulkTag = { bulkId?: string };
@@ -32,8 +33,9 @@ async function staffTarget(actor: Actor, tx: Tx, userId: string, lock = false) {
   return u;
 }
 
+/** "No key update", so an audit entry that refers to this person at the same moment still passes its foreign-key check. */
 async function lockedUser(tx: Tx, userId: string) {
-  const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+  const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("no key update");
   if (!u) throw new NotFoundError("User not found.");
   return u;
 }
@@ -67,7 +69,7 @@ export async function sendStaffPasswordReset(actor: Actor, tx: Tx, userId: strin
 
 /** Ends every open sign-in session of the account (it signs in again with its password). Not for one's own account. */
 export async function signOutEverywhere(actor: Actor, tx: Tx, userId: string, now: Date = new Date()): Promise<number> {
-  const u = await staffTarget(actor, tx, userId);
+  const u = await staffTarget(actor, tx, userId, true);
   if (u.id === actor.userId) throw new ValidationError("This would sign you out too. Sign out on each device instead.");
   const ended = await tx
     .update(sessions)
@@ -78,22 +80,31 @@ export async function signOutEverywhere(actor: Actor, tx: Tx, userId: string, no
   return ended.length;
 }
 
-/** Staff change a person's mailing address, with the same check as the person's own Profile. Blank clears. */
-export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: string, address: string | null): Promise<void> {
+/**
+ * Staff change a person's mailing address, with the same check as the person's own Profile. Blank clears. An assistant
+ * coordinator's own address locks as a deputy's does while the agency keeps mailing addresses (owner decision 10).
+ * `check` is how the address field checked it: on their own record, an address not verified goes to review as on
+ * Profile. Staff saving another person's address is final.
+ */
+export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: string, address: string | null, check?: "verified" | "kept"): Promise<void> {
   // Locked, so a save racing this one reads this address as its before (and the review follows the stored address).
   const u = await staffTarget(actor, tx, userId, true);
+  if (!(await getSettings(tx)).staffAddressSelfEdit) assertNotOwnRecord(actor, userId, "Your coordinator manages your mailing address.");
   const mailingAddress = cleanMailingAddress(address);
   if (mailingAddress === u.mailingAddress) return;
   await tx.update(users).set({ mailingAddress, updatedAt: new Date() }).where(eq(users.id, userId));
   await recordAudit(tx, { actor, action: "user.contact_update", entityType: "user", entityId: userId, before: { mailingAddress: u.mailingAddress }, after: { mailingAddress } });
-  // Staff saving the address closes an open review of it as corrected.
-  await afterAddressSave(actor, tx, { kind: "mailing", userId }, { before: u.mailingAddress, after: mailingAddress, verified: true });
+  // Staff saving another person's address closes an open review of it as corrected.
+  const verified = userId !== actor.userId || check === "verified";
+  await afterAddressSave(actor, tx, { kind: "mailing", userId }, { before: u.mailingAddress, after: mailingAddress, verified });
 }
 
 /**
- * The accounts "Set deputies and coordinators to the agency address" covers: every active staff account (suspended ones included),
- * not vendors or deactivated accounts. Admin accounts only when an admin presses it. In id order; locked when about
- * to change them, not for the preview.
+ * The accounts "Set ... to the agency address" covers: every active staff account (suspended ones included) the actor
+ * may change, not vendors or deactivated accounts. Admin accounts only when an admin presses it; coordinator accounts
+ * not when an assistant coordinator does, nor their own while staff address self-edit is off. In id order; locked
+ * when about to change them, not for the preview: the active admins first, as every role change takes them before
+ * the person's row (see lockActiveAdmins), then every account in id order.
  */
 async function agencyAddressAccounts(actor: Actor, tx: Tx, lock: boolean) {
   const q = tx
@@ -101,8 +112,11 @@ async function agencyAddressAccounts(actor: Actor, tx: Tx, lock: boolean) {
     .from(users)
     .where(and(ne(users.role, "vendor"), eq(users.active, true)))
     .orderBy(asc(users.id));
+  if (lock) await lockActiveAdmins(tx);
   const rows = lock ? await q.for("update") : await q;
-  return rows.filter((u) => u.role !== "admin" || actor.role === "admin");
+  // An assistant coordinator's own address stays locked while the agency keeps mailing addresses (owner decision 10).
+  const skipOwn = actsAsDeputyOnOwnRecord(actor.role) && !(await getSettings(tx)).staffAddressSelfEdit;
+  return rows.filter((u) => mayTouchRole(actor, u.role) && !(skipOwn && u.id === actor.userId));
 }
 
 /** `lock`: read under the settings row lock, so an agency address save at the same moment waits or is seen. */
@@ -113,22 +127,22 @@ async function agencyAddressToCopy(tx: Tx, lock = false): Promise<string> {
 }
 
 /**
- * What the confirmation showed: the address, how many accounts change, how many of them are deputies, coordinators
- * and admins (`roles`), and `key`, naming exactly which ones.
+ * What the confirmation showed: the address, how many accounts change, how many of them are deputies, assistant
+ * coordinators, coordinators and admins (`roles`), and `key`, naming exactly which ones.
  */
-export type AgencyAddressPreview = { address: string; toChange: number; roles: { personnel: number; coordinator: number; admin: number }; key: string };
+export type AgencyAddressPreview = { address: string; toChange: number; roles: { personnel: number; assistant_coordinator: number; coordinator: number; admin: number }; key: string };
 
 /** The address and the accounts it goes to (in id order), as one value: a different account changing alters it. */
 const previewKey = (address: string, ids: string[]) => createHash("sha256").update(JSON.stringify([address, ids])).digest("hex");
 
-/** What "Set deputies and coordinators to the agency address" would do: the address, and which accounts would change. */
+/** What "Set ... to the agency address" would do: the address, and which accounts would change. */
 export async function agencyAddressTargets(actor: Actor, tx: Tx): Promise<AgencyAddressPreview> {
   assertCan(actor, "user.manage");
   const address = await agencyAddressToCopy(tx);
   const changing = (await agencyAddressAccounts(actor, tx, false)).filter((u) => u.mailingAddress !== address);
   const ids = changing.map((u) => u.id);
   const count = (role: string) => changing.filter((u) => u.role === role).length;
-  return { address, toChange: ids.length, roles: { personnel: count("personnel"), coordinator: count("coordinator"), admin: count("admin") }, key: previewKey(address, ids) };
+  return { address, toChange: ids.length, roles: { personnel: count("personnel"), assistant_coordinator: count("assistant_coordinator"), coordinator: count("coordinator"), admin: count("admin") }, key: previewKey(address, ids) };
 }
 
 /**

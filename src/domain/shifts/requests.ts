@@ -2,13 +2,15 @@ import { and, asc, eq } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { jobPositions, jobs, positionTypes, signupRequests, users } from "@/db/schema";
 import type { Actor } from "../actor";
+import { offeredSpotGuard } from "../assignments/coordinator";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRequest } from "../auth/roles";
 import { evaluateSignup, REQUESTABLE_CHECKS } from "../eligibility/eligibility";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError, type CheckName, type CheckResult } from "../errors";
 import { validatePlannedTimes } from "../jobs/status";
 import { jobHref } from "../links";
-import { coordinatorAudience } from "../notifications/audiences";
+import { audienceFor } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { getSettings, type AgencySettings } from "../settings/settings";
 import {
@@ -77,7 +79,7 @@ export async function requestSignup(
   input: { warningVersion: number; note?: string; plannedStartAt?: Date; plannedEndAt?: Date; jobId?: string; now?: Date },
 ): Promise<SignupRequest> {
   assertCan(actor, "job.signup");
-  if (actor.role !== "personnel") throw new ForbiddenError("Only deputies can ask for approval.");
+  if (!actsAsDeputyOnOwnRecord(actor.role)) throw new ForbiddenError("Only deputies and assistant coordinators can ask for approval.");
   const now = input.now ?? new Date();
   const note = cleanNote(input.note);
   if ((input.plannedStartAt === undefined) !== (input.plannedEndAt === undefined)) throw new ValidationError("Give both a planned start and a planned end.");
@@ -118,7 +120,7 @@ export async function requestSignup(
   const body = [`${me?.name ?? "A deputy"} asks to work ${position.name}.`, ...problems.map((c) => sentence(c.message)), note ? `Note: ${note}` : ""].filter(Boolean).join(" ");
   await emit(
     tx,
-    { recipients: await coordinatorAudience(tx), type: "signup_request.new", title: `Sign-up request: Detail #${job.number}`, body, link: "/coordinate#signup-requests", jobIds: [job.id] },
+    { recipients: (await audienceFor(tx, "signup_request.new")).filter((id) => id !== actor.userId), type: "signup_request.new", title: `Sign-up request: Detail #${job.number}`, body, link: "/coordinate#signup-requests", jobIds: [job.id] },
     now,
   );
   return row;
@@ -200,9 +202,9 @@ const OFFER_HOLDS_SPOT = "A backup has this spot on offer right now. Try again o
  * offer leaves the request open. Being on the detail already is thrown as it is: it may come from the insert's unique
  * backstop, which aborts the transaction.
  */
-async function signUpApproved(actor: Actor, tx: Tx, input: SignUpForInput, now: Date): Promise<Assignment | EndReason> {
+async function signUpApproved(actor: Actor, tx: Tx, input: SignUpForInput, now: Date, mayReplace?: (giverId: string) => void): Promise<Assignment | EndReason> {
   try {
-    return await signUpFor(actor, tx, input, now);
+    return await signUpFor(actor, tx, input, now, mayReplace);
   } catch (e) {
     if (!(e instanceof RuleViolation) || e.checks.some((c) => c.check === "already_on_job")) throw e;
     if (e.checks.includes(OFFER_GATE)) throw new ValidationError(OFFER_HOLDS_SPOT);
@@ -246,10 +248,15 @@ async function requestStanding(tx: Tx, request: SignupRequest, job: Job, positio
 export async function approveSignupRequest(actor: Actor, tx: Tx, id: string, input: { note?: string }, now: Date = new Date()): Promise<ApproveOutcome> {
   assertCan(actor, "signupRequest.decide");
   const decisionNote = cleanNote(input.note);
-  const [peek] = await tx.select({ userId: signupRequests.userId, jobId: signupRequests.jobId }).from(signupRequests).where(eq(signupRequests.id, id));
+  const [peek] = await tx
+    .select({ userId: signupRequests.userId, jobId: signupRequests.jobId, jobPositionId: signupRequests.jobPositionId })
+    .from(signupRequests)
+    .where(eq(signupRequests.id, id));
   if (!peek) throw new NotFoundError("Request not found.");
-  // Lock order everywhere: the person, then the job, then the request.
-  await lockUser(tx, peek.userId);
+  assertNotOwnRequest(actor, peek.userId);
+  // Lock order everywhere: the person, then the job, then the request. The approval can take over an offered spot,
+  // so the givers there are locked with the person, and the removal rule applies to them (see offeredSpotGuard).
+  const mayReplace = await offeredSpotGuard(actor, tx, peek.jobPositionId, peek.userId);
   const job = await lockJob(tx, peek.jobId);
   const request = await lockOpenRequest(tx, id);
   const settings = await getSettings(tx);
@@ -264,7 +271,8 @@ export async function approveSignupRequest(actor: Actor, tx: Tx, id: string, inp
   if ("wait" in standingNow) throw new ValidationError(standingNow.wait);
 
   const { planned, waive, waivedFlagIds } = standingNow;
-  const assignment = await signUpApproved(actor, tx, { userId: request.userId, jobPositionId: position.id, planned, warningVersion: request.warningVersion, waive, waivedFlagIds, requestId: request.id }, now);
+  const signupInput = { userId: request.userId, jobPositionId: position.id, planned, warningVersion: request.warningVersion, waive, waivedFlagIds, requestId: request.id };
+  const assignment = await signUpApproved(actor, tx, signupInput, now, mayReplace);
   if (typeof assignment === "string") return end(assignment);
   const [after] = await tx
     .update(signupRequests)
@@ -299,6 +307,7 @@ export async function denySignupRequest(actor: Actor, tx: Tx, id: string, input:
   assertCan(actor, "signupRequest.decide");
   const decisionNote = cleanNote(input.note);
   const request = await lockOpenRequest(tx, id);
+  assertNotOwnRequest(actor, request.userId);
   const [after] = await tx
     .update(signupRequests)
     .set({ status: "denied", decidedBy: actor.userId, decidedAt: now, decisionNote, updatedAt: now })
@@ -360,6 +369,7 @@ export async function sweepSignupRequests(tx: Tx, now: Date): Promise<number> {
 
 export type SignupRequestRow = {
   id: string;
+  userId: string;
   userName: string;
   jobId: string;
   number: number;
@@ -388,6 +398,7 @@ export async function openSignupRequests(tx: Tx, jobId?: string): Promise<Signup
     .orderBy(asc(signupRequests.createdAt), asc(signupRequests.id));
   return rows.map(({ r, ...x }) => ({
     id: r.id,
+    userId: r.userId,
     userName: x.userName,
     jobId: r.jobId,
     number: x.number,

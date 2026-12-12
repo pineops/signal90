@@ -5,10 +5,11 @@ import { emit } from "@/domain/notifications/notify";
 import type { Actor } from "@/domain/actor";
 import { ownRecord, recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { assertNotOwnRecord } from "@/domain/auth/roles";
 import { applyResponsibility, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } from "@/domain/billing/payments";
 import { billableMinutes, invoiceTotal, lateCancelMinutes, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
-import { isBatched, queueForBatch, queuePaidSend } from "@/domain/invoices/batch";
+import { isBatched, OWN_INVOICE_SEND, queueForBatch, queuePaidSend } from "@/domain/invoices/batch";
 import { queueInvoiceEmail, queueInvoiceResend, refuseSendWhilePaused } from "@/domain/invoices/email";
 import { normalizeEmail } from "@/domain/auth/sign-in-policy";
 import { formatInvoiceNumber, type Invoice } from "@/domain/invoices/invoices";
@@ -37,6 +38,7 @@ export type ReviewRow = {
   id: string;
   number: number;
   payeeName: string;
+  payeeUserId: string;
   vendorName: string;
   jobNumber: number;
   jobTitle: string;
@@ -129,6 +131,7 @@ export function sendableLater(inv: Pick<Invoice, "status" | "deputyPaidAt" | "se
 export async function approveInvoice(actor: Actor, tx: Tx, id: string, now: Date = new Date(), opts: ApproveOptions = {}): Promise<Invoice> {
   assertCan(actor, "invoice.review");
   let inv = await lockInvoice(tx, id);
+  assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator approves your invoice.");
   const original = inv;
   if (inv.status !== "pending_review") throw violation("not_pending", "Only an invoice waiting for review can be approved.");
   if (opts.send !== undefined && typeof opts.send !== "boolean") throw new ValidationError("Choose whether to send the invoice.");
@@ -178,6 +181,7 @@ export async function sendApprovedInvoice(actor: Actor, tx: Tx, id: string, now:
   // invoice lock: the settings row is locked first, as saves lock it.
   await refuseSendWhilePaused(tx);
   const inv = await lockInvoice(tx, id);
+  assertNotOwnRecord(actor, inv.payeeUserId, OWN_INVOICE_SEND);
   if (!sendableLater(inv)) throw violation("not_unsent", "Only an invoice approved without sending, or a paid one never sent, can be sent this way.");
   const after = await release(actor, tx, id, inv.vendorId, now, confirm);
   await recordAudit(tx, { actor, action: "invoice.send", entityType: "invoice", entityId: id, before: snapshot(inv), after: snapshot(after) });
@@ -195,6 +199,7 @@ export async function resendInvoice(actor: Actor, tx: Tx, id: string, input: { a
   // the settings row is locked first, as saves lock it.
   await refuseSendWhilePaused(tx);
   const inv = await lockInvoice(tx, id);
+  assertNotOwnRecord(actor, inv.payeeUserId, OWN_INVOICE_SEND);
   if (!inv.sentAt || inv.status === "returned") throw violation("not_sent", "Only an invoice that has been sent can be resent.");
   const raw = typeof input.alsoTo === "string" ? input.alsoTo.trim() : "";
   const extra = raw ? normalizeEmail(raw) : null;
@@ -269,6 +274,7 @@ export async function editInvoice(actor: Actor, tx: Tx, id: string, input: EditI
   const reason = input.reason?.trim();
   if (!reason) throw new ValidationError("Give a reason for the change");
   const inv = await lockInvoice(tx, id);
+  assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator edits your invoice.");
   assertEditable(inv, input);
   const lateCancel = inv.kind === "late_cancel";
 
@@ -389,16 +395,19 @@ const cancellable = (inv: { status: Invoice["status"]; deputyPaidAt: Date | null
   CANCELLABLE.has(inv.status) && inv.deputyPaidAt === null && inv.vendorPaidAt === null;
 
 /** The billed invoices of a detail, for the coordinator's Cancel detail dialog. */
-export async function billedInvoicesOf(tx: Tx, jobId: string): Promise<Array<{ invoiceId: string; number: string; payee: string; status: Invoice["status"]; cancellable: boolean }>> {
+export async function billedInvoicesOf(
+  tx: Tx,
+  jobId: string,
+): Promise<Array<{ invoiceId: string; number: string; payee: string; payeeUserId: string; status: Invoice["status"]; cancellable: boolean }>> {
   const rows = await tx
-    .select({ id: invoices.id, number: invoices.number, status: invoices.status, deputyPaidAt: invoices.deputyPaidAt, vendorPaidAt: invoices.vendorPaidAt, payee: users.name })
+    .select({ id: invoices.id, number: invoices.number, status: invoices.status, deputyPaidAt: invoices.deputyPaidAt, vendorPaidAt: invoices.vendorPaidAt, payee: users.name, payeeUserId: invoices.payeeUserId })
     .from(invoices)
     .innerJoin(assignments, eq(assignments.id, invoices.assignmentId))
     .innerJoin(users, eq(users.id, invoices.payeeUserId))
     .where(and(eq(assignments.jobId, jobId), ne(invoices.status, "returned")))
     .orderBy(asc(invoices.number));
   const { invoiceNumberPrefix } = await getSettings(tx);
-  return rows.map((r) => ({ invoiceId: r.id, number: formatInvoiceNumber(invoiceNumberPrefix, r.number), payee: r.payee, status: r.status, cancellable: cancellable(r) }));
+  return rows.map((r) => ({ invoiceId: r.id, number: formatInvoiceNumber(invoiceNumberPrefix, r.number), payee: r.payee, payeeUserId: r.payeeUserId, status: r.status, cancellable: cancellable(r) }));
 }
 
 /**
@@ -421,6 +430,8 @@ export async function cancelInvoicesWithDetail(actor: Actor, tx: Tx, jobId: stri
   for (const { id } of billed) {
     const inv = await lockInvoice(tx, id);
     if (!cancellable(inv)) continue;
+    // Sending back their own invoice this way is refused as a direct send-back is; the whole cancel rolls back.
+    assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator sends back your invoice.");
     canceled++;
     const [a] = await tx.select().from(assignments).where(eq(assignments.id, inv.assignmentId)).for("update");
     const updated = await returnForRebill(actor, tx, inv, { assignmentId: a.id, restored: "late_canceled", event: "canceled_with_detail", note: reason }, now);
@@ -456,6 +467,7 @@ export async function sendBackInvoice(actor: Actor, tx: Tx, id: string, comment?
   const [owner] = await tx.select({ jobId: assignments.jobId }).from(invoices).innerJoin(assignments, eq(assignments.id, invoices.assignmentId)).where(eq(invoices.id, id));
   if (owner) await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, owner.jobId)).for("update");
   const inv = await lockInvoice(tx, id);
+  assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator sends back your invoice.");
   if (inv.status !== "pending_review" && inv.status !== "ready_to_send" && inv.status !== "approved_unsent" && inv.status !== "sent") {
     throw violation("not_returnable", "Only an invoice waiting for review, approved, ready to send or already sent can be sent back.");
   }
@@ -501,6 +513,7 @@ export async function listInvoicesForReview(actor: Actor, tx: Tx): Promise<Revie
     id: inv.id,
     number: inv.number,
     payeeName,
+    payeeUserId: inv.payeeUserId,
     vendorName,
     jobNumber: job.number,
     jobTitle: job.title,

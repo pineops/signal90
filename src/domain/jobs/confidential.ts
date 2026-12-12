@@ -3,7 +3,9 @@ import type { Tx } from "@/db/client";
 import { assignments, auditLog, jobPositions, jobs, jobWatches, spotGiveaways, users } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
+import { tryLockUser } from "../assignments/signup";
 import { assertCan } from "../auth/policy";
+import { isAgencyStaff, isStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { releaseAt } from "../release/release";
 import { getSettings } from "../settings/settings";
@@ -22,9 +24,9 @@ export const CONFIDENTIAL_TITLE = "Confidential detail";
 /** Assignment statuses that count as being assigned: on the detail now, or worked, billed or paid for it. */
 export const ASSIGNED_STATUSES = ["pending_short", "signed_up", "billed", "paid", "late_canceled", "no_show"] as const;
 
-/** Coordinators and admins see every confidential detail. */
+/** Assistant coordinators, coordinators and admins see every confidential detail. */
 export function seesAllConfidential(actor: Pick<Actor, "role">): boolean {
-  return actor.role === "coordinator" || actor.role === "admin";
+  return isStaff(actor.role);
 }
 
 /**
@@ -113,6 +115,29 @@ export async function auditConfidential(tx: Tx, actor: Actor, jobId: string, bef
   await recordAudit(tx, { actor, action: on ? "job.confidential_on" : "job.confidential_off", entityType: "job", entityId: jobId, before: before === null ? null : { confidential: before }, after: { confidential: on }, reason });
 }
 
+const ASSISTANT_BACKUP = "A coordinator or admin turns on Confidential while an assistant coordinator is a backup on this detail.";
+const BACKUP_BUSY = "A backup on this detail is being changed. Try again.";
+
+/**
+ * Refuses while an assistant coordinator, the actor included, is a backup on the detail: turning Confidential on ends
+ * every backup, and only a coordinator or admin takes an assistant coordinator off a detail (see assertMayTakeOff).
+ * The caller holds the job row (an edit may have locked it already), so each backup's own lock is tried, never waited
+ * for (see lockUser); one busy in another transaction refuses for a retry. Held, it keeps their role as read until
+ * commit, as a role change takes it first (see lockForRoleChange). No one joins the backups while the job row is held.
+ */
+async function assertNoAssistantBackup(tx: Tx, jobId: string): Promise<void> {
+  const backups = await tx.select({ userId: assignments.userId }).from(assignments).where(and(eq(assignments.jobId, jobId), eq(assignments.status, "backup")));
+  // Sequential: each lock is tried in this transaction.
+  for (const b of backups) if (!(await tryLockUser(tx, b.userId))) throw new ValidationError(BACKUP_BUSY); // NOSONAR: tries locks in one transaction
+  const [held] = await tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .innerJoin(users, eq(users.id, assignments.userId))
+    .where(and(eq(assignments.jobId, jobId), eq(assignments.status, "backup"), eq(users.role, "assistant_coordinator")))
+    .limit(1);
+  if (held) throw new ForbiddenError(ASSISTANT_BACKUP);
+}
+
 /**
  * Turns Confidential on or off, with a reason; coordinators and admins only, audited. On: the detail leaves every
  * list for anyone not assigned, its backups and watches end (there is no sign-up), and it is no longer held or
@@ -125,6 +150,7 @@ export async function setConfidential(actor: Actor, tx: Tx, jobId: string, on: b
   if (!before) throw new NotFoundError("Job not found.");
   if (before.confidential === on) throw new ValidationError(on ? "This detail is already confidential." : "This detail is not confidential.");
   if (before.state === "requested" || before.state === "declined") throw new ValidationError("Approve the vendor request first.");
+  if (on && !isAgencyStaff(actor.role)) await assertNoAssistantBackup(tx, jobId);
   const settings = await getSettings(tx);
   const fields = on ? CONFIDENTIAL_FIELDS : openedFields(before.startAt, settings);
   const [after] = await tx.update(jobs).set({ ...fields, updatedAt: now }).where(eq(jobs.id, jobId)).returning();

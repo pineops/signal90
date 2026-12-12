@@ -13,7 +13,7 @@ export const ADMIN = {
   flagged: { email: "quinn@e2e.test", name: "Quinn Flagged" },
   holder: { email: "harper@e2e.test", name: "Harper Holder" },
   reviewee: { email: "rowan@e2e.test", name: "Rowan Review" },
-  vendor: "Grayton Beach Market",
+  vendor: "Osprey Cove Market",
   releaseJob: "Market night, release check",
   requestedFlag: "K9",
   heldFlag: "Motors",

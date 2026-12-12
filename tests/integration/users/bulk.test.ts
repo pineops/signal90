@@ -154,6 +154,16 @@ describe("Users list statuses, bulk changes and staff account actions", () => {
     }
   });
 
+  test("an assistant coordinator's bulk Set shift is refused before any preview, not skipped person by person", async () => {
+    const { db } = get();
+    const assistant = (await makeUser(db, "assistant_coordinator", "assist-bulk@example.test")).actor;
+    const shift: BulkUserAction = { kind: "shift", shiftTeamId: null, shiftTimeId: null };
+    await expect(db.transaction((tx) => planBulk(assistant, tx, people, shift))).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(run(assistant, people, shift)).rejects.toBeInstanceOf(ForbiddenError);
+    // Their other bulk changes still preview.
+    await expect(db.transaction((tx) => planBulk(assistant, tx, people, { kind: "flag_add", qualificationId: motors }))).resolves.toMatchObject({ apply: expect.any(Array) });
+  });
+
   test("a staff password reset sends the standard reset email with a working link, audited, rate limited and never to a turned-off account", async () => {
     const { db } = get();
     mail.clear();

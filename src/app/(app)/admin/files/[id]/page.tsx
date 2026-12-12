@@ -8,7 +8,7 @@ import { withTx } from "@/ui/shell/request";
 import { Card } from "@/ui/components/Card";
 import { PdfViewer } from "@/ui/components/PdfViewer";
 import { PageTitle } from "../../../_personnel/TabLinks";
-import { managementActor } from "../../_admin/session";
+import { agencySettingsActor } from "../../_admin/session";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -17,7 +17,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The file the address names, if the Files page lists it; anything else is not found, the same as on the list. Read once per request. */
 const load = cache(async (id: string) => {
   if (!UUID.test(id)) return null;
-  const actor = await managementActor();
+  const actor = await agencySettingsActor();
   return withTx(async (tx) => {
     try {
       return await listedFile(actor, tx, id);

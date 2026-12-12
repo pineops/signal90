@@ -4,18 +4,22 @@ import { hireDateRequests, users } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { actsAsDeputyOnOwnRecord, assertNotOwnRecord, assertNotOwnRequest } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
-import { coordinatorAudience } from "../notifications/audiences";
+import { audienceFor } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { yearsOfService } from "../release/seniority";
 import { cleanNote } from "../shifts/requests";
 import { agencyDateOnly, agencyDayKey } from "../time/agency-time";
 import { dayText } from "../w9/w9";
+import { assertCanTouchRole } from "./users";
 
 /**
  * Date of hire (owner decision 2026-12-03). A deputy enters it once on Profile; coordinators and admins approve or
  * deny it on To-do, and approval writes `users.hire_date`. Once a date is set the deputy can never change it: only
- * coordinators and admins do, on the user page, and staff set their own there too. Vendor accounts have none.
+ * coordinators and admins do, on the user page, and staff set their own there too. An assistant coordinator is treated
+ * as a deputy for their own (owner decision 10): they send it for approval and another staff member decides it.
+ * Vendor accounts have none.
  */
 
 export type HireDateRequest = typeof hireDateRequests.$inferSelect;
@@ -86,11 +90,11 @@ async function markWithdrawn(actor: Actor, tx: Tx, request: HireDateRequest, now
  * set: only a coordinator or admin changes it then.
  */
 export async function requestHireDate(actor: Actor, tx: Tx, input: { hireDate: string }, now: Date = new Date()): Promise<HireDateRequest> {
-  if (actor.role !== "personnel") throw new ForbiddenError("Only deputies send their date of hire for approval. Set your own on your user page.");
+  if (!actsAsDeputyOnOwnRecord(actor.role)) throw new ForbiddenError("Only deputies and assistant coordinators send their date of hire for approval. Set your own on your user page.");
   const hireDate = checkHireDate(input.hireDate, now);
   // The person first, so two requests at once queue up.
   const me = await lockPerson(tx, actor.userId);
-  if (!me?.active || me.role !== "personnel") throw new ForbiddenError();
+  if (!me?.active || !actsAsDeputyOnOwnRecord(me.role)) throw new ForbiddenError();
   if (me.hireDate) throw new ValidationError("Your date of hire is set. Ask a coordinator to correct it.");
   // Locked, so a denial or approval of it at the same moment is waited for and then read as answered, not withdrawn.
   const [open] = await tx
@@ -104,7 +108,7 @@ export async function requestHireDate(actor: Actor, tx: Tx, input: { hireDate: s
   await emit(
     tx,
     {
-      recipients: await coordinatorAudience(tx),
+      recipients: (await audienceFor(tx, "hire_date_request.new")).filter((id) => id !== actor.userId),
       type: "hire_date_request.new",
       title: `Date of hire to approve: ${me.name}`,
       body: `${me.name} entered a date of hire of ${hireDateText(hireDate, now)}.`,
@@ -171,10 +175,11 @@ export async function approveHireDateRequest(actor: Actor, tx: Tx, id: string, i
   const decisionNote = cleanNote(input.note);
   const [peek] = await tx.select({ userId: hireDateRequests.userId }).from(hireDateRequests).where(eq(hireDateRequests.id, id));
   if (!peek) throw new NotFoundError("Request not found.");
+  assertNotOwnRequest(actor, peek.userId);
   // Lock order: the person, then the request, as a new request and a direct edit take them.
   const user = await lockPerson(tx, peek.userId);
   const request = await lockOpenRequest(tx, id);
-  if (!user?.active || user.role !== "personnel") {
+  if (!user?.active || !actsAsDeputyOnOwnRecord(user.role)) {
     await endRequest(tx, actor, request, "inactive", now);
     return { outcome: "ended", reason: "inactive" };
   }
@@ -204,6 +209,7 @@ export async function denyHireDateRequest(actor: Actor, tx: Tx, id: string, inpu
   assertCan(actor, "hireDate.decide");
   const decisionNote = cleanNote(input.note);
   const request = await lockOpenRequest(tx, id);
+  assertNotOwnRequest(actor, request.userId);
   const [after] = await tx
     .update(hireDateRequests)
     .set({ status: "denied", decidedBy: actor.userId, decidedAt: now, decisionNote, updatedAt: now })
@@ -230,15 +236,16 @@ async function writeHireDate(actor: Actor, tx: Tx, before: typeof users.$inferSe
 }
 
 /**
- * A coordinator or admin sets or corrects someone's date of hire (their own too), or clears it with null. Only admins
+ * Staff set or correct someone's date of hire (coordinators and admins their own too), or clear it with null. Only admins
  * change an admin's. Ends the person's open request as replaced.
  */
 export async function setHireDate(actor: Actor, tx: Tx, userId: string, hireDate: string | null, now: Date = new Date()): Promise<void> {
   assertCan(actor, "hireDate.decide");
+  assertNotOwnRecord(actor, userId, "Your date of hire goes through approval. Send it on Profile.");
   const value = hireDate === null ? null : checkHireDate(hireDate, now);
   const before = await lockPerson(tx, userId);
   if (!before || before.role === "vendor") throw new NotFoundError("User not found.");
-  if (before.role === "admin" && actor.role !== "admin") throw new ForbiddenError("Only admins can change admin accounts.");
+  assertCanTouchRole(actor, before.role);
   if (before.hireDate !== value) await writeHireDate(actor, tx, before, value);
   await endOpenHireDateRequests(tx, userId, "replaced", now, actor);
 }

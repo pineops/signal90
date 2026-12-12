@@ -4,6 +4,7 @@ import { qualificationRequests, qualifications, userQualifications, users } from
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { assertNotOwnRecord, assertNotOwnRequest } from "../auth/roles";
 import { NotFoundError, RuleViolation, ValidationError } from "../errors";
 import { assertCanTouchRole } from "../users/users";
 
@@ -11,13 +12,17 @@ export type Qualification = typeof qualifications.$inferSelect;
 export type UserQualification = typeof userQualifications.$inferSelect;
 export type QualificationRequest = typeof qualificationRequests.$inferSelect;
 
-/** Flags on an admin account are changed only by admins, like the rest of that account. */
+/** An assistant coordinator's own flags are given or removed by someone else (owner decision 10). */
+const OWN_FLAGS = "You cannot give or remove your own special flags.";
+
+/** Flags on an account are changed only by those who may change the account (mayTouchRole). */
 /**
  * Also locks the person's row until commit, the lock an access review's change takes, so a grant or revoke never
- * lands between that review's before and after snapshots.
+ * lands between that review's before and after snapshots. "No key update", so the grant and audit rows that refer to
+ * the actor still pass their foreign-key checks while someone changes the actor's own flags.
  */
 async function assertCanTouchUser(actor: Actor, tx: Tx, userId: string): Promise<void> {
-  const [user] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("update");
+  const [user] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("no key update");
   if (!user) throw new NotFoundError("User not found.");
   assertCanTouchRole(actor, user.role);
 }
@@ -99,7 +104,8 @@ export async function grantQualification(
   qualificationId: string,
   tag?: { bulkId?: string },
 ): Promise<UserQualification> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
+  assertNotOwnRecord(actor, userId, OWN_FLAGS);
   await assertCanTouchUser(actor, tx, userId);
   const qualification = await getQualification(tx, qualificationId);
   if (!qualification.active) throw new ValidationError("This qualification is turned off.");
@@ -128,7 +134,8 @@ export async function revokeQualification(
   qualificationId: string,
   tag?: { bulkId?: string },
 ): Promise<UserQualification> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
+  assertNotOwnRecord(actor, userId, OWN_FLAGS);
   await assertCanTouchUser(actor, tx, userId);
   const before = await activeGrant(tx, userId, qualificationId);
   if (!before) throw new NotFoundError("This person does not hold that qualification.");
@@ -156,7 +163,7 @@ export function listMyQualifications(actor: Actor, tx: Tx): Promise<UserQualific
 
 /** Coordinators and admins only. */
 export function listUserQualifications(actor: Actor, tx: Tx, userId: string): Promise<UserQualification[]> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
   return flagsFor(tx, userId);
 }
 
@@ -250,7 +257,7 @@ export async function requestQualification(
 }
 
 export function listPendingQualificationRequests(actor: Actor, tx: Tx): Promise<QualificationRequest[]> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
   return tx
     .select()
     .from(qualificationRequests)
@@ -277,10 +284,11 @@ export async function decideQualificationRequest(
   requestId: string,
   decision: { approve: boolean; reason?: string },
 ): Promise<QualificationRequest> {
-  assertCan(actor, "qualification.manage");
+  assertCan(actor, "qualification.grant");
   // Locked until commit: a second coordinator deciding the same request waits here, then sees it decided.
   const [before] = await tx.select().from(qualificationRequests).where(eq(qualificationRequests.id, requestId)).for("update");
   if (!before) throw new NotFoundError("Request not found.");
+  assertNotOwnRequest(actor, before.userId);
   if (before.status !== "pending") {
     const message = "This request was already decided.";
     throw new RuleViolation([{ check: "qualification_request.pending", ok: false, message }], message);

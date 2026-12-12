@@ -67,7 +67,7 @@ export const jobs = pgTable(
     lateCancelWaivedReason: text("late_cancel_waived_reason"),
     held: boolean("held").notNull().default(false),
     /**
-     * Confidential (owner decision 2026-11-27): only coordinators, admins and the people assigned see it. Never open
+     * Confidential (owner decision 2026-11-27): only staff (assistant coordinators up) and the people assigned see it. Never open
      * for sign-up or released; staffed by assignment only.
      */
     confidential: boolean("confidential").notNull().default(false),

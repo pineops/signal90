@@ -9,7 +9,7 @@ import { decideReviewItemAction, reviewChangeAction, startReviewAction } from ".
 import { CheckGroup } from "../_admin/forms";
 
 type Option = { id: string; name: string };
-type StaffRole = "personnel" | "coordinator" | "admin";
+type StaffRole = "personnel" | "coordinator" | "admin" | "assistant_coordinator";
 /** What the editor starts from, for a person (not a vendor login). */
 export type EditableAccess = { role: StaffRole; rankId: string; flagIds: string[]; ranks: Option[]; flags: Option[]; canAdmin: boolean };
 
@@ -44,6 +44,7 @@ function ChangeEditor({ itemId, access, onClose }: Readonly<{ itemId: string; ac
         <FormField label="Role">
           <Select value={role} onChange={(e) => setRole(e.target.value as StaffRole)}>
             <option value="personnel">Personnel</option>
+            <option value="assistant_coordinator">Assistant coordinator</option>
             <option value="coordinator">Coordinator</option>
             {access.canAdmin || access.role === "admin" ? <option value="admin">Admin</option> : null}
           </Select>

@@ -224,7 +224,7 @@ async function getPreset(tx: Tx, id: string): Promise<NotePreset> {
 }
 
 export function listNotePresets(actor: Actor, tx: Tx, context?: NotePresetContext): Promise<NotePreset[]> {
-  assertCan(actor, "settings.update.rules");
+  assertCan(actor, "notePreset.manage");
   const q = tx.select().from(notePresets);
   return (context ? q.where(eq(notePresets.context, context)) : q).orderBy(
     asc(notePresets.context),
@@ -238,7 +238,7 @@ export async function createNotePreset(
   tx: Tx,
   input: { context: NotePresetContext; text: string; sortOrder?: number },
 ): Promise<NotePreset> {
-  assertCan(actor, "settings.update.rules");
+  assertCan(actor, "notePreset.manage");
   if (!NOTE_PRESET_CONTEXTS.includes(input.context)) throw new ValidationError("Preset context is not valid.");
   const text = input.text.trim();
   if (!text) throw new ValidationError("Preset text is required.");
@@ -256,7 +256,7 @@ export async function updateNotePreset(
   id: string,
   input: { text?: string; sortOrder?: number },
 ): Promise<NotePreset> {
-  assertCan(actor, "settings.update.rules");
+  assertCan(actor, "notePreset.manage");
   const before = await getPreset(tx, id);
   const patch: { text?: string; sortOrder?: number } = {};
   if (input.text !== undefined) {
@@ -272,7 +272,7 @@ export async function updateNotePreset(
 }
 
 export async function setNotePresetActive(actor: Actor, tx: Tx, id: string, active: boolean): Promise<NotePreset> {
-  assertCan(actor, "settings.update.rules");
+  assertCan(actor, "notePreset.manage");
   const before = await getPreset(tx, id);
   if (before.active === active) return before;
   const [after] = await tx.update(notePresets).set({ active }).where(eq(notePresets.id, id)).returning();

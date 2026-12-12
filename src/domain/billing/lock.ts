@@ -5,6 +5,7 @@ import type { BillingLockReader } from "@/domain/assignments/signup";
 import type { Actor } from "@/domain/actor";
 import { ownRecord, recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { assertNotOwnRecord } from "@/domain/auth/roles";
 import { NotFoundError, ValidationError } from "@/domain/errors";
 import { emit } from "@/domain/notifications/notify";
 import { getSettings, type AgencySettings } from "@/domain/settings/settings";
@@ -219,7 +220,7 @@ async function activeOverrides(tx: Tx, ids: string[], now: Date): Promise<Map<st
 export async function lockedPeople(tx: Tx, now: Date): Promise<Array<LockStatus & { userId: string; name: string }>> {
   const s = await getSettings(tx);
   if (!s.billingLockEnabled && s.paymentAckLockMode === "off") return [];
-  const people = and(eq(users.active, true), inArray(users.role, ["personnel", "coordinator", "admin"]));
+  const people = and(eq(users.active, true), inArray(users.role, ["personnel", "assistant_coordinator", "coordinator", "admin"]));
   const unbilled = s.billingLockEnabled ? await unbilledByPerson(tx, people, now) : new Map<string, Array<{ endAt: Date }>>();
   const unack = s.paymentAckLockMode === "off" ? new Map<string, UnackInput[]>() : await unacknowledgedByPerson(tx, people);
   const ids = [...new Set([...unbilled.keys(), ...unack.keys()])];
@@ -261,7 +262,7 @@ function overrideReason(userId: unknown, reason: unknown, missing: string): stri
   return trimmed;
 }
 
-/** A coordinator or admin lifts the person's billing lock until `until`; the person is told. */
+/** Staff lift the person's billing lock until `until`; the person is told. An assistant coordinator never lifts their own. */
 export async function overrideBillingLock(
   actor: Actor,
   tx: Tx,
@@ -270,6 +271,7 @@ export async function overrideBillingLock(
   now: Date = new Date(),
 ) {
   assertCan(actor, "billing.overrideLock");
+  assertNotOwnRecord(actor, userId, "A coordinator or another assistant coordinator lifts your billing lock.");
   const reason = overrideReason(userId, input.reason, "Give a reason for the override.");
   if (!(input.until instanceof Date) || Number.isNaN(input.until.getTime()) || input.until.getTime() <= now.getTime()) {
     throw new ValidationError("The override must end in the future.");

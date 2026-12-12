@@ -11,6 +11,7 @@ import { cancelOrRequest, vendorCancelJob } from "../vendor-portal/requests";
 import { cancelRequestReason, vendorEditAllowed } from "../vendor-portal/rules";
 import { confidentialVisible } from "./confidential";
 import { cancelJob, latePayIfCanceled } from "./jobs";
+import { actsAsDeputyOnOwnRecord, isStaff } from "../auth/roles";
 
 type Job = typeof jobs.$inferSelect;
 
@@ -27,15 +28,23 @@ export type SeriesCancelTarget = {
    * vendor manager's cancel (and an approved request) always counts as the vendor's, so for them both are that rule.
    */
   latePay: { agency: boolean; vendor: boolean };
-  /** Coordinators and admins: billed invoices on it that a cancel can send back. */
+  /**
+   * An assistant coordinator signed up on it: a cancel that keeps late cancellation pay would pay them, so that way
+   * of canceling is refused (owner decision 2026-12-11).
+   */
+  ownSignup: boolean;
+  /** Office staff: billed invoices on it that a cancel can send back. */
   cancellableInvoices: number;
+  /**
+   * An assistant coordinator: one of those invoices is their own, which a coordinator or another assistant coordinator
+   * sends back, so this person cannot cancel it with its invoices.
+   */
+  ownInvoice: boolean;
   /** Why this person cannot cancel it (shown, not tickable); null when they can. */
   blocked: string | null;
   /** A vendor manager inside the vendor cutoff: canceling sends a request to the coordinators instead. */
   request: boolean;
 };
-
-const isStaff = (a: Actor) => a.role === "coordinator" || a.role === "admin";
 
 /**
  * The detail as this person may reach it: a confidential one they may not see, and for a vendor login another vendor's,
@@ -116,6 +125,11 @@ export async function seriesCancelTargets(actor: Actor, tx: Tx, jobId: string, n
     const [{ n }] = await tx.select({ n: count() }).from(assignments).where(and(eq(assignments.jobId, job.id), eq(assignments.status, "signed_up"))); // NOSONAR: reads in one transaction
     const blocked = blockedFor(actor, job, c);
     const pay = await latePayIfCanceled(actor, tx, job, now); // NOSONAR: reads in one transaction
+    const billed = isStaff(actor.role) ? (await billedInvoicesOf(tx, job.id)).filter((b) => b.cancellable) : []; // NOSONAR: reads in one transaction
+    const mine =
+      actor.role === "assistant_coordinator"
+        ? await tx.select({ id: assignments.id }).from(assignments).where(and(eq(assignments.jobId, job.id), eq(assignments.userId, actor.userId), eq(assignments.status, "signed_up"))) // NOSONAR: reads in one transaction
+        : [];
     out.push({
       id: job.id,
       number: job.number,
@@ -123,8 +137,10 @@ export async function seriesCancelTargets(actor: Actor, tx: Tx, jobId: string, n
       startAt: job.startAt,
       endAt: job.endAt,
       signedUp: n,
-      latePay: isStaff(actor) ? pay : { agency: pay.vendor, vendor: pay.vendor },
-      cancellableInvoices: isStaff(actor) ? (await billedInvoicesOf(tx, job.id)).filter((b) => b.cancellable).length : 0, // NOSONAR: reads in one transaction
+      latePay: isStaff(actor.role) ? pay : { agency: pay.vendor, vendor: pay.vendor },
+      cancellableInvoices: billed.length,
+      ownInvoice: actsAsDeputyOnOwnRecord(actor.role) && billed.some((b) => b.payeeUserId === actor.userId),
+      ownSignup: mine.length > 0,
       blocked,
       request: !blocked && asRequest(actor, job, c),
     });
@@ -166,7 +182,7 @@ export async function cancelSeries(
 
 /** One date, through the single-detail cancel this person uses. */
 async function cancelOne(actor: Actor, tx: Tx, id: string, why: string, input: { forVendor?: boolean; cancelInvoices?: boolean }, now: Date | undefined): Promise<"canceled" | "requested"> {
-  if (isStaff(actor)) {
+  if (isStaff(actor.role)) {
     const opts = { cancelInvoices: input.cancelInvoices === true };
     if (input.forVendor === true) await vendorCancelJob(actor, tx, id, why, now, opts);
     else await cancelJob(actor, tx, id, why, { ...opts, now });

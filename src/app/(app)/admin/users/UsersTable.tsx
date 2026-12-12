@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import type { AddressStatus, SignInStatus, W9Status } from "@/domain/users/account-labels";
-import type { BulkPlan, BulkResult, BulkUserAction } from "@/domain/users/bulk";
+import type { BulkPlan, BulkResult, BulkUserAction, StaffRole } from "@/domain/users/bulk";
 import { Button } from "@/ui/components/Button";
 import { Card, CardTitle } from "@/ui/components/Card";
 import { Chip } from "@/ui/components/Chip";
@@ -15,6 +15,7 @@ import { useCoordAction } from "../../coordinate/_coordinator/status";
 import { AddressChip, FlagChips, SignInChip, W9HealthChip } from "./status-chips";
 import { bulkPlanAction, bulkRunAction } from "./user-actions";
 import { ClashList } from "../shifts/ClashList";
+import { ROLE_LABEL } from "../_admin/labels";
 
 export type UserRowView = {
   id: string;
@@ -46,7 +47,7 @@ const KINDS: Array<{ kind: Kind; label: string }> = [
   { kind: "shift", label: "Set shift" },
 ];
 
-type Draft = { kind: Kind | ""; flagId: string; rankId: string; role: "personnel" | "coordinator" | "admin"; reason: string; teamId: string; timeId: string };
+type Draft = { kind: Kind | ""; flagId: string; rankId: string; role: StaffRole; reason: string; teamId: string; timeId: string };
 type ShiftOptions = { teams: Option[]; times: Option[] };
 
 function toAction(d: Draft): BulkUserAction | null {
@@ -94,13 +95,14 @@ function ResultCard({ result, onDone }: Readonly<{ result: BulkResult; onDone: (
   );
 }
 
-function ChangeFields({ d, set, flags, ranks, shifts, canAdmin, needsReason }: Readonly<{ d: Draft; set: (patch: Partial<Draft>) => void; flags: Option[]; ranks: Option[]; shifts: ShiftOptions; canAdmin: boolean; needsReason: boolean }>) {
+/** `roleChoices`: the roles Change role offers; none leaves Change role out (assistant coordinators give no role). */
+function ChangeFields({ d, set, flags, ranks, shifts, roleChoices, needsReason }: Readonly<{ d: Draft; set: (patch: Partial<Draft>) => void; flags: Option[]; ranks: Option[]; shifts: ShiftOptions | null; roleChoices: StaffRole[]; needsReason: boolean }>) {
   return (
     <div className="grid gap-3 md:grid-cols-3">
       <FormField label="Change">
         <Select value={d.kind} onChange={(e) => set({ kind: e.target.value as Kind })}>
           <option value="">Choose a change</option>
-          {KINDS.map((k) => (
+          {KINDS.filter((k) => (k.kind !== "role" || roleChoices.length > 0) && (k.kind !== "shift" || shifts !== null)).map((k) => (
             <option key={k.kind} value={k.kind}>
               {k.label}
             </option>
@@ -132,15 +134,17 @@ function ChangeFields({ d, set, flags, ranks, shifts, canAdmin, needsReason }: R
         </FormField>
       ) : null}
       {d.kind === "role" ? (
-        <FormField label="New role" hint={canAdmin ? undefined : "Only admins change anyone to or from admin."}>
+        <FormField label="New role" hint={roleChoices.includes("admin") ? undefined : "Only admins change anyone to or from admin."}>
           <Select value={d.role} onChange={(e) => set({ role: e.target.value as Draft["role"] })}>
-            <option value="personnel">Personnel</option>
-            <option value="coordinator">Coordinator</option>
-            {canAdmin ? <option value="admin">Admin</option> : null}
+            {roleChoices.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABEL[r]}
+              </option>
+            ))}
           </Select>
         </FormField>
       ) : null}
-      {d.kind === "shift" ? (
+      {d.kind === "shift" && shifts ? (
         <>
           <FormField label="Team" hint="None for both takes people off their shift.">
             <Select value={d.teamId} onChange={(e) => set({ teamId: e.target.value })}>
@@ -209,7 +213,7 @@ function PlanView({ plan, busy, onRun, onBack }: Readonly<{ plan: BulkPlan; busy
 }
 
 /** The bulk bar: choose the change, then a confirm step that lists who changes and who is skipped, then the result. */
-function BulkBar({ ids, flags, ranks, shifts, canAdmin, onDone }: Readonly<{ ids: string[]; flags: Option[]; ranks: Option[]; shifts: ShiftOptions; canAdmin: boolean; onDone: () => void }>) {
+function BulkBar({ ids, flags, ranks, shifts, roleChoices, onDone }: Readonly<{ ids: string[]; flags: Option[]; ranks: Option[]; shifts: ShiftOptions | null; roleChoices: StaffRole[]; onDone: () => void }>) {
   const [d, setD] = useState<Draft>({ kind: "", flagId: "", rankId: "", role: "personnel", reason: "", teamId: "", timeId: "" });
   // The preview with the change and people it was asked for: Change runs exactly that, never a later draft.
   const [planned, setPlanned] = useState<{ plan: BulkPlan; ids: string[]; action: BulkUserAction } | null>(null);
@@ -243,7 +247,7 @@ function BulkBar({ ids, flags, ranks, shifts, canAdmin, onDone }: Readonly<{ ids
   return (
     <Card tone="accent" as="div">
       <CardTitle>Change {ids.length === 1 ? "1 person" : `${ids.length} people`}</CardTitle>
-      <ChangeFields d={d} set={set} flags={flags} ranks={ranks} shifts={shifts} canAdmin={canAdmin} needsReason={needsReason} />
+      <ChangeFields d={d} set={set} flags={flags} ranks={ranks} shifts={shifts} roleChoices={roleChoices} needsReason={needsReason} />
       {planned ? (
         <PlanView
           plan={planned.plan}
@@ -292,8 +296,8 @@ export function UsersTable({
   flags,
   ranks,
   shifts,
-  canAdmin,
-}: Readonly<{ rows: UserRowView[]; matchingIds: string[]; headers: SortHeader[]; flags: Option[]; ranks: Option[]; shifts: ShiftOptions; canAdmin: boolean }>) {
+  roleChoices,
+}: Readonly<{ rows: UserRowView[]; matchingIds: string[]; headers: SortHeader[]; flags: Option[]; ranks: Option[]; shifts: ShiftOptions | null; roleChoices: StaffRole[] }>) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState(false);
   const ids = [...picked];
@@ -358,7 +362,7 @@ export function UsersTable({
           flags={flags}
           ranks={ranks}
           shifts={shifts}
-          canAdmin={canAdmin}
+          roleChoices={roleChoices}
           onDone={() => {
             setEditing(false);
             setPicked(new Set());

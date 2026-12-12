@@ -77,14 +77,14 @@ export async function removeTrustedAddressAction(id: string): Promise<ActionResu
   });
 }
 
-export type SignInCodes ={ coordinator: boolean; personnel: boolean; vendor: boolean };
+export type SignInCodes = { coordinator: boolean; assistant_coordinator: boolean; personnel: boolean; vendor: boolean };
 
 /** "Require emailed sign-in codes" per role. Admins are not in the form: they always need a code. Audited. */
 export async function saveSignInCodesAction(codes: SignInCodes): Promise<ActionResult> {
   return systemAct(async (actor, tx) => {
-    const { coordinator, personnel, vendor } = codes;
-    if (![coordinator, personnel, vendor].every((v) => typeof v === "boolean")) throw new ValidationError("Send each switch as on or off.");
-    await updateSettings(actor, tx, { security: { signInCodes: { coordinator, personnel, vendor } } });
+    const { coordinator, assistant_coordinator, personnel, vendor } = codes;
+    if (![coordinator, assistant_coordinator, personnel, vendor].every((v) => typeof v === "boolean")) throw new ValidationError("Send each switch as on or off.");
+    await updateSettings(actor, tx, { security: { signInCodes: { coordinator, assistant_coordinator, personnel, vendor } } });
     return { ok: true, message: "Sign-in codes saved. The change applies at each person's next sign-in." };
   });
 }

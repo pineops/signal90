@@ -15,6 +15,7 @@ import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { changeRequestVendorId, jobVendorId, rowVendorId } from "../auth/scope";
 import { assertCan, type Action } from "../auth/policy";
+import { assertNotOwnRecord, assertNotOwnRequest, isStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError, type CheckResult } from "../errors";
 import { uploadFile } from "../files/files";
 import { storeDeputyDocument, type DeputyDocumentInput } from "../jobs/attachments";
@@ -32,7 +33,7 @@ import {
 } from "../jobs/jobs";
 import { expandDates, previewBulk, type DateSelection, type TimeOverrides } from "../jobs/recurrence";
 import type { SafetyInput } from "../jobs/safety";
-import { coordinatorAudience, jobAudience, vendorAudience, vendorStaffAudience } from "../notifications/audiences";
+import { audienceFor, jobAudience, vendorAudience, vendorStaffAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { getSettings, type AgencySettings } from "../settings/settings";
 import type { ConflictOverride } from "../jobs/schedule-conflicts";
@@ -245,7 +246,7 @@ export async function submitRequest(actor: Actor, tx: Tx, input: VendorRequestIn
 
   const first = created[0];
   await emit(tx, {
-    recipients: (await vendorStaffAudience(tx, first.vendorId)).filter((u) => u !== actor.userId),
+    recipients: (await vendorStaffAudience(tx, first.vendorId, "vendor.request_submitted")).filter((u) => u !== actor.userId),
     type: "vendor.request_submitted",
     title: `Vendor request: ${vendor.name}`,
     body: `${first.title}, ${requestDates(created.length, when(first.startAt))}.`,
@@ -268,10 +269,16 @@ async function requestSet(tx: Tx, jobId: string): Promise<Job[]> {
     .for("update");
 }
 
+/** Refuses an assistant coordinator deciding a request they sent (owner decision 10). One with no sender is no one's own. */
+function assertNotOwnVendorRequest(actor: Actor, set: Job[]): void {
+  for (const j of set) if (j.requestedByUserId !== null) assertNotOwnRequest(actor, j.requestedByUserId);
+}
+
 /** Approves the whole request (every date). `edits` apply to each job; times can change only on a single-date request. */
 export async function approveRequest(actor: Actor, tx: Tx, jobId: string, edits?: Partial<JobInput>): Promise<Job[]> {
   assertCan(actor, "vendorRequest.decide", { vendorId: await jobVendorId(tx, jobId) });
   const set = await requestSet(tx, jobId);
+  assertNotOwnVendorRequest(actor, set);
   const hasEdits = !!edits && Object.keys(edits).length > 0;
   if (hasEdits && set.length > 1 && (edits.startAt !== undefined || edits.endAt !== undefined || edits.flex !== undefined)) {
     throw new ValidationError("Change times one detail at a time.");
@@ -300,6 +307,7 @@ export async function declineRequest(actor: Actor, tx: Tx, jobId: string, reason
   const why = reason?.trim();
   if (!why) throw new ValidationError("A reason is required to decline a request.");
   const set = await requestSet(tx, jobId);
+  assertNotOwnVendorRequest(actor, set);
   const out: Job[] = [];
   // Sequential: each detail is declined with its writes and audit in this transaction.
   for (const j of set) {
@@ -405,7 +413,7 @@ async function editRequest(actor: Actor, tx: Tx, job: Job, clean: VendorEditPatc
   }
   const after = await applyPatch(actor, tx, job, fromStored(toStored(clean)), changes);
   await emit(tx, {
-    recipients: (await vendorStaffAudience(tx, after.vendorId)).filter((u) => u !== actor.userId),
+    recipients: (await vendorStaffAudience(tx, after.vendorId, "vendor.request_edited")).filter((u) => u !== actor.userId),
     type: "vendor.request_edited",
     title: `Vendor request edited: #${after.number} ${after.title}`,
     body: `The request now starts ${when(after.startAt)}.`,
@@ -453,7 +461,7 @@ export async function vendorEditJob(actor: Actor, tx: Tx, jobId: string, patch: 
   const [request] = await tx.insert(jobChangeRequests).values({ jobId: job.id, requestedBy: actor.userId, patch: toStored(clean) }).returning();
   await recordAudit(tx, { actor, action: "job.change_request", entityType: "job", entityId: job.id, before: null, after: request });
   await emit(tx, {
-    recipients: await vendorStaffAudience(tx, job.vendorId),
+    recipients: await vendorStaffAudience(tx, job.vendorId, "vendor.request_edited"),
     type: "vendor.request_edited",
     title: `Vendor change to approve: #${job.number} ${job.title}`,
     body: `The vendor asks to change ${changes.map((c) => c.replace("_", " ")).join(", ")}.`,
@@ -488,6 +496,7 @@ export async function approveJobChange(
 ): Promise<Job> {
   assertCan(actor, "vendorRequest.decide", { vendorId: await changeRequestVendorId(tx, requestId) });
   const row = await pendingChange(tx, requestId);
+  assertNotOwnRequest(actor, row.requestedBy);
   const job = await getJobRow(tx, row.jobId);
   if (job.state === "canceled" || job.state === "declined") throw new ValidationError("A canceled or declined detail cannot be changed.");
   const cancel = cancelOf(row);
@@ -513,9 +522,10 @@ export async function declineJobChange(actor: Actor, tx: Tx, requestId: string, 
   const why = reason?.trim();
   if (!why) throw new ValidationError("A reason is required to decline a change.");
   const row = await pendingChange(tx, requestId);
+  assertNotOwnRequest(actor, row.requestedBy);
   const job = await getJobRow(tx, row.jobId);
   const cancel = cancelOf(row);
-  if (cancel) assertDecidesCancel(actor);
+  if (cancel) assertDecidesCancel(actor, row);
   const [done] = await tx.update(jobChangeRequests).set({ status: "declined", decidedBy: actor.userId, decidedAt: now, reason: why }).where(eq(jobChangeRequests.id, row.id)).returning();
   await recordAudit(tx, { actor, action: "job.change_decline", entityType: "job", entityId: job.id, before: row, after: done, reason: why });
   if (cancel) {
@@ -546,13 +556,17 @@ function cancelOf(row: JobChangeRequest): { reason: string } | null {
   return reason === null ? null : { reason };
 }
 
-/** A cancel request is a coordinator's or admin's call; a vendor manager, the requester or not, never decides it. */
-function assertDecidesCancel(actor: Actor): void {
-  if (actor.role !== "coordinator" && actor.role !== "admin") throw new ForbiddenError("Only coordinators and admins decide a cancellation request.");
+/**
+ * A cancel request is staff's call; a vendor manager, the requester or not, never decides it, and neither does an
+ * assistant coordinator who sent it as a manager before their role changed.
+ */
+function assertDecidesCancel(actor: Actor, row: JobChangeRequest): void {
+  if (!isStaff(actor.role)) throw new ForbiddenError("Only coordinators, assistant coordinators and admins decide a cancellation request.");
+  assertNotOwnRequest(actor, row.requestedBy);
 }
 
 async function approveCancelRequest(actor: Actor, tx: Tx, row: JobChangeRequest, job: Job, cancel: { reason: string; cancelInvoices: boolean }, now: Date): Promise<Job> {
-  assertDecidesCancel(actor);
+  assertDecidesCancel(actor, row);
   const [requester] = await tx.select({ name: users.name }).from(users).where(eq(users.id, row.requestedBy));
   // Decided before the cancel, which closes every other cancel request still waiting on the detail.
   const [done] = await tx.update(jobChangeRequests).set({ status: "approved", decidedBy: actor.userId, decidedAt: now }).where(eq(jobChangeRequests.id, row.id)).returning();
@@ -580,7 +594,7 @@ export async function cancelOrRequest(
   reason: string,
   opts: CancelOptions = {},
 ): Promise<{ canceled: Job } | { requested: JobChangeRequest }> {
-  if (actor.role === "coordinator" || actor.role === "admin") return { canceled: await cancelJob(actor, tx, jobId, reason, opts) };
+  if (isStaff(actor.role)) return { canceled: await cancelJob(actor, tx, jobId, reason, opts) };
   // The row lock, so the cutoff and the one-request check are decided once against the current detail.
   const job = await lockJob(tx, jobId);
   // A confidential detail has no vendor scope: a vendor manager never acts on one (owner decision 2026-11-27).
@@ -597,7 +611,7 @@ export async function cancelOrRequest(
   const [request] = await tx.insert(jobChangeRequests).values({ jobId, requestedBy: actor.userId, patch: { cancel: { reason: why } }, createdAt: now }).returning();
   await recordAudit(tx, { actor, action: "job.cancel_request", entityType: "job", entityId: jobId, before: null, after: request, reason: why });
   await emit(tx, {
-    recipients: await coordinatorAudience(tx),
+    recipients: await audienceFor(tx, "vendor.request_edited"),
     type: "vendor.request_edited",
     title: `Cancellation requested: #${job.number} ${job.title}`,
     body: why,
@@ -640,7 +654,8 @@ export async function vendorCancelJob(
 /**
  * Coordinators and admins, also on a detail canceled after it started (owner decision 2026-12-02; it was admins only),
  * for example a cancellation made in time that reached the system late. Unbilled late cancellations become plain
- * cancellations; the people are told.
+ * cancellations; the people are told. An assistant coordinator with late cancellation pay of their own on the detail
+ * leaves the waiver to someone else (owner decision 10).
  */
 export async function waiveLateCancelPay(actor: Actor, tx: Tx, jobId: string, reason: string): Promise<Array<typeof assignments.$inferSelect>> {
   assertCan(actor, "lateCancel.waive");
@@ -649,6 +664,11 @@ export async function waiveLateCancelPay(actor: Actor, tx: Tx, jobId: string, re
   // The job row lock: the detail cannot be reactivated and canceled again under the waive.
   const job = await lockJob(tx, jobId);
   if (job.state !== "canceled") throw new ValidationError("Only a canceled detail has late cancellation pay.");
+  const [mine] = await tx
+    .select({ userId: assignments.userId })
+    .from(assignments)
+    .where(and(eq(assignments.jobId, jobId), eq(assignments.userId, actor.userId), eq(assignments.status, "late_canceled")));
+  assertNotOwnRecord(actor, mine?.userId, "A coordinator or another assistant coordinator waives late cancellation pay on a detail you are on.");
   const waived = await tx
     .update(assignments)
     .set({ status: "canceled", removalReason: "Late cancellation pay waived" })

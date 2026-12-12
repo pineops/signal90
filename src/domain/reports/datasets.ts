@@ -27,6 +27,9 @@ import {
 import { DEPARTURE_REMOVE_ACTION, GAVE_AWAY_ACTION, SUSPENSION_REMOVAL_REASON, SUSPENSION_REMOVE_ACTION, TAKEN_OVER_ACTION } from "@/domain/assignments/history";
 import { seasonFor } from "@/domain/caps/seasons";
 import { minutesBetween } from "@/domain/time/agency-time";
+import type { Role } from "@/domain/actor";
+import { isAgencyStaff } from "@/domain/auth/roles";
+import { ForbiddenError } from "@/domain/errors";
 import { closedPaidAtMs, fromMs, isBilled, paidDate } from "./earnings";
 
 export type DatasetName =
@@ -183,7 +186,18 @@ export type Dataset = {
   statuses?: readonly string[];
   /** Loads at most MAX_ROWS + 1 rows so the caller can refuse an oversized report. */
   load(tx: Tx, spec: ReportSpec, now: Date): Promise<Fact[]>;
+  /** Coordinators and admins only: an agency-wide record assistant coordinators do not open (owner decision 3). */
+  agencyOnly?: true;
 };
+
+/** Whether `role` may run, save or see reports on this dataset. */
+export function mayUseDataset(role: Role, name: DatasetName): boolean {
+  return !DATASETS[name]?.agencyOnly || isAgencyStaff(role);
+}
+
+export function assertMayUseDataset(role: Role, name: DatasetName): void {
+  if (!mayUseDataset(role, name)) throw new ForbiddenError("Coordinators and admins only.");
+}
 
 const TIME: GroupBy[] = ["day", "week", "month", "year"];
 const JOB_DIMS: GroupBy[] = ["vendor", "vendor_type", "job_type", "location", "confidential"];
@@ -630,6 +644,7 @@ export const DATASETS: Record<DatasetName, Dataset> = {
 
   audit: {
     title: "Audit log",
+    agencyOnly: true,
     groupings: [...TIME, "deputy", "action", "entity_type"],
     measures: ["count"],
     filters: ["userIds", "statuses"],

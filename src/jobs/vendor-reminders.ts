@@ -3,7 +3,7 @@ import { withTx } from "@/db/client";
 import { invoiceEvents, invoices } from "@/db/schema";
 import { isOverdue } from "@/domain/billing/payments";
 import { formatInvoiceNumber } from "@/domain/invoices/invoices";
-import { coordinatorAudience } from "@/domain/notifications/audiences";
+import { audienceExceptOwner } from "@/domain/notifications/audiences";
 import { emit } from "@/domain/notifications/notify";
 import { vendorEmail } from "@/domain/payment-issues/issues";
 import { getSettings } from "@/domain/settings/settings";
@@ -59,7 +59,7 @@ export async function responseDeadlinesTick(now: Date): Promise<number> {
           await emit(
             tx,
             {
-              recipients: await coordinatorAudience(tx),
+              recipients: await audienceExceptOwner(tx, "payment_issue.overdue", inv.payeeUserId),
               type: "payment_issue.overdue",
               title: "Payment issue overdue",
               body: `Invoice ${number} has been with the coordinators for more than ${s.responseDays.coordinator} days.`,

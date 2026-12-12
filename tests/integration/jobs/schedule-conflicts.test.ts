@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
-import { assignments, auditLog, jobChangeRequests, jobs, jobSeries, seasons } from "@/db/schema";
+import { assignments, auditLog, jobChangeRequests, jobs, jobSeries, seasons, users } from "@/db/schema";
 import { approveJobChange } from "@/domain/vendor-portal/requests";
 import { signUp } from "@/domain/assignments/signup";
 import { assignPerson } from "@/domain/assignments/coordinator";
@@ -80,6 +80,24 @@ describe("schedule conflicts on time edits", () => {
     const shown = (await f.run((tx) => updateJob(f.coord, tx, a.id, { endAt: new Date(b.startAt.getTime() + HOUR) }, "one")).catch((e: ScheduleConflictError) => e)) as ScheduleConflictError;
     const fingerprint = shown.fingerprints[a.id];
     await expect(f.run((tx) => updateJobUnchecked(vendor, tx, a.id, { endAt: new Date(b.startAt.getTime() + HOUR), conflictOverride: { reason: "x", fingerprint } }, "one"))).rejects.toBeInstanceOf(ScheduleConflictError);
+  });
+
+  // Owner decision 10: an assistant coordinator is treated as a deputy on their own record.
+  test("an assistant coordinator cannot override a conflict on their own sign-up; another assistant can", async () => {
+    const { f, p, a, b } = await twoDetails("sc11");
+    await get().db.update(users).set({ role: "assistant_coordinator" }).where(eq(users.id, p.userId));
+    const own = { ...p, role: "assistant_coordinator" as const };
+    const other = (await makeUser(get().db, "assistant_coordinator", "sc11-asst@example.test")).actor;
+    const move = { endAt: new Date(b.startAt.getTime() + HOUR) };
+    const shown = (await f.run((tx) => updateJob(own, tx, a.id, move, "one")).catch((e: unknown) => e)) as ScheduleConflictError;
+    expect(shown).toBeInstanceOf(ScheduleConflictError);
+    const conflictOverride = { reason: "Covering both", fingerprint: shown.fingerprints[a.id] };
+    await expect(f.run((tx) => updateJob(own, tx, a.id, { ...move, conflictOverride }, "one"))).rejects.toThrow(
+      "A coordinator or another assistant coordinator overrides a conflict on your own sign-up.",
+    );
+    expect((await get().db.select().from(jobs).where(eq(jobs.id, a.id)))[0].endAt).toEqual(a.endAt);
+    await f.run((tx) => updateJob(other, tx, a.id, { ...move, conflictOverride }, "one"));
+    expect((await get().db.select().from(jobs).where(eq(jobs.id, a.id)))[0].endAt).toEqual(move.endAt);
   });
 
   test("a series edit lists conflicts per date", async () => {

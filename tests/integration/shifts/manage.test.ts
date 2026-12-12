@@ -117,7 +117,7 @@ describe("shift teams and times in Management", () => {
 
   test("only an admin can change an admin's shift", async () => {
     const boss = (await makeUser(get().db, "admin", "shiftmanage-admin@example.test")).actor;
-    await expect(run((tx) => setUserShift(coord, tx, boss.userId, { shiftTeamId: alphaId, shiftTimeId: dayId }))).rejects.toThrow("Only admins can change admin accounts.");
+    await expect(run((tx) => setUserShift(coord, tx, boss.userId, { shiftTeamId: alphaId, shiftTimeId: dayId }))).rejects.toThrow("Only admins can manage admin accounts.");
     await run((tx) => setUserShift(boss, tx, boss.userId, { shiftTeamId: alphaId, shiftTimeId: dayId }));
     const [row] = await get().db.select().from(users).where(eq(users.id, boss.userId));
     expect(row).toMatchObject({ shiftTeamId: alphaId, shiftTimeId: dayId });

@@ -1,11 +1,12 @@
 import { describe, expect, test, vi } from "vitest";
 
 vi.mock("react", async () => (await import("../ui/mini-render")).reactMock());
-vi.mock("@/app/(app)/coordinate/_coordinator/status", () => ({ useCoordAction: () => ({ run: vi.fn(), busy: false, error: null }) }));
+vi.mock("@/app/(app)/coordinate/_coordinator/status", () => ({ useCoordAction: () => ({ run: (fn: () => unknown) => fn(), busy: false, error: null }) }));
 vi.mock("@/app/(app)/admin/_admin/actions", () => ({ deleteStoredW9FilesAction: vi.fn() }));
 
 const { mount } = await import("../ui/mini-render");
 const { StoredW9Files } = await import("@/app/(app)/admin/w9/StoredW9Files");
+const actions = await import("@/app/(app)/admin/_admin/actions");
 
 const props = { count: 3, blocking: [], notDownloaded: 0, awaitingRemoval: 0, foundNone: 0 };
 
@@ -32,6 +33,18 @@ describe("Stored W-9 files", () => {
     s.click("Delete stored W-9 files");
     const panel = s.elements().find((e) => typeof e.props.message === "string");
     expect(panel?.props.message).toBe("Delete 3 W-9 files from the server? They cannot be brought back. Keep the downloaded zip safe. The W-9 records stay on file.");
+  });
+
+  test("the delete asks the person to say they opened the downloaded zip and checked it, and sends that", () => {
+    const s = mount(StoredW9Files, props, ["ConfirmPanel"]);
+    s.click("Delete stored W-9 files");
+    expect(s.text()).toContain("I opened the downloaded zip and it holds the W-9 files.");
+    const box = s.elements().find((e) => e.type === "input" && e.props.type === "checkbox");
+    expect(box?.props.required).toBe(true);
+    (box!.props as { onChange: (e: unknown) => void }).onChange({ target: { checked: true } });
+    s.redraw();
+    s.submit();
+    expect(actions.deleteStoredW9FilesAction).toHaveBeenCalledWith({ zipChecked: true });
   });
 
   test("after a delete, counts the deleted files still waiting to be removed from storage, with nothing left to delete", () => {

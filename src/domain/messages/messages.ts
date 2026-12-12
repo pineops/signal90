@@ -4,8 +4,9 @@ import { assignments, jobs, messageRecipients, messages, spotOffers, users, vend
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { isStaff } from "../auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
-import { coordinatorAudience, jobAudience } from "../notifications/audiences";
+import { allStaffAudience, jobAudience } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { getSettingsShared } from "../settings/settings";
 import { confidentialVisible } from "../jobs/confidential";
@@ -45,7 +46,6 @@ function snippet(body: string): string {
   return flat.length > SNIPPET_LENGTH ? `${flat.slice(0, SNIPPET_LENGTH - 1)}…` : flat;
 }
 
-const isCoordinator = (a: Actor) => a.role === "coordinator" || a.role === "admin";
 
 /**
  * Refuses "all" unless the actor may message everyone. The settings row is share-locked until commit, so the message
@@ -53,7 +53,7 @@ const isCoordinator = (a: Actor) => a.role === "coordinator" || a.role === "admi
  */
 async function assertMayMessageAll(actor: Actor, tx: Tx): Promise<void> {
   assertCan(actor, "message.sendAll");
-  if (!isCoordinator(actor) && !(await getSettingsShared(tx)).personnelCanMessageAll) {
+  if (!isStaff(actor.role) && !(await getSettingsShared(tx)).personnelCanMessageAll) {
     throw new ForbiddenError("Messaging all users is turned off.");
   }
 }
@@ -83,7 +83,7 @@ async function jobUsers(actor: Actor, tx: Tx, jobId: unknown, now: Date): Promis
   if (typeof jobId !== "string" || !UUID.test(jobId)) throw new NotFoundError("Job not found.");
   const [job] = await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId));
   if (!job) throw new NotFoundError("Job not found.");
-  if (!isCoordinator(actor) && (await linkableDetails(actor, tx, now, job.id)).length === 0) {
+  if (!isStaff(actor.role) && (await linkableDetails(actor, tx, now, job.id)).length === 0) {
     throw new ForbiddenError("You can message the roster only of a detail that has not ended and that you are signed up for, pending on or offered.");
   }
   return jobAudience(tx, job);
@@ -102,7 +102,7 @@ async function audienceIds(actor: Actor, tx: Tx, a: Audience, now: Date): Promis
     case "job":
       return jobUsers(actor, tx, a.jobId, now);
     case "coordinators":
-      return coordinatorAudience(tx);
+      return allStaffAudience(tx);
     default:
       throw new ValidationError("Unknown audience.");
   }
@@ -120,7 +120,7 @@ async function resolve(actor: Actor, tx: Tx, audiences: Audience[], now: Date): 
   }
   // Every rank at once (across the audiences) reaches everyone, so it follows the rule for "all".
   const rankIds = audiences.flatMap((a) => (a.kind === "rank" ? a.rankIds : []));
-  if (!everyone && rankIds.length && !isCoordinator(actor) && (await coversEveryRank(tx, rankIds))) await assertMayMessageAll(actor, tx);
+  if (!everyone && rankIds.length && !isStaff(actor.role) && (await coversEveryRank(tx, rankIds))) await assertMayMessageAll(actor, tx);
   return { ids: [...ids], everyone };
 }
 
@@ -153,7 +153,7 @@ export async function linkableDetails(actor: Actor, tx: Tx, now: Date = new Date
   assertCan(actor, "message.send");
   const live = and(gt(jobs.endAt, now), notInArray(jobs.state, ["canceled", "declined"]), onlyJobId ? eq(jobs.id, onlyJobId) : undefined);
   const cols = { id: jobs.id, number: jobs.number, vendorName: vendors.name, startAt: jobs.startAt };
-  if (isCoordinator(actor)) {
+  if (isStaff(actor.role)) {
     const all = await tx.select(cols).from(jobs).innerJoin(vendors, eq(vendors.id, jobs.vendorId)).where(live).orderBy(asc(jobs.startAt), asc(jobs.number));
     return all;
   }
@@ -257,7 +257,7 @@ async function deliver(actor: Actor, tx: Tx, input: SendInput, now: Date = new D
     title: subject,
     body,
     link: `/messages/${message.id}`,
-    mandatory: isCoordinator(actor),
+    mandatory: isStaff(actor.role),
   });
   await recordAudit(tx, {
     actor,

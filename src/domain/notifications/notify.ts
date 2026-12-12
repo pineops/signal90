@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, lte, ne } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, invoices, jobs, notificationPrefs, notifications, pushSubscriptions, quietHours, undeliveredAlerts, users } from "@/db/schema";
+import { isStaff } from "../auth/roles";
 import { CONFIDENTIAL_TITLE, confidentialDate, confidentialTime } from "../jobs/confidential";
 import { NOTIFY_EMAIL_QUEUE, NOTIFY_PUSH_QUEUE, EMAIL_QUEUE_OPTIONS, getBoss, txDb } from "@/jobs/boss";
 import { decryptSecret, encryptSecret } from "@/lib/crypto/secrets";
@@ -58,7 +59,7 @@ export async function emit(tx: Tx, event: NotificationEvent, now: Date = new Dat
   const people = await tx.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active }).from(users).where(inArray(users.id, ids));
   const secret = await confidentialAbout(tx, event);
   const allowed = secret && !event.chosenRecipients ? await mayHear(tx, secret.jobIds) : null;
-  const active = people.filter((p) => p.active && (!allowed || p.role === "coordinator" || p.role === "admin" || allowed.has(p.id)));
+  const active = people.filter((p) => p.active && (!allowed || isStaff(p.role) || allowed.has(p.id)));
   if (active.length === 0) return NONE_FAILED;
   const activeIds = active.map((p) => p.id);
 

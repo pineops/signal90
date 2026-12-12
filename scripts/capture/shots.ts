@@ -47,6 +47,7 @@ const deputy = (chapter: string, step: number, sizes: Size[], go: Shot["go"], op
 const vendor = (chapter: string, step: number, sizes: Size[], go: Shot["go"], opts?: Opts) => add("vendor", "vendor", chapter, step, sizes, go, opts);
 const coord = (chapter: string, step: number, sizes: Size[], go: Shot["go"], opts?: Opts) => add("coordinator-admin", "coordinator", chapter, step, sizes, go, opts);
 const admin = (chapter: string, step: number, sizes: Size[], go: Shot["go"], opts?: Opts) => add("coordinator-admin", "admin", chapter, step, sizes, go, opts);
+const assistant = (chapter: string, step: number, sizes: Size[], go: Shot["go"], opts?: Opts) => add("coordinator-admin", "assistant_coordinator", chapter, step, sizes, go, opts);
 
 // Page helpers.
 const visit = (path: string) => async (page: Page) => {
@@ -753,5 +754,14 @@ admin("37-audit-log", 3, D, async (page) => {
   await page.goto("/admin/audit/verify");
   await main(page).getByLabel("Record ID").fill("AR-000001");
 });
+
+// Also in a training capture: the capture practices as the assistant coordinator like any other role.
+assistant("42-assistant-coordinators", 1, D, visit("/admin"));
+coord("42-assistant-coordinators", 2, D, async (page) => {
+  await page.goto("/admin/users");
+  // The practice deputy: a coordinator sees the Role picker on a deputy's account.
+  await main(page).getByRole("link", { name: "Riley Practice", exact: true }).first().click();
+  await main(page).getByRole("button", { name: "Edit account" }).click();
+}, { target: (page) => main(page).locator("form").filter({ has: page.getByLabel("Role") }) });
 
 export const SHOTS: Shot[] = shots;

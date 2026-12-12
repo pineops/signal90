@@ -14,6 +14,7 @@ import { vendorCancelJob } from "@/domain/vendor-portal/requests";
 import type { Actor } from "@/domain/actor";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { agencyNotificationSettings, agencyTurnedOff, saveAgencyNotifications } from "@/domain/notifications/agency";
+import type { AgencyChannels } from "@/domain/notifications/catalog";
 import { decodeNotifyJob, emit, retryUndeliveredAlerts, type NotifyJob } from "@/domain/notifications/notify";
 import { DEFAULT_CHANNELS, NOTIFICATION_TYPES } from "@/domain/notifications/types";
 import { alertSettings } from "@/domain/personnel/views";
@@ -78,13 +79,73 @@ describe("agency notification settings", () => {
   test("an agency switch that is off blocks that channel for that group only, and the inbox still records it", async () => {
     const deputy = await person("personnel");
     const staff = await person("coordinator");
-    await save(coord, { "invoice.email_failed": { staff: { email: false }, personnel: { push: false } } });
+    await save(coord, { "invoice.email_failed": { coordinator: { email: false }, personnel: { push: false } } });
     await run(ev("invoice.email_failed", [deputy.row.id, staff.row.id]));
     const q = await queued();
     expect(q.get(deputy.row.id)).toEqual({ email: 1, push: 0 });
     expect(q.get(staff.row.id)).toEqual({ email: 0, push: 1 });
     expect(await inbox(deputy.row.id)).toBe(1);
     expect(await inbox(staff.row.id)).toBe(1);
+  });
+
+  test("each staff role follows its own group's switch", async () => {
+    const assistant = (await makeUser(get().db, "assistant_coordinator", `ag${++n}@example.test`)).row;
+    const staff = await person("coordinator");
+    const boss = await person("admin");
+    await get().db.insert(pushSubscriptions).values({ userId: assistant.id, endpoint: `https://fcm.googleapis.com/fcm/send/${assistant.id}`, keys: { p256dh: "k", auth: "a" } });
+    await save(coord, { "invoice.review_waiting": { assistant: { email: false }, admin: { push: false } } });
+    await run(ev("invoice.review_waiting", [assistant.id, staff.row.id, boss.row.id]));
+    const q = await queued();
+    expect(q.get(assistant.id)).toEqual({ email: 0, push: 1 });
+    expect(q.get(staff.row.id)).toEqual({ email: 1, push: 1 });
+    expect(q.get(boss.row.id)).toEqual({ email: 1, push: 0 });
+  });
+
+  // Review Focus 4: a page or script opened before the update may still send the old staff group.
+  test("a PATCH with the old staff group turns the switch off for every staff group the type lists", async () => {
+    const saved = await save(coord, { "access_review.reminder": { staff: { email: false } } } as AgencyChannels);
+    expect(saved["access_review.reminder"]).toEqual({ coordinator: { email: false }, admin: { email: false } });
+    const both = await save(coord, { "invoice.email_failed": { staff: { push: false }, personnel: { email: false } } } as AgencyChannels);
+    expect(both["invoice.email_failed"]).toEqual({ personnel: { email: false }, assistant: { push: false }, coordinator: { push: false }, admin: { push: false } });
+    // Only the switches sent change: a staff group already off stays off when the old group turns another channel off.
+    await save(coord, { "invoice.batch_due": { coordinator: { email: false } } });
+    expect((await save(coord, { "invoice.batch_due": { staff: { push: false } } } as AgencyChannels))["invoice.batch_due"]).toEqual({
+      assistant: { push: false },
+      coordinator: { email: false, push: false },
+      admin: { push: false },
+    });
+  });
+
+  // Review Focus 4: until migration 0069 moves them, stored 0.18.0 settings still hold staff switches.
+  test("stored settings from 0.18.0 with staff switches read as the staff groups, and the next save stores them that way", async () => {
+    const { db } = get();
+    await save(coord, { "job.changed": { personnel: { push: false } } });
+    const legacy = {
+      "job.changed": { personnel: { push: false } },
+      "invoice.review_waiting": { staff: { email: false } },
+      "access_review.reminder": { staff: { push: false } },
+      "server.backup_overdue": { staff: { email: true } },
+      "ops_plan.overdue": { staff: { push: false }, personnel: { email: false } },
+    };
+    await db.execute(sql`update settings set value = jsonb_set(value, '{notificationChannels}', ${JSON.stringify(legacy)}::jsonb)`);
+    const expanded = {
+      "job.changed": { personnel: { push: false } },
+      "invoice.review_waiting": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } },
+      "access_review.reminder": { coordinator: { push: false }, admin: { push: false } },
+      "server.backup_overdue": { admin: { email: true } },
+      "ops_plan.overdue": { personnel: { email: false }, assistant: { push: false }, coordinator: { push: false }, admin: { push: false } },
+    };
+    expect((await db.transaction((tx) => getSettings(tx))).notificationChannels).toEqual(expanded);
+    expect((await db.transaction((tx) => agencyNotificationSettings(coord, tx))).channels).toEqual(expanded);
+    expect((await db.transaction((tx) => agencyTurnedOff(tx, "assistant_coordinator")))["invoice.review_waiting"]).toEqual({ email: true, push: false });
+    // The stored staff switch still governs sending before anything is saved.
+    const boss = await person("admin");
+    await run(ev("invoice.review_waiting", [boss.row.id]));
+    expect((await queued()).get(boss.row.id)).toEqual({ email: 0, push: 1 });
+
+    await save(coord, { "job.canceled": { personnel: { push: false } } });
+    const [row] = (await db.execute(sql`select value->'notificationChannels' as c from settings limit 1`)).rows as Array<{ c: Record<string, unknown> }>;
+    expect(row.c).toEqual({ ...expanded, "job.canceled": { personnel: { push: false } } });
   });
 
   test("vendor email off for Detail reactivated: the vendor gets the inbox entry and no email; deputies still get theirs", async () => {
@@ -107,25 +168,25 @@ describe("agency notification settings", () => {
     expect((await queued()).get(staff.row.id)).toEqual({ email: 0, push: 1 });
   });
 
-  test("a shared alert about a coordinator's own work goes out if either the deputy or the staff switch is on (owner 2026-12-02)", async () => {
+  test("a shared alert about a coordinator's own work goes out if either the deputy or the Coordinators switch is on (owner 2026-12-02)", async () => {
     const own = await person("coordinator");
     const other = await person("coordinator");
     // Staff email off, deputy email on; staff push off, deputy push off.
-    await save(coord, { "ops_plan.due_soon": { staff: { email: false, push: false }, personnel: { push: false } } });
+    await save(coord, { "ops_plan.due_soon": { coordinator: { email: false, push: false }, personnel: { push: false } } });
     await run(ev("ops_plan.due_soon", [own.row.id, other.row.id], { ownWork: [own.row.id] }));
     const q = await queued();
     // Their own ops plan: the deputy email switch is on, so it is emailed; push is off on both.
     expect(q.get(own.row.id)).toEqual({ email: 1, push: 0 });
-    // Another coordinator overseeing it: the staff switches decide.
+    // Another coordinator overseeing it: the Coordinators switches decide.
     expect(q.get(other.row.id)).toBeUndefined();
   });
 
   test("a coordinator's Profile calls an own-work shared alert turned off only when both switches are off", async () => {
-    await save(coord, { "message.received": { staff: { email: false }, personnel: { email: true } } });
+    await save(coord, { "message.received": { coordinator: { email: false }, personnel: { email: true } } });
     expect((await get().db.transaction((tx) => agencyTurnedOff(tx, "coordinator")))["message.received"]?.email ?? false).toBe(false);
-    await save(coord, { "message.received": { staff: { email: false }, personnel: { email: false } } });
+    await save(coord, { "message.received": { coordinator: { email: false }, personnel: { email: false } } });
     expect((await get().db.transaction((tx) => agencyTurnedOff(tx, "coordinator")))["message.received"]?.email).toBe(true);
-    await save(coord, { "message.received": { staff: { email: true }, personnel: { email: true } } });
+    await save(coord, { "message.received": { coordinator: { email: true }, personnel: { email: true } } });
   });
 
   test("an email that cannot be queued is kept and sent later: the action commits, the same person's push and others' alerts go now", async () => {
@@ -377,10 +438,10 @@ describe("agency notification settings", () => {
     expect(off["job.changed"]).toEqual({ email: true, push: false });
   });
 
-  test("a vendor manager's own Alerts list has the vendor request alerts, under the staff switches, and their choice applies", async () => {
+  test("a vendor manager's own Alerts list has the vendor request alerts, under the Coordinators switches, and their choice applies", async () => {
     const m = await person("personnel");
     const manager: Actor = { ...m.actor, managedVendorIds: [fx.vendorId] };
-    await save(admin, { "vendor.request_edited": { staff: { push: false } } });
+    await save(admin, { "vendor.request_edited": { coordinator: { push: false } } });
     const s = await get().db.transaction((tx) => alertSettings(manager, tx));
     expect(s.types.map((t) => t.type)).toEqual(expect.arrayContaining(["vendor.request_submitted", "vendor.request_edited"]));
     expect(s.agencyOff["vendor.request_edited"]).toEqual({ email: false, push: true });

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { withTx } from "@/ui/shell/request";
 import { staffDirectory, vendorDirectory } from "@/domain/coordinator/views";
-import { DATASETS } from "@/domain/reports/datasets";
+import { DATASETS, mayUseDataset, type DatasetName } from "@/domain/reports/datasets";
 import { LABEL } from "@/domain/reports/engine";
 import { listSavedReports } from "@/domain/reports/saved";
 import { agencyDateParts } from "@/domain/time/agency-time";
@@ -21,8 +21,9 @@ export default async function ReportsPage() {
     people: await staffDirectory(actor, tx),
     vendors: await vendorDirectory(actor, tx),
   }));
-  // Personnel activity has its own page (presets, rank and flag filters, leaderboards, sorting).
-  const datasets: DatasetInfo[] = Object.entries(DATASETS).filter(([name]) => name !== "activity").map(([name, d]) => ({ name, title: d.title, groupings: [...d.groupings], measures: [...d.measures], filters: [...d.filters] }));
+  // Personnel activity has its own page (presets, rank and flag filters, leaderboards, sorting). The Audit log is for
+  // coordinators and admins only.
+  const datasets: DatasetInfo[] = Object.entries(DATASETS).filter(([name]) => name !== "activity" && mayUseDataset(actor.role, name as DatasetName)).map(([name, d]) => ({ name, title: d.title, groupings: [...d.groupings], measures: [...d.measures], filters: [...d.filters] }));
   const saved: SavedInfo[] = data.saved.map((r) => ({ id: r.id, name: r.name, builtIn: r.builtIn, spec: r.spec as SavedInfo["spec"] }));
   const p = agencyDateParts(new Date());
   const lastDay = new Date(Date.UTC(p.year, p.month, 0)).getUTCDate();

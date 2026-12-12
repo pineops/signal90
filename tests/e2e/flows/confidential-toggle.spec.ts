@@ -18,7 +18,7 @@ test("the confidential switch closes its confirm step after each change, both wa
     await card.getByLabel("Reason for making it confidential").fill("i wanna");
     await card.getByRole("button", { name: "Make it confidential" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Marked confidential." })).toBeVisible();
-    await expect(card.getByText("Confidential: only coordinators, admins and the people assigned can see it.")).toBeVisible();
+    await expect(card.getByText("Confidential: only assistant coordinators, coordinators, admins and the people assigned can see it.")).toBeVisible();
     await expect(card.getByRole("button", { name: "Make it not confidential" })).toHaveCount(1);
     await expect(card.getByLabel(/Reason for making it/)).toHaveCount(0);
     await expect(card.getByRole("button", { name: "Keep as is" })).toHaveCount(0);

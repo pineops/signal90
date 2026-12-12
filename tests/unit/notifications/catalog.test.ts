@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
-import { agencyChannelOn, agencyChannelsProblem, CATALOG, channelsFor, groupFor, listedTypes, RECIPIENT_GROUPS, withoutW9Alerts, type CatalogKey } from "@/domain/notifications/catalog";
+import { agencyChannelOn, agencyChannelsProblem, CATALOG, channelsFor, expandLegacyStaff, GROUP_LABEL, groupFor, groupOfRole, legacyStaffOnSave, listedTypes, RECIPIENT_GROUPS, STAFF_GROUPS, withLegacyStaff, withoutW9Alerts, type AgencyChannels, type CatalogKey } from "@/domain/notifications/catalog";
 import { NOTIFICATION_TYPES } from "@/domain/notifications/types";
 import { isMessageKey } from "@/domain/email-messages/catalog";
 import { byText } from "@/lib/sort";
@@ -122,12 +122,130 @@ describe("notification catalog", () => {
     expect(agencyChannelsProblem({ "job.reactivated": { vendor: { email: false }, personnel: { push: false } } })).toBeNull();
   });
 
-  test("staff get detail alerts as personnel and staff alerts as staff", () => {
+  test("three staff groups with their labels", () => {
+    expect(RECIPIENT_GROUPS).toEqual(["vendor", "personnel", "assistant", "coordinator", "admin"]);
+    expect(STAFF_GROUPS).toEqual(["assistant", "coordinator", "admin"]);
+    expect(GROUP_LABEL).toEqual({ vendor: "Vendors", personnel: "Deputies and personnel", assistant: "Assistant coordinators", coordinator: "Coordinators", admin: "Admins" });
+  });
+
+  test("staff alerts go to all three groups, except the access review reminder and the admin alerts", () => {
+    expect(CATALOG["invoice.review_waiting"].groups).toEqual(["assistant", "coordinator", "admin"]);
+    expect(CATALOG["invoice.email_failed"].groups).toEqual(["personnel", "assistant", "coordinator", "admin"]);
+    expect(CATALOG["payment_issue.waiting_on"].groups).toEqual(["vendor", "personnel", "assistant", "coordinator", "admin"]);
+    expect(CATALOG["access_review.reminder"].groups).toEqual(["coordinator", "admin"]);
+    for (const k of ["server.backup_overdue", "server.disk_low", "settings.email_replaced", "settings.test_email"] as const) expect(CATALOG[k].groups).toEqual(["admin"]);
+  });
+
+  test("each staff role counts in its own group; detail alerts as personnel", () => {
+    expect(groupOfRole("assistant_coordinator")).toBe("assistant");
+    expect(groupOfRole("coordinator")).toBe("coordinator");
+    expect(groupOfRole("personnel")).toBe("personnel");
+    expect(groupFor("assistant_coordinator", CATALOG["invoice.review_waiting"])).toBe("assistant");
+    expect(groupFor("coordinator", CATALOG["invoice.review_waiting"])).toBe("coordinator");
+    expect(groupFor("admin", CATALOG["invoice.email_failed"])).toBe("admin");
     expect(groupFor("coordinator", CATALOG["job.changed"])).toBe("personnel");
-    expect(groupFor("admin", CATALOG["invoice.email_failed"])).toBe("staff");
+    expect(groupFor("assistant_coordinator", CATALOG["job.changed"])).toBe("personnel");
     expect(groupFor("personnel", CATALOG["invoice.email_failed"])).toBe("personnel");
     expect(groupFor("vendor", CATALOG["job.reactivated"])).toBe("vendor");
-    expect(RECIPIENT_GROUPS).toEqual(["vendor", "personnel", "staff"]);
+    // A deputy who manages a vendor gets the staff-only vendor request alerts under the Coordinators switches.
+    expect(groupFor("personnel", CATALOG["vendor.request_submitted"])).toBe("coordinator");
+    // An assistant is not in the access review reminder's groups: their own group, which gets nothing.
+    expect(groupFor("assistant_coordinator", CATALOG["access_review.reminder"])).toBe("assistant");
+    expect(channelsFor(CATALOG["access_review.reminder"], "assistant")).toEqual([]);
+  });
+
+  test("no stored group named staff is valid any more", () => {
+    expect(agencyChannelsProblem({ "invoice.review_waiting": { staff: { email: false } } } as AgencyChannels)).toMatch(/has no email for staff/);
+    expect(agencyChannelsProblem({ "access_review.reminder": { assistant: { email: false } } })).toMatch(/has no email for Assistant coordinators/);
+  });
+
+  test("a legacy staff switch applies to every staff group the type lists", () => {
+    const legacy = (v: unknown) => v as AgencyChannels;
+    expect(expandLegacyStaff(legacy({ "invoice.review_waiting": { staff: { email: false } } }))).toEqual({
+      "invoice.review_waiting": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } },
+    });
+    expect(expandLegacyStaff(legacy({ "access_review.reminder": { staff: { email: false } } }))).toEqual({ "access_review.reminder": { coordinator: { email: false }, admin: { email: false } } });
+    expect(expandLegacyStaff(legacy({ "server.disk_low": { staff: { email: true } } }))).toEqual({ "server.disk_low": { admin: { email: true } } });
+    expect(expandLegacyStaff(legacy({ "ops_plan.overdue": { staff: { push: false }, personnel: { email: false } } }))).toEqual({
+      "ops_plan.overdue": { personnel: { email: false }, assistant: { push: false }, coordinator: { push: false }, admin: { push: false } },
+    });
+    // Sent next to a named staff group it is the read-only value from a read, so it is ignored.
+    expect(expandLegacyStaff(legacy({ "invoice.batch_due": { staff: { email: false }, admin: { push: false } } }))).toEqual({ "invoice.batch_due": { admin: { push: false } } });
+    // An empty staff group (0.18.0 stored one as sent) holds no switch, so `staff` still applies.
+    expect(expandLegacyStaff(legacy({ "invoice.review_waiting": { staff: { email: false }, assistant: {} } }))).toEqual({
+      "invoice.review_waiting": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } },
+    });
+    // A type with no staff group drops it; anything else is left for the checks to refuse.
+    expect(expandLegacyStaff(legacy({ "job.changed": { staff: { email: false } } }))).toEqual({ "job.changed": {} });
+    expect(expandLegacyStaff(legacy({ "job.nope": { staff: { email: false } } }))).toEqual({ "job.nope": { staff: { email: false } } });
+    expect(expandLegacyStaff(legacy({ "job.changed": "off" }))).toEqual({ "job.changed": "off" });
+    const stored = { "job.changed": { personnel: { push: false } } };
+    expect(expandLegacyStaff(stored)).toEqual(stored);
+  });
+
+  describe("a staff switch sent on save (0.18.0 callers)", () => {
+    const legacy = (v: unknown) => v as AgencyChannels;
+    const ALL_ON = { assistant: { email: true }, coordinator: { email: true }, admin: { email: true } };
+
+    test("a read with only staff changed, sent back whole, applies staff to every staff group", () => {
+      const stored: AgencyChannels = { "deputyNote.submitted": ALL_ON };
+      const read = withLegacyStaff(stored)["deputyNote.submitted"]!;
+      expect(legacyStaffOnSave(legacy({ "deputyNote.submitted": { ...read, staff: { email: false } } }), stored)).toEqual({
+        patch: { "deputyNote.submitted": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } },
+      });
+      // Nothing stored is on, the same as a read.
+      expect(legacyStaffOnSave(legacy({ "deputyNote.submitted": { coordinator: { email: true }, staff: { email: false } } }), {})).toEqual({
+        patch: { "deputyNote.submitted": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } },
+      });
+    });
+
+    test("a read sent back unchanged changes nothing, even with the staff groups mixed", () => {
+      const stored: AgencyChannels = { "invoice.review_waiting": { assistant: { push: true }, coordinator: { push: true }, admin: { push: false } } };
+      const read = withLegacyStaff(stored);
+      expect(legacyStaffOnSave(read, stored)).toEqual({ patch: stored });
+      // A staff group changed next to the unchanged read-only value is the change.
+      const changed = legacy({ "invoice.review_waiting": { ...read["invoice.review_waiting"], admin: { push: true } } });
+      expect(legacyStaffOnSave(changed, stored)).toEqual({ patch: { "invoice.review_waiting": { assistant: { push: true }, coordinator: { push: true }, admin: { push: true } } } });
+    });
+
+    test("staff sent alone applies to every staff group, even when it equals the read-only value", () => {
+      const stored: AgencyChannels = { "invoice.review_waiting": { assistant: { email: true }, coordinator: { email: true }, admin: { email: false } } };
+      expect(legacy(withLegacyStaff(stored))).toMatchObject({ "invoice.review_waiting": { staff: { email: false } } });
+      expect(legacyStaffOnSave(legacy({ "invoice.review_waiting": { staff: { email: false } } }), stored)).toEqual({
+        patch: { "invoice.review_waiting": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } },
+      });
+    });
+
+    test("a staff group sent changed to a value other than staff is refused, naming the type", () => {
+      const stored: AgencyChannels = { "deputyNote.submitted": ALL_ON };
+      const both = legacy({ "deputyNote.submitted": { ...ALL_ON, admin: { email: false }, staff: { email: false } } });
+      expect(legacyStaffOnSave(both, stored)).toEqual({ patch: { "deputyNote.submitted": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } } });
+      const clash = legacy({ "deputyNote.submitted": { coordinator: { email: false }, staff: { email: true } } });
+      expect(legacyStaffOnSave(clash, { "deputyNote.submitted": { assistant: { email: false }, coordinator: { email: true }, admin: { email: true } } })).toEqual({
+        problem: "Deputy note submitted: the email switch sent for Coordinators does not match the one sent for Coordinators and admins. Send one of them.",
+      });
+    });
+
+    test("staff on a type no staff group gets, or on a channel none has, is refused as in 0.18.0", () => {
+      expect(legacyStaffOnSave(legacy({ "job.changed": { staff: { push: false } } }), {})).toEqual({ problem: "Detail changed has no push for Coordinators and admins." });
+      expect(legacyStaffOnSave(legacy({ "job.changed": { staff: {} } }), {})).toEqual({ patch: { "job.changed": {} } });
+      // Anything else is left as it is, for the checks to refuse.
+      const other = legacy({ "job.nope": { staff: { email: false } }, "job.changed": { personnel: { push: false } } });
+      expect(legacyStaffOnSave(other, {})).toEqual({ patch: other });
+    });
+  });
+
+  test("the read-only staff value is on only when every staff group that has the type is on, and sending it back changes nothing", () => {
+    expect(withLegacyStaff({ "invoice.review_waiting": { coordinator: { email: false } } })).toEqual({
+      "invoice.review_waiting": { coordinator: { email: false }, staff: { email: false } },
+    });
+    expect(withLegacyStaff({ "invoice.review_waiting": { assistant: { email: true }, coordinator: { email: true }, admin: { push: false } } })).toEqual({
+      "invoice.review_waiting": { assistant: { email: true }, coordinator: { email: true }, admin: { push: false }, staff: { email: true, push: false } },
+    });
+    // Nothing stored for a staff group: nothing added, so missing still means on.
+    expect(withLegacyStaff({ "job.changed": { personnel: { push: false } } })).toEqual({ "job.changed": { personnel: { push: false } } });
+    const stored: AgencyChannels = { "ops_plan.overdue": { admin: { email: false }, personnel: { push: false } } };
+    expect(expandLegacyStaff(withLegacyStaff(stored))).toEqual(stored);
   });
 
   test("W-9 alerts are listed only while the agency uses W-9s", () => {

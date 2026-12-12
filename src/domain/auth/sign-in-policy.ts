@@ -136,7 +136,7 @@ async function passwordSetAt(tx: Tx, userId: string): Promise<Date | null> {
 }
 
 /** A vendor login's vendor (its first, as the actor uses) and whether that vendor is turned on. */
-async function loginVendor(tx: Tx, userId: string): Promise<{ vendorId: string; active: boolean } | null> {
+export async function loginVendor(tx: Tx, userId: string): Promise<{ vendorId: string; active: boolean } | null> {
   const [row] = await tx
     .select({ vendorId: vendorUsers.vendorId, active: vendors.active })
     .from(vendorUsers)
@@ -323,7 +323,7 @@ export async function mayGetSignInCode(db: Db, userId: string): Promise<boolean>
 
 /** Whether this role must enter an emailed code at sign-in (Security settings). Admins always must. */
 export function signInCodeRequired(role: string, codes: AgencySettings["security"]["signInCodes"]): boolean {
-  if (role === "coordinator" || role === "personnel" || role === "vendor") return codes[role];
+  if (role === "coordinator" || role === "assistant_coordinator" || role === "personnel" || role === "vendor") return codes[role];
   return true;
 }
 

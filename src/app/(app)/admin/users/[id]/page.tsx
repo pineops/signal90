@@ -15,14 +15,14 @@ import { ContactList, EmailLinks, PhoneLink } from "@/ui/components/ContactList"
 import { Notice } from "@/ui/components/Notice";
 import { PageTitle } from "../../../_personnel/TabLinks";
 import { dateLabel, dateTime, dayLabel } from "../../../_personnel/format";
-import { ROLE_LABEL } from "../../_admin/labels";
+import { ROLE_LABEL, roleChoices } from "../../_admin/labels";
 import { managementActor } from "../../_admin/session";
-import { AccessActions, EditAccount, EditHireDate, EditMailingAddress, GrantFlag, ManagedVendors, LiftSuspension, ReactivateForm, RevokeFlag, SuspendForm, WriteOffDetail } from "../UserActions";
+import { AccessActions, EditAccount, EditMailingAddress, GrantFlag, ManagedVendors, LiftSuspension, ReactivateForm, RevokeFlag, SuspendForm, WriteOffDetail } from "../UserActions";
 import { UNPAID_STATUS_LABEL } from "../departure-labels";
 import { ButtonLink } from "@/ui/components/Button";
 import { dollars } from "@/ui/components/PayLabel";
-import { CountSection, Row, Rows } from "../../../coordinate/_coordinator/ui";
-import { dayText, w9History } from "@/domain/w9/w9";
+import { CountSection, OwnRequestNote, Row, Rows } from "../../../coordinate/_coordinator/ui";
+import { w9History } from "@/domain/w9/w9";
 import { w9Mode } from "@/domain/w9/in-use";
 import { getSettings } from "@/domain/settings/settings";
 import { W9Card } from "../W9Card";
@@ -31,10 +31,13 @@ import { vendorDirectory } from "@/domain/coordinator/views";
 import { addressStatus } from "@/domain/users/account-status";
 import { AddressChip } from "../status-chips";
 import { invoicePath, jobHref } from "@/domain/links";
-import { currentShiftText, listShiftSetup } from "@/domain/shifts/manage";
+import { currentShiftText, shiftChoices } from "@/domain/shifts/manage";
 import { ownOpenShiftRequest } from "@/domain/shifts/shift-requests";
-import { hireDateText, ownOpenHireDateRequest } from "@/domain/users/hire-date";
-import { ShiftPicker } from "../../shifts/ShiftPicker";
+import { ownOpenHireDateRequest } from "@/domain/users/hire-date";
+import type { Role } from "@/domain/actor";
+import { actsAsDeputyOnOwnRecord, isAgencyStaff } from "@/domain/auth/roles";
+import { ASSISTANT_ACCOUNTS } from "@/domain/users/users";
+import { HireDateCard, ShiftCard } from "./ShiftHireDateCards";
 
 
 /** "Deactivated on Nov 25, 2026 by Pat Lee: Moved away. Last day Nov 20, 2026." */
@@ -132,8 +135,11 @@ function LeftOpenWork({ rec }: Readonly<{ rec: UserRec }>) {
   );
 }
 
-/** The account's facts and status, with the edit form for those who may change it. */
-function AccountCard({ rec, ranks, canPickAdmin }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; canPickAdmin: boolean }>) {
+/**
+ * The account's facts and status, with the edit form for those who may change it. `own`: no Rank (owner decision 10).
+ * `addressLocked`: their own address while the agency keeps addresses to coordinators and admins, as on Profile.
+ */
+function AccountCard({ rec, ranks, roleChoices, own, addressLocked }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; roleChoices: Role[]; own: boolean; addressLocked: boolean }>) {
   const u = rec.user;
   const status = accountStatus(rec);
   return (
@@ -163,12 +169,13 @@ function AccountCard({ rec, ranks, canPickAdmin }: Readonly<{ rec: UserRec; rank
           { label: "Locked", value: lockedText(u) },
         ]}
       />
-      {rec.canChange && u.active ? <EditMailingAddress userId={u.id} mailingAddress={u.mailingAddress ?? ""} /> : null}
+      {rec.canChange && u.active && !addressLocked ? <EditMailingAddress userId={u.id} mailingAddress={u.mailingAddress ?? ""} /> : null}
+      {addressLocked ? <OwnRequestNote text="Your coordinator manages your mailing address. It prints on your invoices." /> : null}
       {rec.canChange && u.active ? (
         <EditAccount
           userId={u.id}
-          ranks={ranks.map((r) => ({ id: r.id, name: r.name }))}
-          canPickAdmin={canPickAdmin}
+          ranks={own ? null : ranks.map((r) => ({ id: r.id, name: r.name }))}
+          roleChoices={roleChoices}
           initial={{ name: u.name, phone: u.phone ?? "", role: u.role, rankId: u.rankId ?? "", badgeNumber: u.badgeNumber ?? "" }}
         />
       ) : null}
@@ -176,73 +183,14 @@ function AccountCard({ rec, ranks, canPickAdmin }: Readonly<{ rec: UserRec; rank
   );
 }
 
-/** The person's special flags, with Revoke and Grant for those who may change them. */
-type ShiftSetup = {
-  teams: Array<{ id: string; name: string }>;
-  times: Array<{ id: string; name: string }>;
-  current: string;
-  /** The person's open shift request, answered on To-do. */
-  request: { teamName: string; timeLabel: string; wantedOn: string; note: string | null } | null;
-};
-
-/** "Requested: Bravo 6 PM to 6 AM, starting Jan 4, 2027. Note: ..." with a link to answer it on To-do. */
-function OpenShiftRequest({ request }: Readonly<{ request: ShiftSetup["request"] }>) {
-  if (!request) return null;
-  return (
-    <p className="m-0 text-sm">
-      Requested: {request.teamName} {request.timeLabel}, starting {dayText(request.wantedOn)}.{request.note ? ` Note: ${request.note}` : ""}{" "}
-      <Link href="/coordinate#shift-requests">Answer it on To-do</Link>
-    </p>
-  );
-}
-
-/** The agency shift the person is on (the sign-up checks use it), with Team and Shift time for those who may change it. */
-function ShiftCard({ rec, shift }: Readonly<{ rec: UserRec; shift: ShiftSetup }>) {
-  const u = rec.user;
-  const lists = shift.teams.length > 0 && shift.times.length > 0;
-  let change: React.ReactNode = null;
-  if (rec.canChange && u.active && lists) {
-    change = <ShiftPicker key={`${u.shiftTeamId}-${u.shiftTimeId}`} userId={u.id} teams={shift.teams} times={shift.times} teamId={u.shiftTeamId} timeId={u.shiftTimeId} />;
-  } else if (rec.canChange && u.active) {
-    change = (
-      <p className="m-0 text-sm text-muted">
-        Add teams and shift times in <Link href="/admin/shifts">Shift teams</Link> first.
-      </p>
-    );
-  }
-  return (
-    <Card id="shift" className="scroll-mt-24">
-      <CardTitle>Shift</CardTitle>
-      <p className="m-0">{shift.current === "No shift" ? "Not on a shift." : shift.current}</p>
-      <OpenShiftRequest request={shift.request} />
-      {change}
-    </Card>
-  );
-}
-
 /**
- * Date of hire and years of service (the earlier sign-up by years of service uses it). A deputy enters it once for
- * approval; afterward only coordinators and admins change it, here.
+ * The person's special flags, with Revoke and Grant for those who may change them. On an assistant coordinator's
+ * `own` page someone else does (owner decision 10).
  */
-function HireDateCard({ rec, request, today, now }: Readonly<{ rec: UserRec; request: { hireDate: string } | null; today: string; now: Date }>) {
-  const u = rec.user;
-  return (
-    <Card id="hire-date" className="scroll-mt-24">
-      <CardTitle>Date of hire</CardTitle>
-      <p className="m-0">{u.hireDate ? hireDateText(u.hireDate, now) : "No date of hire set. Counts as 0 years of service."}</p>
-      {request ? (
-        <p className="m-0 text-sm">
-          Entered by them for approval: {dayText(request.hireDate)}. <Link href="/coordinate#hire-date-requests">Answer it on To-do</Link>
-        </p>
-      ) : null}
-      {rec.canChange ? <EditHireDate key={u.hireDate ?? ""} userId={u.id} hireDate={u.hireDate} today={today} /> : null}
-    </Card>
-  );
-}
-
-function FlagsCard({ rec, flags }: Readonly<{ rec: UserRec; flags: Array<{ id: string; name: string }> }>) {
+function FlagsCard({ rec, flags, own }: Readonly<{ rec: UserRec; flags: Array<{ id: string; name: string }>; own: boolean }>) {
   const u = rec.user;
   const held = new Set(rec.flags.map((f) => f.qualificationId));
+  const canChange = rec.canChange && !own;
   return (
     <Card>
       <CardTitle>Special flags</CardTitle>
@@ -254,14 +202,15 @@ function FlagsCard({ rec, flags }: Readonly<{ rec: UserRec; flags: Array<{ id: s
                 <span className="font-medium">{f.name}</span>
                 <span className="text-sm text-muted">Since {dateLabel(f.grantedAt)}</span>
               </span>
-              {rec.canChange ? <RevokeFlag userId={u.id} qualificationId={f.qualificationId} label={f.name} /> : null}
+              {canChange ? <RevokeFlag userId={u.id} qualificationId={f.qualificationId} label={f.name} /> : null}
             </li>
           ))}
         </ul>
       ) : (
         <p className="m-0 text-muted">No special flags.</p>
       )}
-      {rec.canChange && u.active ? <GrantFlag userId={u.id} chooseLabel="Flag" choices={flags.filter((f) => !held.has(f.id)).map((f) => ({ id: f.id, name: f.name }))} /> : null}
+      {canChange && u.active ? <GrantFlag userId={u.id} chooseLabel="Flag" choices={flags.filter((f) => !held.has(f.id)).map((f) => ({ id: f.id, name: f.name }))} /> : null}
+      {own ? <OwnRequestNote text="Another coordinator or assistant coordinator changes your flags." /> : null}
     </Card>
   );
 }
@@ -325,11 +274,12 @@ export default async function UserPage({ params }: Readonly<Props>) {
       const rec = await userRecord(actor, tx, id, now);
       // Turning an admin off stops the API keys they made: an admin deactivating them sees which.
       const apiKeys = actor.role === "admin" && rec.user.role === "admin" && rec.user.active ? await activeApiKeysOf(actor, tx, id, now) : [];
-      const w9mode = w9Mode(await getSettings(tx));
+      const settings = await getSettings(tx);
+      const w9mode = w9Mode(settings);
       const w9 = rec.user.role === "vendor" || w9mode === "off" ? [] : await w9History(actor, tx, id);
       const vendorList = rec.user.role === "personnel" ? await vendorDirectory(actor, tx, now) : [];
       const managed = rec.user.role === "personnel" ? await managedVendorIdsOf(tx, id) : [];
-      const setup = await listShiftSetup(actor, tx);
+      const setup = await shiftChoices(tx);
       const shift = {
         teams: setup.teams.map((t) => ({ id: t.id, name: t.name })),
         times: setup.times.map((t) => ({ id: t.id, name: t.label })),
@@ -337,15 +287,17 @@ export default async function UserPage({ params }: Readonly<Props>) {
         request: await ownOpenShiftRequest(tx, id),
       };
       const hireRequest = await ownOpenHireDateRequest(tx, id);
-      return { rec, apiKeys, w9, w9mode, vendorList, managed, shift, hireRequest, ranks: (await listRanks(tx)).filter((r) => r.active), flags: (await listQualifications(actor, tx)).filter((f) => f.active) };
+      return { rec, apiKeys, w9, w9mode, addressSelfEdit: settings.staffAddressSelfEdit, vendorList, managed, shift, hireRequest, ranks: (await listRanks(tx)).filter((r) => r.active), flags: (await listQualifications(actor, tx)).filter((f) => f.active) };
     } catch (e) {
       if (e instanceof NotFoundError) return null;
       throw e;
     }
   });
   if (!data || data.rec.user.role === "vendor") notFound();
-  const { rec, apiKeys, ranks, flags, w9, w9mode, vendorList, managed, shift, hireRequest } = data;
+  const { rec, apiKeys, ranks, flags, w9, w9mode, addressSelfEdit, vendorList, managed, shift, hireRequest } = data;
   const u = rec.user;
+  // An assistant coordinator's own shift, date of hire, rank, flags and W-9 are someone else's to change (owner decision 10).
+  const own = actsAsDeputyOnOwnRecord(actor.role) && u.id === actor.userId;
 
   return (
     <div className="flex flex-col gap-4.5">
@@ -353,22 +305,22 @@ export default async function UserPage({ params }: Readonly<Props>) {
         <Link href="/admin/users">Users</Link>
       </p>
       <PageTitle>{u.name}</PageTitle>
-      {!rec.canChange ? <Notice tone="info">Only admins can change admin accounts.</Notice> : null}
+      {!rec.canChange ? <Notice tone="info">{actor.role === "assistant_coordinator" ? ASSISTANT_ACCOUNTS : "Only admins can change admin accounts."}</Notice> : null}
       <LeftAgency rec={rec} />
       <LeftOpenWork rec={rec} />
       <div className="grid items-start gap-4.5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-4.5">
-          <AccountCard rec={rec} ranks={ranks} canPickAdmin={actor.role === "admin"} />
-          <FlagsCard rec={rec} flags={flags} />
-          <ShiftCard rec={rec} shift={shift} />
-          <HireDateCard rec={rec} request={hireRequest} today={agencyDayKey(now)} now={now} />
+          <AccountCard rec={rec} ranks={ranks} roleChoices={roleChoices(actor.role)} own={own} addressLocked={own && !addressSelfEdit} />
+          <FlagsCard rec={rec} flags={flags} own={own} />
+          <ShiftCard rec={rec} shift={shift} own={own} setsShifts={isAgencyStaff(actor.role)} />
+          <HireDateCard rec={rec} request={hireRequest} today={agencyDayKey(now)} now={now} own={own} />
           {u.role === "personnel" ? <ManagedVendorsCard rec={rec} vendors={vendorList} managed={managed} /> : null}
         </div>
         {rec.canChange && u.active && u.id !== actor.userId ? <ManageCards rec={rec} today={agencyDayKey(now)} apiKeys={apiKeys} /> : null}
       </div>
       {/* Full width, always in this one place (so an upload's result survives the refresh), so a W-9 waiting for review
           sits beside Approve and Reject. */}
-      {w9mode === "off" ? null : <W9Card user={u} history={w9} today={agencyDayKey(now)} mode={w9mode} />}
+      {w9mode === "off" ? null : <W9Card user={u} history={w9} today={agencyDayKey(now)} mode={w9mode} own={own} />}
     </div>
   );
 }

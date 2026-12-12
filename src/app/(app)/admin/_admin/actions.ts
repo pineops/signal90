@@ -60,14 +60,15 @@ import { withTx } from "@/ui/shell/request";
 import type { W9RequestAudience } from "@/db/schema";
 import { parseDollars } from "../../coordinate/_coordinator/detail-input";
 import { plural } from "../../_personnel/format";
-import { act, actOutsideTx, type ActionResult } from "../../_personnel/result";
+import { act, type ActionResult } from "../../_personnel/result";
+import { agencyAct, agencyActOutsideTx } from "./session";
 import { GROUPS, PAGE_GROUPS, type GroupValues } from "./settings-groups";
 import { saveGroup } from "./settings-save";
 
 /** Server actions for the Management screens: each checks the person, calls one service and reports back. */
 
 const blank = (v: string | undefined) => (v ?? "").trim() || null;
-const STAFF_ROLES: ReadonlySet<Role> = new Set<Role>(["admin", "coordinator", "personnel"]);
+const STAFF_ROLES: ReadonlySet<Role> = new Set<Role>(["admin", "coordinator", "assistant_coordinator", "personnel"]);
 const W9_EMAIL_NEEDED = "Enter the email address where people send their W-9.";
 const W9_EMAIL_INVALID = "Enter a valid email address.";
 
@@ -94,10 +95,15 @@ export async function inviteUserAction(input: UserFields & { qualificationIds: s
   });
 }
 
-export async function updateUserAction(input: Omit<UserFields, "email"> & { id: string }): Promise<ActionResult> {
+/**
+ * `rankId` left out (an assistant coordinator's own account) keeps the rank as it is; `role` left out (no role picker)
+ * keeps the role. updateUser still checks any role sent.
+ */
+export async function updateUserAction(input: Omit<UserFields, "email" | "rankId" | "role"> & { id: string; rankId?: string; role?: Role }): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    if (!STAFF_ROLES.has(input.role)) throw new ValidationError("Choose a role.");
-    await updateUser(actor, tx, input.id, { name: input.name, phone: blank(input.phone), role: input.role, rankId: blank(input.rankId), badgeNumber: blank(input.badgeNumber) });
+    if (input.role !== undefined && !STAFF_ROLES.has(input.role)) throw new ValidationError("Choose a role.");
+    const rankId = input.rankId === undefined ? undefined : blank(input.rankId);
+    await updateUser(actor, tx, input.id, { name: input.name, phone: blank(input.phone), role: input.role, rankId, badgeNumber: blank(input.badgeNumber) });
     return { ok: true, message: "Account saved." };
   });
 }
@@ -236,21 +242,21 @@ export async function decideFlagRequestAction(input: { id: string; approve: bool
 }
 
 export async function createFlagAction(name: string): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     const q = await createQualification(actor, tx, { name });
     return { ok: true, value: q.id, message: "Flag added." };
   });
 }
 
 export async function renameFlagAction(input: { id: string; name: string }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     await renameQualification(actor, tx, input.id, { name: input.name });
     return { ok: true, message: "Renamed." };
   });
 }
 
 export async function flagActiveAction(input: { id: string; active: boolean }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     await setQualificationActive(actor, tx, input.id, input.active);
     return { ok: true, message: input.active ? "Turned on." : "Turned off. People keep it, but it is no longer offered." };
   });
@@ -263,7 +269,7 @@ export type RankChangeEffect = { name: string; added: string[]; removed: string[
 
 /** What a ladder change would do to who can fill each position type; `value` is the list as JSON. */
 export async function previewRankChangeAction(change: RankChange): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     const effects: RankChangeEffect[] = (await previewRankChange(actor, tx, change)).map(({ name, added, removed, upcomingDetails }) => ({ name, added, removed, upcomingDetails }));
     return { ok: true, value: JSON.stringify(effects) };
   });
@@ -272,7 +278,7 @@ export async function previewRankChangeAction(change: RankChange): Promise<Actio
 const RANK_DONE: Record<RankChange["kind"], string> = { move: "Order saved.", ladder: "Ladder saved.", create: "Rank added." };
 
 export async function applyRankChangeAction(change: RankChange): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     const { positions } = await applyRankChange(actor, tx, change);
     const updated = positions.length ? ` ${plural(positions.length, "position type")} updated.` : "";
     return { ok: true, message: `${RANK_DONE[change.kind]}${updated}` };
@@ -280,21 +286,21 @@ export async function applyRankChangeAction(change: RankChange): Promise<ActionR
 }
 
 export async function renameRankAction(input: { id: string; name: string }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     const r = await renameRank(actor, tx, input.id, input.name);
     return { ok: true, message: `Renamed to ${r.name}.` };
   });
 }
 
 export async function rankActiveAction(input: { id: string; active: boolean }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     const r = await setRankActive(actor, tx, input.id, input.active);
     return { ok: true, message: `${r.name} turned ${input.active ? "on" : "off"}.` };
   });
 }
 
 export async function deleteRankAction(id: string): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     const [r] = await tx.select({ name: ranksTable.name }).from(ranksTable).where(eq(ranksTable.id, id));
     await deleteRank(actor, tx, id);
     return { ok: true, message: `${r?.name ?? "Rank"} deleted.` };
@@ -314,7 +320,7 @@ function capMinutes(v: string, label: string): number | null {
 }
 
 export async function saveSeasonAction(input: SeasonFields & { id?: string }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     const v = {
       name: input.name,
       startMonthDay: input.start.trim(),
@@ -330,7 +336,7 @@ export async function saveSeasonAction(input: SeasonFields & { id?: string }): P
 }
 
 export async function deleteSeasonAction(id: string): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     await deleteSeason(actor, tx, id);
     return { ok: true, message: "Season deleted. Dates it covered have no caps until another season covers them." };
   });
@@ -341,7 +347,7 @@ export async function deleteSeasonAction(id: string): Promise<ActionResult> {
 const MANAGEMENT_GROUPS: ReadonlySet<string> = new Set<string>([...PAGE_GROUPS, "agency", "access-review"]);
 
 export async function saveSettingsAction(slug: string, values: GroupValues): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     assertCan(actor, "settings.update.rules");
     if (!MANAGEMENT_GROUPS.has(slug)) throw new ValidationError("Unknown settings group.");
     return saveGroup(actor, tx, GROUPS[slug as keyof typeof GROUPS], values);
@@ -361,7 +367,7 @@ const W9_STORAGE = { uploaded: "app", outside: "outside" } as const;
  * W-9s are kept for when they are turned back on.
  */
 export async function setW9ModeAction(input: { mode: W9Mode; email?: string }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     assertCan(actor, "settings.update.rules");
     const mode = input?.mode;
     if (!Object.hasOwn(W9_MODE_MESSAGE, mode)) throw new ValidationError("Choose Off, Uploaded in Signal 90 or Kept outside Signal 90.");
@@ -382,7 +388,7 @@ export async function setW9ModeAction(input: { mode: W9Mode; email?: string }): 
  * never puts the old choice back. Blank is refused while the choice is Kept outside Signal 90 (or Off after it).
  */
 export async function saveW9EmailAction(input: { email: string }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     assertCan(actor, "settings.update.rules");
     const stored = await getSettingsLocked(tx);
     const email = String(input?.email ?? "").trim();
@@ -404,9 +410,10 @@ export async function recordW9ReceivedAction(input: { userId: string; signedOn: 
 /** Records the W-9s of the people ticked on a request as received, all signed on one date. */
 export async function recordW9sReceivedAction(input: { requestId: string; userIds: string[]; signedOn: string }): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    const { recorded } = await recordW9sReceived(actor, tx, input?.requestId, input?.userIds, input?.signedOn);
-    if (recorded === 0) return { ok: true, message: "Nothing recorded: everyone ticked is already on file." };
-    return { ok: true, message: `${plural(recorded, "W-9", "W-9s")} recorded as received. They were told.` };
+    const { recorded, skipped } = await recordW9sReceived(actor, tx, input?.requestId, input?.userIds, input?.signedOn);
+    const own = skipped.length ? ` Yours was not recorded. ${skipped[0].reason}` : "";
+    if (recorded === 0) return { ok: true, message: skipped.length ? `Nothing recorded.${own}` : "Nothing recorded: everyone ticked is already on file." };
+    return { ok: true, message: `${plural(recorded, "W-9", "W-9s")} recorded as received. They were told.${own}` };
   });
 }
 
@@ -423,9 +430,9 @@ export async function removeReceivedW9Action(input: { w9Id: string; reason: stri
  * change commits first, with a recorded removal of each stored object; the objects are then removed at once where
  * possible, and any that fail are tried again every 15 minutes until removed.
  */
-export async function deleteStoredW9FilesAction(): Promise<ActionResult> {
-  return actOutsideTx(async (actor) => {
-    const done = await withTx((tx) => deleteStoredW9Files(actor, tx));
+export async function deleteStoredW9FilesAction(input: { zipChecked: boolean }): Promise<ActionResult> {
+  return agencyActOutsideTx(async (actor) => {
+    const done = await withTx((tx) => deleteStoredW9Files(actor, tx, { zipChecked: input?.zipChecked }));
     const { pending } = await removeStoredObjects(done.removals);
     if (done.count === 0) return { ok: true, message: "No stored W-9 files are left." };
     const later = pending ? ` ${plural(pending, "stored file")} could not be removed yet; Signal 90 keeps trying.` : "";
@@ -437,7 +444,7 @@ export async function deleteStoredW9FilesAction(): Promise<ActionResult> {
 
 /** One agency switch: Email or Push of one notification type for one recipient group. */
 export async function setAgencyChannelAction(input: { type: string; group: string; channel: string; on: boolean }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     if (input.channel !== "email" && input.channel !== "push") throw new ValidationError("Choose email or push.");
     if (typeof input.on !== "boolean") throw new ValidationError("Choose on or off.");
     await saveAgencyNotifications(actor, tx, { [input.type]: { [input.group]: { [input.channel]: input.on } } });
@@ -463,21 +470,21 @@ function list(slug: string) {
 }
 
 export async function listCreateAction(input: { list: string; name: string }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     await list(input.list).create(actor, tx, { name: input.name });
     return { ok: true, message: "Added." };
   });
 }
 
 export async function listRenameAction(input: { list: string; id: string; name: string }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     await list(input.list).update(actor, tx, input.id, { name: input.name });
     return { ok: true, message: "Renamed." };
   });
 }
 
 export async function listActiveAction(input: { list: string; id: string; active: boolean }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     await list(input.list).setActive(actor, tx, input.id, input.active);
     return { ok: true, message: input.active ? "Turned on." : "Turned off. Records that use it keep it." };
   });
@@ -487,7 +494,7 @@ export async function listActiveAction(input: { list: string; id: string; active
 
 /** `differential` is dollars an hour as typed ("25" or "25.50"); blank is $0. */
 export async function savePositionTypeAction(input: Omit<PositionTypeInput, "rateDifferentialCents"> & { id?: string; differential: string }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     const v: PositionTypeInput = {
       name: input.name,
       eligibleRankIds: input.eligibleRankIds,
@@ -503,14 +510,14 @@ export async function savePositionTypeAction(input: Omit<PositionTypeInput, "rat
 }
 
 export async function deletePositionTypeAction(id: string): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     await deletePositionType(actor, tx, id);
     return { ok: true, message: "Position type deleted." };
   });
 }
 
 export async function positionActiveAction(input: { id: string; active: boolean }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     await setPositionTypeActive(actor, tx, input.id, input.active);
     return { ok: true, message: input.active ? "Turned on." : "Turned off. Existing details keep it." };
   });
@@ -543,7 +550,7 @@ export async function presetActiveAction(input: { id: string; active: boolean })
 // Agency logo
 
 export async function removeLogoAction(): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     await removeAgencyLogo(actor, tx);
     return { ok: true, message: "Logo removed." };
   });
@@ -552,7 +559,7 @@ export async function removeLogoAction(): Promise<ActionResult> {
 // Access review
 
 export async function startReviewAction(): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     const r = await startAccessReview(tx, new Date(), actor);
     if (!r) throw new ValidationError("A review is already open. Finish it first.");
     return { ok: true, message: "Access review started. Decide each account below." };
@@ -561,11 +568,11 @@ export async function startReviewAction(): Promise<ActionResult> {
 
 /** The Keep all (or Keep selected) confirm step, as JSON in `value`. */
 export async function planKeepAction(itemIds: string[]): Promise<ActionResult> {
-  return act(async (actor, tx) => ({ ok: true, value: JSON.stringify(await planKeepItems(actor, tx, itemIds)) }));
+  return agencyAct(async (actor, tx) => ({ ok: true, value: JSON.stringify(await planKeepItems(actor, tx, itemIds)) }));
 }
 
 export async function keepItemsAction(itemIds: string[], include: string[]): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     const r = await keepAccessReviewItems(actor, tx, itemIds, include);
     const left = r.excluded ? ` ${plural(r.excluded, "account was", "accounts were")} left to decide one by one.` : "";
     return { ok: true, message: `Kept ${plural(r.kept, "account")}.${left}` };
@@ -574,14 +581,14 @@ export async function keepItemsAction(itemIds: string[], include: string[]): Pro
 
 /** Needs change, made in place: role, rank and flags change under the usual rules, and the item is recorded as Changed. */
 export async function reviewChangeAction(itemId: string, input: ReviewChangeInput): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     await changeThroughReview(actor, tx, itemId, input);
     return { ok: true, message: "Changed and recorded." };
   });
 }
 
 export async function decideReviewItemAction(input: { itemId: string; decision: ReviewDecision; note: string; lastDay?: string }): Promise<ActionResult> {
-  return act(async (actor, tx) => {
+  return agencyAct(async (actor, tx) => {
     await decideAccessReviewItem(actor, tx, input.itemId, { decision: input.decision, note: input.note.trim() || undefined, lastDay: input.lastDay });
     return { ok: true, message: input.decision === "deactivate" ? "Recorded. The account is turned off and their sign-ups after the last day are removed." : "Recorded." };
   });

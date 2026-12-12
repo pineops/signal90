@@ -132,3 +132,11 @@ describe("vendor managers (owner decision 2026-11-27)", () => {
     expect(navFor("vendor", { manager: true }).staff).toEqual([]);
   });
 });
+
+describe("assistant coordinator sections", () => {
+  test("an assistant coordinator has the staff sections, no Outbox unless asked", () => {
+    const nav = navFor("assistant_coordinator");
+    expect(nav.staff.map((i) => i.label)).toEqual(["To-do", "Payments", "Vendors", "Reports", "Management"]);
+    expect(nav.home).toBe("/home");
+  });
+});

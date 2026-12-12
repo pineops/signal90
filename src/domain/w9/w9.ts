@@ -4,6 +4,7 @@ import { auditLog, files, invoices, users, vendors, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { ownRecord, recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
+import { assertNotOwnRecord } from "@/domain/auth/roles";
 import { NotFoundError, ValidationError } from "@/domain/errors";
 import { putFile, recordFile, type StoredObject } from "@/domain/files/files";
 import { emit } from "@/domain/notifications/notify";
@@ -208,6 +209,9 @@ function reviewPatch(input: W9Review, now: Date): Partial<W9Row> {
   return { status: "rejected", rejectReason: reason };
 }
 
+/** An assistant coordinator's own W-9 is reviewed or recorded by someone else (owner decision 10). */
+export const OWN_W9_REVIEW = "A coordinator or another assistant coordinator reviews your W-9.";
+
 /**
  * Approves a pending W-9 with its signature date, or rejects it with a reason. The person is told either way (a
  * rejection says why and what to do next, by mode: upload a new one, or send it to the W-9 email). Audited with before
@@ -218,6 +222,7 @@ export async function reviewW9(actor: Actor, tx: Tx, w9Id: string, input: W9Revi
   await assertW9sInUse(tx);
   const [w9] = typeof w9Id === "string" ? await tx.select().from(w9s).where(eq(w9s.id, w9Id)).for("update") : [];
   if (!w9) throw new NotFoundError("W-9 not found.");
+  assertNotOwnRecord(actor, w9.userId, OWN_W9_REVIEW);
   if (w9.status !== "pending") throw new ValidationError("This W-9 was already reviewed.");
   if (!w9.current) throw new ValidationError("A newer W-9 replaced this one, so it cannot be reviewed.");
   const patch = reviewPatch(input, now);

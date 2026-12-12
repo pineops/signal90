@@ -111,6 +111,12 @@ export async function canceledWithJob(tx: Tx, rows: Array<{ id: string; status: 
 type Ending = { by: string | null; at: Date; reason: string | null };
 export type HistoryEntry = { label: string; active: boolean; ended: Ending | null };
 
+/** How a vendor restriction's removal from a future detail starts its stored removal reason; the restriction's reason follows. */
+export const RESTRICTED_REMOVAL = "Restricted: ";
+
+/** Whether a row was removed by a vendor restriction, whose reason the restricted person is not told. */
+export const isRestrictionRemoval = (removalReason: string | null): boolean => removalReason?.startsWith(RESTRICTED_REMOVAL) ?? false;
+
 /** Whether a row's stored removal reason is a personnel marker (a suspension or a departure) only staff may read. */
 export const isPersonnelRemoval = (removalReason: string | null): boolean => removalReason === SUSPENSION_REMOVAL_REASON || removalReason === LEFT_THE_AGENCY;
 

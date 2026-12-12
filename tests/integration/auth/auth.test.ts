@@ -1091,7 +1091,7 @@ describe("authentication", () => {
   describe("sign-in codes per role", () => {
     const codes = (o: Partial<Record<"coordinator" | "personnel" | "vendor", boolean>>) => ({
       ...DEFAULT_SETTINGS.security,
-      signInCodes: { admin: true as const, coordinator: true, personnel: true, vendor: true, ...o },
+      signInCodes: { admin: true as const, coordinator: true, assistant_coordinator: true, personnel: true, vendor: true, ...o },
     });
     const authWith = (security: ReturnType<typeof codes>) => createAuth({ db: get().db, emailSender: { send: (m) => getEmailSender().send(m) }, security });
     let vendorId: string;
@@ -1108,7 +1108,7 @@ describe("authentication", () => {
     }
 
     test("every role needs a code by default, admins included", () => {
-      expect(DEFAULT_SETTINGS.security.signInCodes).toEqual({ admin: true, coordinator: true, personnel: true, vendor: true });
+      expect(DEFAULT_SETTINGS.security.signInCodes).toEqual({ admin: true, coordinator: true, assistant_coordinator: true, personnel: true, vendor: true });
     });
 
     for (const role of ["coordinator", "personnel", "vendor"] as const) {
@@ -1195,10 +1195,10 @@ describe("authentication", () => {
       );
       await expect(db.transaction((tx) => updateSettings(coordinator, tx, { security: { signInCodes: { personnel: false } } }))).rejects.toBeInstanceOf(ForbiddenError);
       const out = await db.transaction((tx) => updateSettings(admin, tx, { security: { signInCodes: { personnel: false } } }));
-      expect(out.security.signInCodes).toEqual({ admin: true, coordinator: true, personnel: false, vendor: true });
+      expect(out.security.signInCodes).toEqual({ admin: true, assistant_coordinator: true, coordinator: true, personnel: false, vendor: true });
       const [entry] = await db.select().from(auditLog).where(and(eq(auditLog.action, "settings.sign_in_codes"), eq(auditLog.actorUserId, a.id)));
-      expect(entry.before).toEqual({ signInCodes: { admin: true, coordinator: true, personnel: true, vendor: true } });
-      expect(entry.after).toEqual({ signInCodes: { admin: true, coordinator: true, personnel: false, vendor: true } });
+      expect(entry.before).toEqual({ signInCodes: { admin: true, assistant_coordinator: true, coordinator: true, personnel: true, vendor: true } });
+      expect(entry.after).toEqual({ signInCodes: { admin: true, assistant_coordinator: true, coordinator: true, personnel: false, vendor: true } });
       await db.transaction((tx) => updateSettings(admin, tx, { security: { signInCodes: { personnel: true } } }));
     });
   });

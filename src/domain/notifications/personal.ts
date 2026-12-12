@@ -1,8 +1,11 @@
 import type { Actor } from "../actor";
 import { isVendorManager } from "../auth/policy";
-import type { NotificationType } from "./types";
+import { isStaff } from "../auth/roles";
+import { CATALOG, channelsFor, groupOfRole, isW9Alert, type Category } from "./catalog";
+import { isNotificationType, type NotificationType } from "./types";
 
-export type PersonalAlertType = { type: NotificationType; label: string };
+/** One alert on a person's own Alerts list. Staff lists carry the catalog category the page groups them under. */
+export type PersonalAlertType = { type: NotificationType; label: string; category?: Category };
 
 /** The alerts everyone who works details can get, as their own Alerts list names them. */
 const WORK_ALERTS: PersonalAlertType[] = [
@@ -31,14 +34,45 @@ const WORK_ALERTS: PersonalAlertType[] = [
   { type: "message.received", label: "You get a message" },
 ];
 
-/** Vendor request alerts: coordinators, admins and a vendor's managers receive them (owner decision 2026-11-27). */
+/** Vendor request alerts: staff and a vendor's managers receive them (owner decision 2026-11-27). */
 const VENDOR_REQUEST_ALERTS: PersonalAlertType[] = [
   { type: "vendor.request_submitted", label: "A vendor sends a detail request" },
   { type: "vendor.request_edited", label: "A vendor changes a request or detail" },
 ];
 
-/** The alert types a person can switch email and push for on their own Alerts list: the ones they can receive. */
-export function personalAlertTypes(actor: Actor): PersonalAlertType[] {
-  const getsVendorRequests = actor.role === "coordinator" || actor.role === "admin" || isVendorManager(actor);
-  return getsVendorRequests ? [...WORK_ALERTS, ...VENDOR_REQUEST_ALERTS] : WORK_ALERTS;
+/** The alerts about a person's own work: a deputy's list and the vendor request alerts, as 0.18.0 listed them. */
+export const OWN_WORK_TYPES: ReadonlySet<NotificationType> = new Set([...WORK_ALERTS, ...VENDOR_REQUEST_ALERTS].map((t) => t.type));
+
+/**
+ * Every type an emit can mark as someone's own work (`ownWork`), which then also goes out under the deputy switch:
+ * the own-work set and the alerts about a staff member's own invoice, message or ops plan.
+ */
+export const SENT_AS_OWN_WORK: ReadonlySet<NotificationType> = new Set<NotificationType>([...OWN_WORK_TYPES, "invoice.email_failed", "message.ack_reminder", "ops_plan.agreed"]);
+
+/** Emitted `mandatory` at every call site, so a personal choice never applies: not on a staff list. */
+const ALWAYS_SENT: ReadonlySet<NotificationType> = new Set<NotificationType>(["assignment.assigned", "assignment.removed"]);
+
+/**
+ * Every alert a staff member can switch, in catalog order: what their own group gets, and what the deputy group gets,
+ * since they work details too. Never in-app-only, email-only, unused or always-sent alerts, and never W-9 alerts while
+ * the agency does not use W-9s.
+ */
+function staffAlertTypes(actor: Actor, w9s: boolean): PersonalAlertType[] {
+  const group = groupOfRole(actor.role);
+  return Object.entries(CATALOG).flatMap(([key, entry]) => {
+    if (!isNotificationType(key) || entry.inAppOnly || entry.emailOnly || entry.unused || entry.locked || ALWAYS_SENT.has(key)) return [];
+    if (!w9s && isW9Alert(key)) return [];
+    if (channelsFor(entry, group).length === 0 && channelsFor(entry, "personnel").length === 0) return [];
+    return [{ type: key, label: entry.label, category: entry.category }];
+  });
+}
+
+/**
+ * The alert types a person can switch email and push for on their own Alerts list: the ones they can receive. Staff
+ * choose every alert their group or the deputy group gets (owner decision 18); deputies and vendor managers keep the
+ * 0.18.0 lists.
+ */
+export function personalAlertTypes(actor: Actor, opts: { w9s: boolean }): PersonalAlertType[] {
+  if (isStaff(actor.role)) return staffAlertTypes(actor, opts.w9s);
+  return isVendorManager(actor) ? [...WORK_ALERTS, ...VENDOR_REQUEST_ALERTS] : WORK_ALERTS;
 }

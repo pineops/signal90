@@ -1,4 +1,5 @@
 import { assertCan } from "@/domain/auth/policy";
+import { assertAgencyStaff } from "@/domain/auth/roles";
 import { agencyDayKey } from "@/domain/time/agency-time";
 import { w9FilesZip } from "@/domain/w9/stored-files";
 import { apiHandler } from "@/lib/api/handler";
@@ -17,6 +18,7 @@ export const dynamic = "force-dynamic";
  * is left out of the zip.
  */
 export const GET = apiHandler(routes["GET /w9/files"], ({ actor, run }) => {
+  assertAgencyStaff(actor);
   assertCan(actor, "w9.review");
   const zip = w9FilesZip(actor, run);
   const written = streamFrom((emit) => writeZip(zip.entries, emit)).getReader();

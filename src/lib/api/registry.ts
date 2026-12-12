@@ -85,7 +85,7 @@ const bulkAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("flag_add"), qualificationId: text }),
   z.object({ kind: z.literal("flag_remove"), qualificationId: text }),
   z.object({ kind: z.literal("rank"), rankId: z.string().nullable(), reason: text }),
-  z.object({ kind: z.literal("role"), role: z.enum(["personnel", "coordinator", "admin"]), reason: text }),
+  z.object({ kind: z.literal("role"), role: z.enum(["personnel", "assistant_coordinator", "coordinator", "admin"]), reason: text }),
   z.object({ kind: z.literal("password_reset") }),
   z.object({ kind: z.literal("resend_invite") }),
   z.object({ kind: z.literal("shift"), shiftTeamId: z.string().nullable(), shiftTimeId: z.string().nullable() }),
@@ -219,13 +219,15 @@ export const routes = define({
   "GET /agency/notifications": {
     tag: "Agency",
     summary: "The agency's notification switches",
-    description: "Coordinators and admins. `channels` maps a notification type to a recipient group (vendor, personnel, staff) to `{ email, push }`; anything missing is on.",
+    description:
+      "Coordinators and admins. `channels` maps a notification type to a recipient group (vendor, personnel, assistant, coordinator, admin) to `{ email, push }`; anything missing is on. Kept for older callers: a read-only `staff` value per type, for each channel a staff group has a stored switch for. It is on only when every staff group that gets that channel for the type has it on, and off when any one of them is off. Off does not mean staff alerts are stopped: each staff group whose own switch is on still gets them. The staff group switches (assistant, coordinator, admin) are what the agency uses; read those, not `staff`.",
     response: z.object({ channels: anything("Type, then group, then channel.") }),
   },
   "PATCH /agency/notifications": {
     tag: "Agency",
     summary: "Turn notification switches on or off",
-    description: "Coordinators and admins. Only the switches sent change. Locked types (sign-in codes, invitations, password reset, the invoice to the vendor, the test email) cannot be turned off. While the agency does not use W-9s, a request that sets a W-9 switch is refused and nothing changes.",
+    description:
+      "Coordinators and admins. Groups: vendor, personnel, assistant, coordinator, admin. Only the switches sent change. Kept for older callers: `staff` is still accepted and sets every staff group (assistant, coordinator, admin) the type has. A `staff` channel sent alone for a type always applies to every staff group the type has, even when it equals what a read gives. Sent next to a staff group's value for the same channel, a `staff` channel equal to what a read gives is ignored, so a read sent back changes nothing, and a read with only `staff` changed applies it. A staff group sent with it that differs from both what is stored and `staff` is refused (400), and so is `staff` on a type no staff group gets. The reply has the same read-only `staff` value as a read. Locked types (sign-in codes, invitations, password reset, the invoice to the vendor, the test email) cannot be turned off. While the agency does not use W-9s, a request that sets a W-9 switch is refused and nothing changes.",
     body: z.object({ channels: z.record(z.string(), z.record(z.string(), z.object({ email: z.boolean().optional(), push: z.boolean().optional() }))) }),
     response: z.object({ channels: anything("Type, then group, then channel.") }),
   },
@@ -365,7 +367,7 @@ export const routes = define({
   "POST /assignments/{id}/remove": {
     tag: "Jobs",
     summary: "Take a person off a detail",
-    description: "Coordinators and admins, and vendor managers for their vendors, with a comment the person sees.",
+    description: "Staff, and vendor managers for their vendors, with a comment the person sees. Only a coordinator or admin takes an assistant coordinator off a detail: otherwise 403.",
     body: z.object({ comment: text }),
     response: record("The assignment."),
   },
@@ -589,15 +591,16 @@ export const routes = define({
     tag: "Users",
     summary: "Invite a user",
     description:
-      "Optional `shiftTeamId` and `shiftTimeId` put a staff member on an agency shift: give both or neither. Vendor accounts have no shift. `useAgencyAddress: true` copies the agency's address into a staff member's mailing address once; left out, the address starts blank.",
-    body: z.object({ email: text, name: text, phone: z.string().nullable().default(null), role: z.enum(["admin", "coordinator", "personnel", "vendor"]), rankId: z.string().nullable().default(null), badgeNumber: z.string().nullable().default(null), qualificationIds: ids.optional(), shiftTeamId: z.string().nullable().optional(), shiftTimeId: z.string().nullable().optional(), useAgencyAddress: z.boolean().optional() }),
+      "Optional `shiftTeamId` and `shiftTimeId` put a staff member on an agency shift: give both or neither. Vendor accounts have no shift. `useAgencyAddress: true` copies the agency's address into a staff member's mailing address once; left out, the address starts blank. `role` is `admin`, `coordinator`, `assistant_coordinator`, `personnel` or `vendor`. An assistant coordinator can create only deputy accounts (`personnel`); any other role is 403.",
+    body: z.object({ email: text, name: text, phone: z.string().nullable().default(null), role: z.enum(["admin", "coordinator", "assistant_coordinator", "personnel", "vendor"]), rankId: z.string().nullable().default(null), badgeNumber: z.string().nullable().default(null), qualificationIds: ids.optional(), shiftTeamId: z.string().nullable().optional(), shiftTimeId: z.string().nullable().optional(), useAgencyAddress: z.boolean().optional() }),
     response: record("The user."),
     status: 201,
   },
   "PATCH /users/{id}": {
     tag: "Users",
     summary: "Change a user",
-    body: z.object({ name: text, phone: z.string().nullable(), role: z.enum(["admin", "coordinator", "personnel", "vendor"]), rankId: z.string().nullable(), badgeNumber: z.string().nullable(), mailingAddress: z.string().nullable() }).partial(),
+    description: "An assistant coordinator can change only deputy, assistant coordinator and vendor login accounts, and cannot change a role: otherwise 403.",
+    body: z.object({ name: text, phone: z.string().nullable(), role: z.enum(["admin", "coordinator", "assistant_coordinator", "personnel", "vendor"]), rankId: z.string().nullable(), badgeNumber: z.string().nullable(), mailingAddress: z.string().nullable() }).partial(),
     response: record("The user."),
   },
   "POST /users/bulk/preview": {
@@ -612,7 +615,7 @@ export const routes = define({
     tag: "Users",
     summary: "Change many users at once",
     description:
-      "Coordinators and admins, up to 500 people. Add or remove a special flag, change the rank or role (with a reason), send a password reset email or resend the invite. Each person changes in a transaction of their own; people the change does not apply to, or a rule blocks, are skipped with the reason. Every change is audited per person under one `bulkId`. Changing to or from admin is admins only; nobody changes their own role; the last admin stays.",
+      "Coordinators and admins, up to 500 people. Add or remove a special flag, change the rank or role (with a reason), send a password reset email or resend the invite. Each person changes in a transaction of their own; people the change does not apply to, or a rule blocks, are skipped with the reason. Every change is audited per person under one `bulkId`. Changing to or from admin is admins only; nobody changes their own role; the last admin stays. Assistant coordinators change only deputy and assistant coordinator accounts and no roles.",
     body: z.object({ ids, action: bulkAction }),
     response: anything("`bulkId`, the people `changed` and the people `skipped` with the reason."),
   },

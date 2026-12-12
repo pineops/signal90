@@ -9,7 +9,7 @@
  * buildDemoData is pure (rows with catalog names); loadDemoData writes them into a database that already has the
  * built-in seed (ranks, position and detail types, payment methods).
  */
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import type { Db, Tx } from "./client";
 import {
@@ -245,6 +245,8 @@ export function buildDemoData(today: Date): DemoData {
   const suspended = personnel.at(-5)!; // a Posse member
   suspended.suspensionReason = "Administrative review";
   suspended.suspendedUntil = new Date(today.getTime() + 20 * DAY);
+  // Added after everyone else, so nobody else's W-9 below changes.
+  person("Jordan Practice", PRACTICE_USER_EMAILS.assistant_coordinator, "assistant_coordinator", "Deputy Sheriff", 6);
 
   // W-9s: everyone who works details has an approved one, signed in January this year (a few last year, which a vendor
   // that needs this year's flags). Two newer uploads wait for review and one was not approved, for the To-do and Profile.
@@ -672,9 +674,15 @@ export function buildDemoData(today: Date): DemoData {
     rateMinCents: 4000,
     rateMaxCents: 9500,
     // The agency switched push off for detail changes to deputies, and email off for new messages to staff.
-    notificationChannels: { "job.changed": { personnel: { push: false } }, "message.received": { staff: { email: false } } },
+    notificationChannels: { "job.changed": { personnel: { push: false } }, "message.received": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } },
   };
   return d;
+}
+
+/** Stores a demo W-9's stand-in file and records the W-9. */
+async function insertDemoW9(tx: Tx, w: DemoW9): Promise<void> {
+  const file = await storeFile("system", tx, { kind: "w9", filename: "W-9.pdf", contentType: "application/pdf", body: demoW9Pdf(), ownerUserId: w.userId }, { only: "pdf" });
+  await tx.insert(w9s).values({ ...w, fileId: file.id, reviewedAt: w.status === "pending" ? null : w.uploadedAt });
 }
 
 /**
@@ -743,14 +751,41 @@ export async function loadDemoData(tx: Tx, data: DemoData): Promise<void> {
     await tx.insert(opsPlanVersions).values({ opsPlanId: plan.id, fileId: file.id, ...version });
   }
   // Sequential: each W-9 file is stored and recorded in this transaction.
-  for (const w of data.w9s) {
-    const file = await storeFile("system", tx, { kind: "w9", filename: "W-9.pdf", contentType: "application/pdf", body: demoW9Pdf(), ownerUserId: w.userId }, { only: "pdf" }); // NOSONAR: files stored in one transaction
-    await tx.insert(w9s).values({ ...w, fileId: file.id, reviewedAt: w.status === "pending" ? null : w.uploadedAt });
-  }
+  for (const w of data.w9s) await insertDemoW9(tx, w); // NOSONAR: files stored in one transaction
   if (data.audit.length) await tx.insert(auditLog).values(data.audit.map((a) => ({ ...a, reason: a.reason ?? null, before: a.before ?? null, after: a.after ?? null })));
   const [row] = await tx.select({ id: settingsTable.id }).from(settingsTable).limit(1);
   if (row) await tx.update(settingsTable).set({ value: data.settings }).where(eq(settingsTable.id, row.id));
   else await tx.insert(settingsTable).values({ value: data.settings });
+}
+
+/**
+ * Adds each practice account missing from a database that already has demo data (a practice role added in a later
+ * release), with the role, rank, name and W-9 the demo seed gives it, and returns how many it added. A W-9 the seed
+ * reviewed is credited to the same demo reviewer when that account exists. Nothing else changes. Run it in the
+ * database's own mode (the W-9 files go to its storage).
+ */
+export async function ensurePracticeUsers(db: Db, today: Date = new Date()): Promise<number> {
+  const emails = Object.values(PRACTICE_USER_EMAILS);
+  return db.transaction(async (tx) => {
+    const existing = await tx.select({ id: users.id, email: users.email }).from(users).where(inArray(users.email, emails));
+    const have = new Map(existing.map((u) => [u.email, u.id]));
+    const data = buildDemoData(today);
+    const missing = data.users.filter((u) => emails.includes(u.email) && !have.has(u.email));
+    if (!missing.length) return 0;
+    const rankId = new Map((await tx.select().from(ranks)).map((r) => [r.name, r.id]));
+    const qualId = new Map((await tx.select().from(qualifications)).map((q) => [q.name, q.id]));
+    // As in loadDemoData: only the users table's columns are written.
+    await tx.insert(users).values(missing.map((u) => ({ ...u, rankId: u.rank ? rankId.get(u.rank) : null })));
+    const quals = missing.flatMap((u) => u.qualifications.map((q) => ({ userId: u.id, qualificationId: qualId.get(q)! })));
+    if (quals.length) await tx.insert(userQualifications).values(quals);
+    // The demo data's ids are new except for the accounts just added: a reviewer already here is found by email.
+    const emailOf = new Map(data.users.map((u) => [u.id, u.email]));
+    const added = new Set(missing.map((u) => u.id));
+    const reviewerId = (id: string | null) => (id && (added.has(id) ? id : have.get(emailOf.get(id) ?? ""))) || null;
+    // Sequential: each W-9 file is stored and recorded in this transaction.
+    for (const w of data.w9s.filter((r) => added.has(r.userId))) await insertDemoW9(tx, { ...w, reviewedBy: reviewerId(w.reviewedBy) }); // NOSONAR: files stored in one transaction
+    return missing.length;
+  });
 }
 
 /** The built-in seed, then the demo data for `today`, on `db`. Run it in the mode whose storage should hold the files. */
