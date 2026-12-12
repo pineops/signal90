@@ -22,16 +22,22 @@ export const GET = apiHandler(routes["GET /w9/files"], ({ actor, run }) => {
   assertCan(actor, "w9.review");
   const zip = w9FilesZip(actor, run);
   const written = streamFrom((emit) => writeZip(zip.entries, emit)).getReader();
-  // Pulled one read at a time (no read-ahead): the end is reached only when the response asks past the last bytes.
+  // Pulled one read at a time (no read-ahead): the end is reached only when the response asks past the last bytes. A
+  // cancel ends a read still waiting as done too, so a canceled download is never recorded as finished.
+  let canceled = false;
   const body = new ReadableStream<Uint8Array>(
     {
       async pull(out) {
         const next = await written.read();
+        if (canceled) return;
         if (!next.done) return out.enqueue(next.value);
         await zip.finished();
         out.close();
       },
-      cancel: (reason) => written.cancel(reason),
+      cancel: (reason) => {
+        canceled = true;
+        return written.cancel(reason);
+      },
     },
     { highWaterMark: 0 },
   );

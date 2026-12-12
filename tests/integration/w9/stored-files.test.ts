@@ -394,6 +394,37 @@ describe("stored W-9 files when kept outside", () => {
     expect(await finishedDownloads()).toHaveLength(before);
   });
 
+  test("a download canceled while the server waits on a file is not recorded as finished", async () => {
+    await stored(await person("Drew Waiting"), pdf("waiting one"), "2026-04-02");
+    await stored(await person("Emery Waiting"), pdf("waiting two"), "2026-04-03");
+    await mode("outside");
+    const before = (await finishedDownloads()).length;
+    // Storage answers the first file read and holds every later one until released, so the next read stays waiting.
+    const store = getStorage();
+    const real = store.get.bind(store);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let gets = 0;
+    const slow = vi.spyOn(store, "get").mockImplementation(async (key) => {
+      if (++gets > 1) await held;
+      return real(key);
+    });
+    try {
+      const res = await call(w9FilesGet, "/api/v1/w9/files", { headers: bearer(await sessionToken(get().db, coord.userId)) });
+      const reader = res.body!.getReader();
+      const timeout = () => new Promise<"waiting">((resolve) => setTimeout(() => resolve("waiting"), 300));
+      // Read until a read waits on the held file.
+      while ((await Promise.race([reader.read(), timeout()])) !== "waiting");
+      await reader.cancel();
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await finishedDownloads()).toHaveLength(before);
+    } finally {
+      release();
+      slow.mockRestore();
+    }
+  });
+
   test("delete is refused until the person says they opened the downloaded zip and checked it, and that is audited", async () => {
     await stored(await person("Morgan Checked"), pdf("checked"), "2026-05-01");
     await mode("outside");
