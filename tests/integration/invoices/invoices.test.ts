@@ -7,7 +7,7 @@ import { useTestDb } from "../../setup/test-db";
 import { setupFixture } from "../assignments/helpers";
 import { assignments, auditLog, invoices, jobs, paymentMethods, users, vendorLocations, vendors } from "@/db/schema";
 import { buildInvoicePdfData, createInvoice, formatInvoiceNumber, W9_ADDRESS_NOTE } from "@/domain/invoices/invoices";
-import { updateSettings } from "@/domain/settings/settings";
+import { getSettings, updateSettings } from "@/domain/settings/settings";
 import { renderInvoicePdf } from "@/lib/pdf/invoice-pdf";
 import { storeFile } from "@/domain/files/files";
 import { createLocalStorage } from "@/lib/storage/local";
@@ -128,6 +128,27 @@ describe("invoices", () => {
     } finally {
       await db.update(vendors).set({ minimumBillableMinutes: null }).where(eq(vendors.id, fx.vendorId));
       await db.transaction((tx) => updateSettings(fx.coord, tx, { minimumBillableMinutes: 240 }));
+    }
+  });
+
+  test("an invoice billed before the minimum was kept shows the note only when rounding alone cannot explain its time", async () => {
+    const { db } = get();
+    const note = (id: string) => db.transaction(async (tx) => (await buildInvoicePdfData(tx, id, storage)).minimumApplied);
+    // 61 minutes billed as 2 hours, which 60-minute rounding gives with no minimum; the agency now rounds to 15.
+    const { a } = await mkAssignment({ actualStartAt: agencyInstant(2035, 3, 4, 17, 0), actualEndAt: agencyInstant(2035, 3, 4, 18, 1) });
+    const rounded = await db.transaction((tx) => createInvoice(tx, { assignmentId: a.id, minutes: 300, rateCents: 7000, status: "sent" }));
+    await db.update(invoices).set({ minutes: 120, totalCents: 14000 }).where(eq(invoices.id, rounded.id));
+    // One hour billed as 4: more than any rounding step adds, so a minimum raised it.
+    const { a: b } = await mkAssignment({ actualStartAt: agencyInstant(2035, 3, 5, 17, 0), actualEndAt: agencyInstant(2035, 3, 5, 18, 0) });
+    const raised = await db.transaction((tx) => createInvoice(tx, { assignmentId: b.id, minutes: 240, rateCents: 7000, status: "sent" }));
+    const before = await db.transaction((tx) => getSettings(tx));
+    await db.transaction((tx) => updateSettings(fx.coord, tx, { hourRoundingMinutes: 15, minimumBillableMinutes: 120 }));
+    try {
+      expect((await db.select().from(invoices).where(eq(invoices.id, rounded.id)))[0].minimumAppliedMinutes).toBeNull();
+      expect(await note(rounded.id)).toBe(false);
+      expect(await note(raised.id)).toBe(true);
+    } finally {
+      await db.transaction((tx) => updateSettings(fx.coord, tx, { hourRoundingMinutes: before.hourRoundingMinutes, minimumBillableMinutes: before.minimumBillableMinutes }));
     }
   });
 

@@ -3,9 +3,9 @@ import { eq } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, files, invoices, jobs, paymentMethods, users, vendorLocations, vendors } from "@/db/schema";
 import { recordAudit } from "@/domain/audit/audit";
-import { invoiceTotal, resolveMinimum, roundMinutes } from "@/domain/billing/rules";
+import { invoiceTotal, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError } from "@/domain/errors";
-import { getSettings, type AgencySettings } from "@/domain/settings/settings";
+import { getSettings, MAX_HOUR_ROUNDING_MINUTES, type AgencySettings } from "@/domain/settings/settings";
 import { minutesBetween } from "@/domain/time/agency-time";
 import type { Cents, Minutes } from "@/domain/types";
 import type { InvoicePdfData } from "@/lib/pdf/invoice-pdf";
@@ -114,9 +114,9 @@ export async function invoiceParties(
 
 /**
  * The minimum an invoice shows and whether its "minimum applied" note shows. An invoice billed since 0.19.0 keeps the
- * minimum that raised its time, so later changes to the minimums or the rounding never change what it says. An older
- * one works it out: billed time above the worked time rounded by today's setting was raised to the minimum in force
- * when it was billed, so it is that minimum.
+ * minimum that raised its time, so later changes to the minimums or the rounding never change what it says. For an
+ * older one the rounding it was billed under is unknown, so the note shows only when rounding alone could not explain
+ * the billed time: at least the largest rounding step above the worked time. That billed time is then the minimum.
  */
 function invoiceMinimum(
   inv: Invoice,
@@ -129,9 +129,8 @@ function invoiceMinimum(
     const applied = !lateCancel && inv.minimumAppliedMinutes > 0;
     return { minimumMinutes: applied ? inv.minimumAppliedMinutes : (inv.minimumOverrideMinutes ?? resolved()), minimumApplied: applied };
   }
-  const raisedToMinimum = !lateCancel && inv.minutes > roundMinutes(workedMinutes, ctx.settings.hourRoundingMinutes);
-  const minimumMinutes = inv.minimumOverrideMinutes ?? (raisedToMinimum ? inv.minutes : resolved());
-  return { minimumMinutes, minimumApplied: !lateCancel && inv.minutes > workedMinutes && inv.minutes === minimumMinutes };
+  const raisedToMinimum = !lateCancel && inv.minutes >= workedMinutes + MAX_HOUR_ROUNDING_MINUTES;
+  return { minimumMinutes: raisedToMinimum ? inv.minutes : (inv.minimumOverrideMinutes ?? resolved()), minimumApplied: raisedToMinimum };
 }
 
 /** Loads everything the invoice PDF shows. */

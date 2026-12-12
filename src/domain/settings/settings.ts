@@ -67,6 +67,9 @@ const seniorityTiersSchema = z.array(z.object({ fromYears: typed, minutesEarly: 
 export const ADMIN_CODES_REASON = "Admins can change the email server and security settings and export all data.";
 const ADMIN_CODES_MESSAGE = `Admins always need an emailed sign-in code. ${ADMIN_CODES_REASON}`;
 
+/** The largest rounding step the agency can set, in minutes. */
+export const MAX_HOUR_ROUNDING_MINUTES = 60;
+
 export const agencySettingsSchema = z.object({
   releaseDayOfMonth: int.min(1).max(31),
   releaseTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -90,7 +93,7 @@ export const agencySettingsSchema = z.object({
   minimumBillableMinutes: int.min(0).max(24 * 60),
   lateVendorCancelHours: hours,
   lateCancelPayBasis: z.enum(["minimum", "scheduled"]),
-  hourRoundingMinutes: int.min(1).max(60),
+  hourRoundingMinutes: int.min(1).max(MAX_HOUR_ROUNDING_MINUTES),
   agencyDefaultRateCents: int.min(0),
   /** The agency-wide hourly rate range; null means no limit on that side. */
   rateMinCents: int.min(1).nullable(),
