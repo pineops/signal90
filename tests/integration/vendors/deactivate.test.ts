@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { assignments, auditLog, jobs } from "@/db/schema";
@@ -96,7 +97,8 @@ describe("deactivating and reactivating a vendor", () => {
     const p = await f.person();
     await f.run((tx) => signUp(p, tx, d.positionId, { warningVersion: 1 }));
     // The vendor's 24-hour late window opens while the cancel waits for another change to the detail.
-    const startAt = new Date(Date.now() + 24 * HOUR + 1_500);
+    const t0 = Date.now();
+    const startAt = new Date(t0 + 24 * HOUR + 60_000);
     await db.update(jobs).set({ startAt, endAt: new Date(startAt.getTime() + 4 * HOUR) }).where(eq(jobs.id, d.job.id));
     let reached!: () => void;
     const holding = new Promise<void>((resolve) => (reached = resolve));
@@ -108,14 +110,22 @@ describe("deactivating and reactivating a vendor", () => {
       await gate;
     });
     await holding;
-    const deactivating = db.transaction((tx) => deactivateVendor(f.coord, tx, f.vendorId, { reason: "Closed", cancelJobIds: [d.job.id], forVendor: true }));
+    // Only the app's clock is faked; timers stay real so the database calls run.
+    vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      await new Promise((resolve) => setTimeout(resolve, 2_500));
+      vi.setSystemTime(t0);
+      const deactivating = db.transaction((tx) => deactivateVendor(f.coord, tx, f.vendorId, { reason: "Closed", cancelJobIds: [d.job.id], forVendor: true }));
+      try {
+        await waitForLockWaits(db);
+        vi.setSystemTime(t0 + 2 * 60_000);
+      } finally {
+        release();
+        await other;
+      }
+      await deactivating;
     } finally {
-      release();
-      await other;
+      vi.useRealTimers();
     }
-    await deactivating;
     const [a] = await db.select({ s: assignments.status }).from(assignments).where(and(eq(assignments.jobId, d.job.id), eq(assignments.userId, p.userId)));
     expect(a.s).toBe("late_canceled");
   });

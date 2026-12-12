@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { and, desc, eq } from "drizzle-orm";
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { HOUR, setupFixture } from "../assignments/helpers";
@@ -160,7 +161,7 @@ describe("a vendor minimum applies only from now on", () => {
     await holding;
     const second = db.transaction((tx) => updateVendor(fx.coord, tx, fx.vendorId, { minimumBillableMinutes: 360 }));
     try {
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await waitForLockWaits(db);
     } finally {
       release();
       await first;
