@@ -76,12 +76,18 @@ export async function deactivateVendor(
   const upcoming = picked.size ? await tx.select({ id: jobs.id }).from(jobs).where(and(inArray(jobs.id, [...picked]), eq(jobs.vendorId, vendorId), gt(jobs.startAt, now ?? new Date()), notInArray(jobs.state, ["canceled", "declined"]))).orderBy(asc(jobs.startAt), asc(jobs.number)) : [];
   if (upcoming.length !== picked.size) throw new ValidationError("Some of those details are not this vendor's upcoming details. Reload the page and try again.");
   await setVendorActive(actor, tx, vendorId, false, why);
-  // Sequential: each cancel writes and alerts in this transaction.
-  for (const { id } of upcoming) {
+  // The picked details locked in one query, in the order a series edit or cancel takes them (lockSeriesFrom), then
+  // checked again under the locks by the clock read once they are held: one that started, or was canceled or declined,
+  // since it was picked is left alone.
+  const locked = upcoming.length ? await tx.select().from(jobs).where(inArray(jobs.id, upcoming.map((u) => u.id))).orderBy(asc(jobs.startAt), asc(jobs.id)).for("update") : [];
+  const at = now ?? new Date();
+  const still = locked.filter((j) => j.startAt.getTime() > at.getTime() && j.state !== "canceled" && j.state !== "declined");
+  // Sequential, soonest first: each cancel writes and alerts in this transaction.
+  for (const { id } of still) {
     if (input.forVendor) await vendorCancelJob(actor, tx, id, why, now); // NOSONAR: cancels in one transaction
     else await cancelJob(actor, tx, id, why, { now }); // NOSONAR: cancels in one transaction
   }
-  return { canceled: upcoming.length };
+  return { canceled: still.length };
 }
 
 /** Turns the vendor back on with a reason (audited); its logins can sign in again. Canceled details stay canceled. */
