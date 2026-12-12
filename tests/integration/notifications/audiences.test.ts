@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
+import { useEmailQueue } from "../../setup/email-queue";
 import { useTestDb } from "../../setup/test-db";
 import { makeUser } from "../users/helpers";
 import { notifications } from "@/db/schema";
@@ -11,6 +12,8 @@ import { sendMessage } from "@/domain/messages/messages";
 
 describe("staff audiences follow the catalog groups", () => {
   const get = useTestDb();
+  // sendMessage starts the pg-boss producer: stopped before the database is.
+  useEmailQueue(get);
   const run = <T>(fn: (tx: Tx) => Promise<T>) => get().db.transaction(fn);
   let asst: Actor;
   let asst2: Actor;

@@ -528,7 +528,7 @@ describe("authentication", () => {
     test("a reset link sent before deactivation is refused afterward, with the generic message", async () => {
       const email = "reset-before@example.test";
       const id = await makeUser(email);
-      await resetRequest(email);
+      await resetRequestSent(email);
       const [token] = await resetLinks(email);
       expect(token).toBeTruthy();
       await deactivate(id);
@@ -542,7 +542,7 @@ describe("authentication", () => {
     test("a reset link used after the account was turned off another way is refused too", async () => {
       const email = "reset-flag@example.test";
       const id = await makeUser(email);
-      await resetRequest(email);
+      await resetRequestSent(email);
       const [token] = await resetLinks(email);
       // Turned off without the deactivation step (for example directly in the database): the token row is still there.
       await get().db.update(users).set({ active: false }).where(eq(users.id, id));
@@ -553,7 +553,7 @@ describe("authentication", () => {
     test("a reset token in the query string is refused for an account turned off another way", async () => {
       const email = "reset-flag-query@example.test";
       const id = await makeUser(email);
-      await resetRequest(email);
+      await resetRequestSent(email);
       const [token] = await resetLinks(email);
       await get().db.update(users).set({ active: false }).where(eq(users.id, id));
       const err = await authError(auth.api.resetPassword({ body: { newPassword: "a brand new password" }, query: { token } }));
@@ -565,7 +565,7 @@ describe("authentication", () => {
       const id = await makeUser(email);
       await deactivate(id);
       await get().db.transaction((tx) => reactivateUser(coordinator, tx, id, "Came back"));
-      await resetRequest(email);
+      await resetRequestSent(email);
       const [token] = await resetLinks(email);
       expect(token).toBeTruthy();
       await auth.api.resetPassword({ body: { newPassword: "a brand new password", token } });
@@ -622,7 +622,7 @@ describe("authentication", () => {
     test("a staff-sent reset ends an earlier Forgot password link: the old link fails, the staff link works", async () => {
       const email = "reset-staff-after@example.test";
       const id = await makeUser(email);
-      await resetRequest(email);
+      await resetRequestSent(email);
       const [older] = await resetLinks(email);
       expect(older).toBeTruthy();
       await get().db.transaction((tx) => sendStaffPasswordReset(coordinator, tx, id));

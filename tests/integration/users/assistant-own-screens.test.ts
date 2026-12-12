@@ -38,6 +38,13 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+// Edit account opens on a click: its rank choices are shown here as a marker, so the page can be checked statically.
+vi.mock("@/app/(app)/admin/users/UserActions", async (load) => {
+  const { createElement } = await import("react");
+  const actual = await load<typeof import("@/app/(app)/admin/users/UserActions")>();
+  return { ...actual, EditAccount: ({ ranks }: { ranks: unknown[] | null }) => createElement("span", { "data-edit-account-ranks": ranks ? "picker" : "none" }) };
+});
+
 const { default: InvoicePage } = await import("@/app/(app)/invoices/[id]/page");
 const { default: PaymentsPage } = await import("@/app/(app)/coordinate/payments/page");
 const { default: UserPage } = await import("@/app/(app)/admin/users/[id]/page");
@@ -138,6 +145,14 @@ describe("an assistant coordinator's own record on the staff screens", () => {
     expect(otherHtml).toContain('aria-label="Revoke Other page held"');
     expect(otherHtml).toContain("Grant flag");
     expect(otherHtml).toContain(">Approve<");
+  });
+
+  test("Edit account on their own page offers no rank picker; on another assistant's page it does", async () => {
+    const asst = await assistant();
+    const other = await assistant();
+    as(asst);
+    expect(await userPage(asst.userId)).toContain('data-edit-account-ranks="none"');
+    expect(await userPage(other.userId)).toContain('data-edit-account-ranks="picker"');
   });
 
   test("a coordinator's own user page keeps the flag controls", async () => {

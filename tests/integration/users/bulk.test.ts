@@ -160,8 +160,10 @@ describe("Users list statuses, bulk changes and staff account actions", () => {
     const shift: BulkUserAction = { kind: "shift", shiftTeamId: null, shiftTimeId: null };
     await expect(db.transaction((tx) => planBulk(assistant, tx, people, shift))).rejects.toBeInstanceOf(ForbiddenError);
     await expect(run(assistant, people, shift)).rejects.toBeInstanceOf(ForbiddenError);
-    // Their other bulk changes still preview.
-    await expect(db.transaction((tx) => planBulk(assistant, tx, people, { kind: "flag_add", qualificationId: motors }))).resolves.toMatchObject({ apply: expect.any(Array) });
+    // Their other bulk changes still preview, with a deputy who lacks the flag in it (the earlier test gave it to people).
+    const fresh = (await makeUser(db, "personnel", "assist-bulk-fresh@example.test")).actor.userId;
+    const plan = await db.transaction((tx) => planBulk(assistant, tx, [...people, fresh], { kind: "flag_add", qualificationId: motors }));
+    expect(plan.apply.map((p) => p.id)).toContain(fresh);
   });
 
   test("a staff password reset sends the standard reset email with a working link, audited, rate limited and never to a turned-off account", async () => {

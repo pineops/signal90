@@ -237,9 +237,11 @@ describe("what an assistant coordinator may do to accounts", () => {
 
   test("a bulk flag change by an assistant skips their own row", async () => {
     const deputy = await person("personnel", "Ada Flagged");
-    const r = await runBulk(asst, runTx, [deputy.userId, asst.userId], { kind: "flag_add", qualificationId: flagId });
+    // Their own row holds the flag already (given here, so the test stands alone): skipped as their own before that is checked.
+    const [{ id: held }] = await get().db.insert(qualifications).values({ name: "Assistant bulk test flag" }).returning();
+    await run((tx) => grantQualification(other, tx, asst.userId, held));
+    const r = await runBulk(asst, runTx, [deputy.userId, asst.userId], { kind: "flag_add", qualificationId: held });
     expect(r.changed.map((p) => p.id)).toEqual([deputy.userId]);
-    // Their own row already holds the flag from an earlier test; their own row is skipped before that is checked.
     expect(r.skipped.map((p) => p.reason)).toEqual([OWN_ROW]);
   });
 
@@ -260,8 +262,8 @@ describe("what an assistant coordinator may do to accounts", () => {
     const deputy = await person("personnel", "Reviewed");
     const review = await db.transaction((tx) => startAccessReview(tx, new Date(), "system"));
     const items = new Map((await db.select().from(accessReviewItems).where(eq(accessReviewItems.reviewId, review!.id))).map((i) => [i.userId, i.id]));
-    await expect(run((tx) => changeThroughReview(asst, tx, items.get(coord.userId)!, { rankId: sergeant, reason: "x" }))).rejects.toThrow();
-    await expect(run((tx) => changeThroughReview(asst, tx, items.get(deputy.userId)!, { role: "coordinator", reason: "x" }))).rejects.toThrow();
+    await expect(run((tx) => changeThroughReview(asst, tx, items.get(coord.userId)!, { rankId: sergeant, reason: "x" }))).rejects.toThrow("Coordinators and admins only.");
+    await expect(run((tx) => changeThroughReview(asst, tx, items.get(deputy.userId)!, { role: "coordinator", reason: "x" }))).rejects.toThrow("Coordinators and admins only.");
     expect(await roleOf(deputy.userId)).toBe("personnel");
     expect((await db.select({ rankId: users.rankId }).from(users).where(eq(users.id, coord.userId)))[0].rankId).toBe(deputyRank);
   });

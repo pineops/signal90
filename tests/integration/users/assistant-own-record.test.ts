@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, test } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { useTestDb } from "../../setup/test-db";
@@ -7,6 +8,7 @@ import { waitForLockWaits } from "../../setup/lock-wait";
 import { makeUser } from "./helpers";
 import { HOUR, setupFixture } from "../assignments/helpers";
 import { addressReviews, assignments, files, invoiceEvents, invoices, jobChangeRequests, jobs, qualifications, shiftTeams, shiftTimes, users, w9s } from "@/db/schema";
+import type { Tx } from "@/db/client";
 import type { Actor } from "@/domain/actor";
 import { approveAddressReview } from "@/domain/addresses/review";
 import { assignPerson, liftVendorRestriction, markNoShow, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
@@ -40,6 +42,25 @@ import { reviewW9 } from "@/domain/w9/w9";
 const NOW = new Date("2035-01-02T15:00:00Z");
 const AFTER = new Date("2036-03-01T15:00:00Z");
 
+
+/** To-do is rendered as the assistant: the shell gives the page this actor and runs its reads in the test database. */
+const session = vi.hoisted(() => ({
+  actor: null as unknown as Actor,
+  run: null as unknown as (fn: (tx: Tx) => Promise<unknown>) => Promise<unknown>,
+}));
+vi.mock("@/ui/shell/load-shell", () => ({ loadShell: () => Promise.resolve({ actor: session.actor, profile: { name: "Pat Example" } }) }));
+vi.mock("@/ui/shell/request", () => ({ withTx: (fn: (tx: Tx) => Promise<unknown>) => session.run(fn) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+  redirect: vi.fn(),
+  forbidden: vi.fn(),
+  notFound: () => {
+    throw new Error("not found");
+  },
+}));
+const { default: TodoPage } = await import("@/app/(app)/coordinate/page");
 describe("an assistant coordinator's own record", () => {
   const get = useTestDb();
   useEmailQueue(get);
@@ -136,6 +157,35 @@ describe("an assistant coordinator's own record", () => {
     const todo = await f.run((tx) => coordinatorTodo(asst, tx, d.now));
     expect(todo.flagRequests.find((r) => r.id === flag.id)?.userId).toBe(asst.userId);
     expect(todo.signupRequests.find((r) => r.id === signup.id)?.userId).toBe(asst.userId);
+  });
+
+  test("To-do shows their own sign-up request with who decides it and no Approve or Deny; another's keeps them", async () => {
+    const asst = await assistant();
+    const peer = await assistant();
+    await onWorkShift(asst);
+    await onWorkShift(peer);
+    const mine = await detail();
+    const theirs = await detail();
+    await f.run(async (tx) => requestSignup(asst, tx, mine.positionId, { warningVersion: await wv(), now: mine.now }));
+    await f.run(async (tx) => requestSignup(peer, tx, theirs.positionId, { warningVersion: await wv(), now: theirs.now }));
+    session.actor = asst;
+    session.run = (fn) => get().db.transaction(fn);
+    const html = renderToStaticMarkup(await TodoPage());
+    const section = html.slice(html.indexOf('id="signup-requests"'));
+    // Each row runs from its title (number) to the next row's.
+    const row = (n: number) => {
+      const at = section.indexOf(`#${n} `);
+      expect(at).toBeGreaterThan(-1);
+      const next = section.indexOf("<li", at);
+      return section.slice(at, next === -1 ? undefined : next);
+    };
+    const own = row(mine.job.number);
+    expect(own).toContain("Another coordinator or assistant coordinator decides your request.");
+    expect(own).not.toMatch(/>Approve<|>Deny</);
+    const peerRow = row(theirs.job.number);
+    expect(peerRow).toMatch(/>Approve</);
+    expect(peerRow).toMatch(/>Deny</);
+    expect(peerRow).not.toContain("decides your request");
   });
 
   test("asks for a shift and cannot set their own", async () => {
