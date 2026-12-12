@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, count, eq, gt, gte, ne } from "drizzle-orm";
+import { and, asc, count, eq, gt, gte, inArray, ne } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { auditLog, sessions, users, verifications } from "@/db/schema";
 import { queueEmail } from "@/jobs/boss";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { afterAddressSave } from "../addresses/review";
+import { lockUsers } from "../assignments/signup";
 import { appUrl } from "../auth/invites";
 import { assertCan } from "../auth/policy";
 import { actsAsDeputyOnOwnRecord, assertNotOwnRecord } from "../auth/roles";
@@ -102,22 +103,33 @@ export async function updateMailingAddressFor(actor: Actor, tx: Tx, userId: stri
 /**
  * The accounts "Set ... to the agency address" covers: every active staff account (suspended ones included) the actor
  * may change, not vendors or deactivated accounts. Admin accounts only when an admin presses it; coordinator accounts
- * not when an assistant coordinator does, nor their own while staff address self-edit is off. In id order; locked
- * when about to change them, not for the preview: the active admins first, as every role change takes them before
- * the person's row (see lockActiveAdmins), then every account in id order.
+ * not when an assistant coordinator does, nor their own while staff address self-edit is off. In id order. With
+ * `lockTo`, the address about to be set, those it would change are locked and read again under the locks, as every
+ * role change takes them (see lockForRoleChange): the people's own locks in id order, as an assign takes them (see
+ * offeredSpotGuard), then the active admins, then the accounts ("no key update", so an audit entry that refers to one
+ * of them at the same moment still passes its foreign-key check). Not locked for the preview.
  */
-async function agencyAddressAccounts(actor: Actor, tx: Tx, lock: boolean) {
-  const q = tx
-    .select({ id: users.id, role: users.role, mailingAddress: users.mailingAddress })
-    .from(users)
-    .where(and(ne(users.role, "vendor"), eq(users.active, true)))
-    .orderBy(asc(users.id));
-  if (lock) await lockActiveAdmins(tx);
-  const rows = lock ? await q.for("update") : await q;
+async function agencyAddressAccounts(actor: Actor, tx: Tx, lockTo?: string) {
+  const q = (ids?: string[]) =>
+    tx
+      .select({ id: users.id, role: users.role, mailingAddress: users.mailingAddress })
+      .from(users)
+      .where(and(ne(users.role, "vendor"), eq(users.active, true), ids ? inArray(users.id, ids) : undefined))
+      .orderBy(asc(users.id));
   // An assistant coordinator's own address stays locked while the agency keeps mailing addresses (owner decision 10).
   const skipOwn = actsAsDeputyOnOwnRecord(actor.role) && !(await getSettings(tx)).staffAddressSelfEdit;
-  return rows.filter((u) => mayTouchRole(actor, u.role) && !(skipOwn && u.id === actor.userId));
+  const covered = (rows: Awaited<ReturnType<typeof q>>) => rows.filter((u) => mayTouchRole(actor, u.role) && !(skipOwn && u.id === actor.userId));
+  const rows = covered(await q());
+  if (lockTo === undefined) return rows;
+  const ids = rows.filter((u) => u.mailingAddress !== lockTo).map((u) => u.id).sort(byId);
+  if (ids.length === 0) return [];
+  await lockUsers(tx, ids);
+  await lockActiveAdmins(tx);
+  return covered(await q(ids).for("no key update"));
 }
+
+/** Ids in code-unit order, the order every multi-person lock takes them in. */
+const byId = (a: string, b: string) => Number(a > b) - Number(a < b);
 
 /** `lock`: read under the settings row lock, so an agency address save at the same moment waits or is seen. */
 async function agencyAddressToCopy(tx: Tx, lock = false): Promise<string> {
@@ -139,7 +151,7 @@ const previewKey = (address: string, ids: string[]) => createHash("sha256").upda
 export async function agencyAddressTargets(actor: Actor, tx: Tx): Promise<AgencyAddressPreview> {
   assertCan(actor, "user.manage");
   const address = await agencyAddressToCopy(tx);
-  const changing = (await agencyAddressAccounts(actor, tx, false)).filter((u) => u.mailingAddress !== address);
+  const changing = (await agencyAddressAccounts(actor, tx)).filter((u) => u.mailingAddress !== address);
   const ids = changing.map((u) => u.id);
   const count = (role: string) => changing.filter((u) => u.role === role).length;
   return { address, toChange: ids.length, roles: { personnel: count("personnel"), assistant_coordinator: count("assistant_coordinator"), coordinator: count("coordinator"), admin: count("admin") }, key: previewKey(address, ids) };
@@ -154,9 +166,9 @@ export async function agencyAddressTargets(actor: Actor, tx: Tx): Promise<Agency
  */
 export async function setAllToAgencyAddress(actor: Actor, tx: Tx, expected: Pick<AgencyAddressPreview, "key">): Promise<{ changed: number }> {
   assertCan(actor, "user.manage");
-  // The settings row is locked before the accounts, always in that order.
+  // The settings row is locked before the people and the accounts, always in that order.
   const address = await agencyAddressToCopy(tx, true);
-  const accounts = (await agencyAddressAccounts(actor, tx, true)).filter((u) => u.mailingAddress !== address);
+  const accounts = (await agencyAddressAccounts(actor, tx, address)).filter((u) => u.mailingAddress !== address);
   if (previewKey(address, accounts.map((u) => u.id)) !== expected.key) throw new ValidationError("The addresses changed since you looked. Check again.");
   const now = new Date();
   // Sequential: each account's audit row and review share this transaction.
