@@ -349,7 +349,8 @@ describe("scripts/revert.sh", () => {
     updated();
     const r = revert(["--yes", "--key", key]);
     expect(r.code, r.out).toBe(0);
-    expect(calls()).not.toContain("pull postgres caddy");
+    // Each call is logged whole ("compose --project-directory ... pull postgres caddy"), so match how it ends.
+    expect(calls().some((c) => c.endsWith(" pull postgres caddy"))).toBe(false);
   });
 
   test("a failure after the database is back says how to finish", () => {
