@@ -5,7 +5,7 @@ import { STATUS_LABEL, type CalEntry, type CalStatus } from "@/domain/calendar/c
 import { Chip } from "@/ui/components/Chip";
 import { PayLabel } from "@/ui/components/PayLabel";
 import { StatusShape } from "@/ui/components/StatusShape";
-import { clock, clockShort, timeRange } from "../_personnel/format";
+import { clockShort, timeRange } from "../_personnel/format";
 
 /** Status stripe colors. Steady, never animated, and always next to the status in words. */
 const STRIPE: Record<CalStatus, string> = {
@@ -67,10 +67,10 @@ export function CompactEntry({ e }: Readonly<{ e: CalEntry }>) {
         <StatusShape status={e.status} />
       </span>
       <span className={`min-w-0 truncate ${e.status === "canceled" ? "text-muted line-through" : ""}`}>
-        <span aria-hidden data-numeric data-short-time>
+        {/* The short time is read as shown, so the spoken name holds the visible words (WCAG 2.5.3, label in name). */}
+        <span data-numeric data-short-time>
           {clockShort(e.startAt)}
-        </span>
-        <span className="sr-only">{clock(e.startAt)}</span>{" "}
+        </span>{" "}
         <span className="underline decoration-current/50 decoration-1 underline-offset-3 group-hover:decoration-current group-hover:decoration-2">{e.vendorName}</span>
         {e.mine ? <span className="font-semibold text-link"> (you)</span> : null}
       </span>

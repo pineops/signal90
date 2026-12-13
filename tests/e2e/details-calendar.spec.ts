@@ -296,11 +296,11 @@ for (const theme of THEMES) {
           await expect(page.getByRole("list", { name: "Key", exact: true })).toBeVisible();
           if (size === "desktop") {
             await expect(page.getByRole("region", { name: "Filters" }).or(page.getByRole("complementary", { name: "Filters" }))).toBeVisible();
-            // Entries read "7:00a Vendor name"; screen readers hear "7:00 AM".
+            // Entries read "7:00a Vendor name", and the spoken name starts with the same words (WCAG 2.5.3).
             const entries = page.locator("td a[title]");
             if ((await entries.count()) > 0) {
               await expect(entries.first().locator("[data-short-time]")).toHaveText(/^\d{1,2}:\d{2}[ap]$/);
-              await expect(entries.first().locator(".sr-only").first()).toHaveText(/^\d{1,2}:\d{2} (AM|PM)$/);
+              await expect(entries.first()).toHaveAccessibleName(/^\d{1,2}:\d{2}[ap] /);
             }
           } else {
             await expect(page.getByRole("button", { name: /^Filters/ })).toBeVisible();
