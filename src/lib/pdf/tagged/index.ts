@@ -172,6 +172,30 @@ export class TaggedPdf {
     this.doc.y = value;
   }
 
+  /** The page the flow is on, counted from 0. The flow is always on the last page. */
+  get page(): number {
+    const { start, count } = this.doc.bufferedPageRange();
+    return start + count - 1;
+  }
+
+  /**
+   * What body draws, on an earlier page (counted from 0) from `y` down: text that belongs beside something that has
+   * since run onto a later page. It is tagged in the order it is drawn. The flow then goes on where it was.
+   */
+  onPage(page: number, y: number, body: () => void): void {
+    const last = this.page;
+    const flowY = this.doc.y;
+    this.doc.switchToPage(page);
+    this.doc.y = y;
+    try {
+      body();
+    } finally {
+      this.doc.switchToPage(last);
+      this.doc.x = this.doc.page.margins.left;
+      this.doc.y = flowY;
+    }
+  }
+
   /** The usable column width at the current indent. */
   get width(): number {
     return this.doc.page.width - this.doc.page.margins.left - this.doc.page.margins.right - this.indent - this.rightInset;

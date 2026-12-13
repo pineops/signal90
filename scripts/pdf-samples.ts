@@ -173,6 +173,9 @@ export async function writePdfSamples(dir: string): Promise<string[]> {
     await renderInvoicePdf(invoice({ payee: { name: "Nguy\u1ec5n \u0141ukasz", mailingAddress: "12 Oak Lane\nCedar Springs, FL 32403", email: "nguyen@example.test" }, vendor: { name: "Lakeside \u{1F3DF} Stadium \u4f53\u80b2\u5834", billingEmails: ["ap@lakeside.example"] } })),
   );
 
+  // A vendor name of many lines runs onto a second page; the number and date stay beside the title on the first.
+  save("invoice-long-vendor-name.pdf", await renderInvoicePdf(invoice({ vendor: { name: Array.from({ length: 80 }, (_, i) => `Line ${i + 1}`).join("\n"), billingEmails: ["ap@lakeside.example"] } })));
+
   const w9 = await w9Pdf(2);
   const deputy = (over: Partial<QuoteDeputy> = {}): QuoteDeputy => ({ page: invoice({ number: "Quote for detail #17" }), w9Note: null, w9: null, ...over });
   const quote = (deputies: QuoteDeputy[]) => ({ preparedAt: agencyInstant(2026, 12, 1, 9, 0), deputies, totalCents: 67500 });

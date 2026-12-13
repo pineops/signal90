@@ -214,6 +214,21 @@ describe("renderInvoicePdf", () => {
     expect(await text(await renderInvoicePdf(data()))).not.toContain("TRAINING");
   });
 
+  test("a vendor name that runs onto a second page leaves the number and date beside the title on the first", async () => {
+    const name = Array.from({ length: 80 }, (_, i) => `Line ${i + 1}`).join("\n");
+    const pdf = await renderInvoicePdf(data({ vendor: { name, billingEmails: ["ap@lakeside.example"] } }));
+    const first = await drawnText(pdf, 1);
+    const title = first.find((t) => t.str === "Invoice")!;
+    const number = first.find((t) => t.str === "ED-000042");
+    expect(number).toBeDefined();
+    // Level with the title: within one line of its top, on page 1.
+    expect(Math.abs(number!.y + number!.height - (title.y + title.height))).toBeLessThan(12);
+    expect((await drawnText(pdf, 2)).some((t) => t.str === "ED-000042")).toBe(false);
+    // Read in the same order as on a short invoice: the title, Billed to, then the number.
+    const lines = flat(await readStructure(pdf));
+    expect(lines.indexOf("P ED-000042")).toBeGreaterThan(lines.findIndex((l) => l.startsWith("P Billed to Line 1")));
+  });
+
   test("in training the band's line is drawn once on the first page, so copying or extracting it gives it once", async () => {
     const pdf = await runInMode("training", () => renderInvoicePdf(data()));
     expect((await text(pdf)).match(/TRAINING: practice data only\. This is not a real record\./g)).toHaveLength(1);

@@ -168,14 +168,22 @@ export function titleRow(pdf: TaggedPdf, level: 1 | 2, title: string, vendor: st
     for (const [text, s] of right) widest = Math.max(widest, doc.font(s?.font ?? "regular").fontSize(10).widthOfString(drawable(text, s?.font ?? "regular")));
   });
   const top = pdf.y;
+  const page = pdf.page;
   pdf.indented(0, () => {
     pdf.heading(level, title, { size: 20 });
     pdf.paragraph(`Billed to ${vendor}`, { color: MUTED, spaceBefore: 2 });
   }, widest + 12);
   const left = pdf.y;
-  pdf.y = top;
-  paragraphs(pdf, right.map(([t, s]) => [t, { ...s, align: "right" as const }]), 0);
-  pdf.y = Math.max(left, pdf.y) + 18;
+  const rightColumn = () => paragraphs(pdf, right.map(([t, s]) => [t, { ...s, align: "right" as const }]), 0);
+  if (pdf.page === page) {
+    pdf.y = top;
+    rightColumn();
+    pdf.y = Math.max(left, pdf.y) + 18;
+  } else {
+    // A vendor name long enough to run onto the next page: the right column stays beside the title.
+    pdf.onPage(page, top, rightColumn);
+    pdf.y = left + 18;
+  }
 }
 
 /** The Pay to lines: the payee, their address (or that a quote has none on file), email and any W-9 notes. */
