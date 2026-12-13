@@ -10,6 +10,9 @@ import { makeUser } from "../users/helpers";
 
 /** "Now" for every test: the morning of June 1, 2035, agency time. */
 const NOW = agencyInstant(2035, 6, 1, 8, 0);
+const AT_NOW = () => NOW;
+/** Dates that take in every detail these tests make, for the ones not about the dates. */
+const ALL = { from: "2035-01-01", to: "2035-12-31" };
 
 describe("hold or release by date", () => {
   const get = useTestDb();
@@ -66,7 +69,7 @@ describe("hold or release by date", () => {
     const b = await detailAt(f, agencyInstant(2035, 8, 2, 9, 0));
     const left = await detailAt(f, agencyInstant(2035, 8, 3, 9, 0));
 
-    const out = await f.run((tx) => applyBulkHold(f.coord, tx, { action: "hold", ids: [a, b], openNow: false }, NOW));
+    const out = await f.run((tx) => applyBulkHold(f.coord, tx, { action: "hold", ids: [a, b], openNow: false, ...ALL }, AT_NOW));
     expect(out).toEqual({ changed: 2, skipped: 0 });
     const rows = await get().db.select().from(jobs).where(inArray(jobs.id, [a, b, left]));
     expect(Object.fromEntries(rows.map((r) => [r.id, r.held]))).toEqual({ [a]: true, [b]: true, [left]: false });
@@ -81,9 +84,29 @@ describe("hold or release by date", () => {
     const already = await detailAt(f, agencyInstant(2035, 9, 3, 9, 0), { held: true });
     const started = await detailAt(f, new Date(NOW.getTime() - HOUR));
 
-    const out = await f.run((tx) => applyBulkHold(f.coord, tx, { action: "hold", ids: [ok, canceled, already, started], openNow: false }, NOW));
+    const out = await f.run((tx) => applyBulkHold(f.coord, tx, { action: "hold", ids: [ok, canceled, already, started], openNow: false, ...ALL }, AT_NOW));
     expect(out).toEqual({ changed: 1, skipped: 3 });
     expect((await get().db.select().from(jobs).where(eq(jobs.id, canceled)))[0].held).toBe(false);
+  });
+
+  test("a ticked detail moved off the listed dates after the list was shown is left as it is and counted", async () => {
+    const f = await setupFixture(get().db, "bh5b");
+    const stays = await detailAt(f, agencyInstant(2035, 9, 1, 9, 0));
+    const moved = await detailAt(f, agencyInstant(2035, 9, 2, 9, 0));
+    await get().db.update(jobs).set({ startAt: agencyInstant(2035, 9, 10, 9, 0), endAt: agencyInstant(2035, 9, 10, 13, 0) }).where(eq(jobs.id, moved));
+
+    const out = await f.run((tx) => applyBulkHold(f.coord, tx, { action: "hold", ids: [stays, moved], openNow: false, from: "2035-09-01", to: "2035-09-03" }, AT_NOW));
+    expect(out).toEqual({ changed: 1, skipped: 1 });
+    expect((await get().db.select().from(jobs).where(eq(jobs.id, moved)))[0].held).toBe(false);
+  });
+
+  test("whether a detail has started is checked after it is locked, not when the run began", async () => {
+    const f = await setupFixture(get().db, "bh5c");
+    const soon = await detailAt(f, new Date(NOW.getTime() + 60_000));
+    // The clock is read once the row is locked; by then (a long lock wait) the detail has started.
+    const clock = () => new Date(NOW.getTime() + 120_000);
+    const out = await f.run((tx) => applyBulkHold(f.coord, tx, { action: "hold", ids: [soon], openNow: false, ...ALL }, clock));
+    expect(out).toEqual({ changed: 0, skipped: 1 });
   });
 
   test("Release opens now or at the normal release time", async () => {
@@ -92,8 +115,8 @@ describe("hold or release by date", () => {
     const now = await detailAt(f, agencyInstant(2035, 10, 1, 9, 0), { held: true, releaseAt: later });
     const normal = await detailAt(f, agencyInstant(2035, 10, 2, 9, 0), { held: true, releaseAt: later });
 
-    expect(await f.run((tx) => applyBulkHold(f.coord, tx, { action: "release", ids: [now], openNow: true }, NOW))).toEqual({ changed: 1, skipped: 0 });
-    expect(await f.run((tx) => applyBulkHold(f.coord, tx, { action: "release", ids: [normal], openNow: false }, NOW))).toEqual({ changed: 1, skipped: 0 });
+    expect(await f.run((tx) => applyBulkHold(f.coord, tx, { action: "release", ids: [now], openNow: true, ...ALL }, AT_NOW))).toEqual({ changed: 1, skipped: 0 });
+    expect(await f.run((tx) => applyBulkHold(f.coord, tx, { action: "release", ids: [normal], openNow: false, ...ALL }, AT_NOW))).toEqual({ changed: 1, skipped: 0 });
 
     const rows = Object.fromEntries((await get().db.select().from(jobs).where(inArray(jobs.id, [now, normal]))).map((r) => [r.id, r]));
     expect(rows[now].held).toBe(false);
@@ -112,7 +135,7 @@ describe("hold or release by date", () => {
     expect(await f.run((tx) => bulkHoldCandidates(admin, tx, { action: "hold", from: "2035-11-01", to: "2035-11-01" }, NOW))).toHaveLength(1);
     for (const who of [assistant, deputy]) {
       await expect(f.run((tx) => bulkHoldCandidates(who, tx, { action: "hold", from: "2035-11-01", to: "2035-11-01" }, NOW))).rejects.toBeInstanceOf(ForbiddenError);
-      await expect(f.run((tx) => applyBulkHold(who, tx, { action: "hold", ids: [id], openNow: false }, NOW))).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(f.run((tx) => applyBulkHold(who, tx, { action: "hold", ids: [id], openNow: false, ...ALL }, AT_NOW))).rejects.toBeInstanceOf(ForbiddenError);
     }
     expect((await get().db.select().from(jobs).where(eq(jobs.id, id)))[0].held).toBe(false);
   });
@@ -127,7 +150,7 @@ describe("hold or release by date", () => {
     const err = await f.run((tx) => bulkHoldCandidates(f.coord, tx, { action: "hold", from: "2038-03-01", to: "2038-03-02" }, NOW)).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ValidationError);
     expect((err as Error).message).toBe(`More than ${BULK_HOLD_MAX} details. Choose dates closer together.`);
-    await expect(f.run((tx) => applyBulkHold(f.coord, tx, { action: "hold", ids: copies.map(() => crypto.randomUUID()).concat(id), openNow: false }, NOW))).rejects.toBeInstanceOf(ValidationError);
+    await expect(f.run((tx) => applyBulkHold(f.coord, tx, { action: "hold", ids: copies.map(() => crypto.randomUUID()).concat(id), openNow: false, ...ALL }, AT_NOW))).rejects.toBeInstanceOf(ValidationError);
     expect(BULK_HOLD_MAX).toBe(500);
   });
 

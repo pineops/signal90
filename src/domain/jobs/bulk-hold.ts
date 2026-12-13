@@ -50,16 +50,22 @@ function day(value: string, edge: "start" | "end", label: string): Date {
   return at;
 }
 
+/** The From and To dates as the start of the first agency day and the end of the last. */
+function dateRange(input: { from: string | null; to: string | null }): { from: Date; to: Date } {
+  if (!input.from || !input.to) throw new ValidationError("Choose a From and a To date.");
+  const from = day(input.from, "start", "From");
+  const to = day(input.to, "end", "To");
+  if (from.getTime() > to.getTime()) throw new ValidationError("The From date is after the To date.");
+  return { from, to };
+}
+
 /**
  * The details the action would change, in start order: those starting from `from` through `to` (agency days, both
  * included). Both dates are needed: there is no "all upcoming" (owner, 2026-12-12).
  */
 export async function bulkHoldCandidates(actor: Actor, tx: Tx, input: { action: BulkHoldAction; from: string | null; to: string | null }, now: Date = new Date()): Promise<BulkHoldRow[]> {
   assertAgencyStaff(actor);
-  if (!input.from || !input.to) throw new ValidationError("Choose a From and a To date.");
-  const from = day(input.from, "start", "From");
-  const to = day(input.to, "end", "To");
-  if (from.getTime() > to.getTime()) throw new ValidationError("The From date is after the To date.");
+  const { from, to } = dateRange(input);
   const where = [eligibleWhere(input.action, now), gte(jobs.startAt, from), lte(jobs.startAt, to)];
   const rows = await tx
     .select({ id: jobs.id, number: jobs.number, vendorName: vendors.name, title: jobs.title, startAt: jobs.startAt, endAt: jobs.endAt })
@@ -73,12 +79,19 @@ export async function bulkHoldCandidates(actor: Actor, tx: Tx, input: { action: 
 }
 
 /**
- * Holds or releases each ticked detail. A detail that no longer qualifies (it started, was canceled, or was held or
- * released meanwhile) is left as it is and counted in `skipped`. `openNow` (release only) opens a detail whose normal
- * release time has not come, as Release now does.
+ * Holds or releases each ticked detail from the list shown for the `from` and `to` dates. A detail that no longer
+ * qualifies (it started, was canceled, was held or released, or was moved off those dates meanwhile) is left as it is
+ * and counted in `skipped`. `openNow` (release only) opens a detail whose normal release time has not come, as Release
+ * now does. `clock` is read once the details are locked, so a long wait for a lock cannot let a started detail through.
  */
-export async function applyBulkHold(actor: Actor, tx: Tx, input: { action: BulkHoldAction; ids: string[]; openNow: boolean }, now: Date = new Date()): Promise<{ changed: number; skipped: number }> {
+export async function applyBulkHold(
+  actor: Actor,
+  tx: Tx,
+  input: { action: BulkHoldAction; ids: string[]; openNow: boolean; from: string | null; to: string | null },
+  clock: () => Date = () => new Date(),
+): Promise<{ changed: number; skipped: number }> {
   assertAgencyStaff(actor);
+  const { from, to } = dateRange(input);
   const ids = [...new Set(input.ids)];
   if (!ids.length) throw new ValidationError("Tick at least one detail.");
   if (ids.length > BULK_HOLD_MAX) throw new ValidationError(`Choose at most ${BULK_HOLD_MAX} details at once.`);
@@ -87,6 +100,8 @@ export async function applyBulkHold(actor: Actor, tx: Tx, input: { action: BulkH
   let changed = 0;
   // Sequential: each detail is saved and audited in order in this transaction.
   for (const job of rows) {
+    const now = clock();
+    if (job.startAt.getTime() < from.getTime() || job.startAt.getTime() > to.getTime()) continue;
     if (!bulkHoldEligible(input.action, job, now)) continue;
     if (input.action === "hold") await holdJob(actor, tx, job.id, "one");
     else await releaseJob(actor, tx, job.id, { scope: "one", now: input.openNow }, now);

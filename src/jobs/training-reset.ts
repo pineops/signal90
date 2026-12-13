@@ -11,12 +11,13 @@ const RESET_ATTEMPTS = 3;
  * unless an admin turned it off (the live setting `trainingNightlyReset`, on by default).
  * The reset empties every table, so a practice save that holds one row and then reads a table the reset already
  * holds can deadlock with it, and the database may cancel the reset. Nobody is waiting to try again at 3:00 AM, so
- * it tries again itself.
+ * it tries again itself, unless the reset was turned off meanwhile.
  */
 export async function trainingResetTick(now: Date): Promise<boolean> {
-  const { trainingNightlyReset } = await runnerFor("live")(getSettings);
-  if (!trainingNightlyReset) return false;
   for (let attempt = 1; ; attempt++) {
+    // Read before every try, so an admin who turns the reset off while it is retrying stops the next try.
+    const { trainingNightlyReset } = await runnerFor("live")(getSettings);
+    if (!trainingNightlyReset) return false;
     try {
       await withTx((tx) => resetTrainingData("system", tx, now));
       return true;

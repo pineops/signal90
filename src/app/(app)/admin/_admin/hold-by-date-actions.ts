@@ -40,13 +40,13 @@ function doneText(action: BulkHoldAction, openNow: boolean, changed: number, ski
   return `${n} released. ${openNow ? "Open for sign-up now." : "They open at the normal release time."}${skippedText(skipped)}`;
 }
 
-/** Holds or releases the ticked details. */
-export async function applyHoldByDateAction(input: { action: string; ids: string[]; openNow: boolean }): Promise<ActionResult> {
+/** Holds or releases the ticked details from the list shown for the `from` and `to` dates. */
+export async function applyHoldByDateAction(input: { action: string; ids: string[]; openNow: boolean; from: string; to: string }): Promise<ActionResult> {
   return agencyAct(async (actor, tx) => {
     const action = actionOf(input.action);
     const ids = Array.isArray(input.ids) ? input.ids.filter((id): id is string => typeof id === "string") : [];
     const openNow = action === "release" && input.openNow === true;
-    const { changed, skipped } = await applyBulkHold(actor, tx, { action, ids, openNow });
+    const { changed, skipped } = await applyBulkHold(actor, tx, { action, ids, openNow, from: dateOf(input.from), to: dateOf(input.to) });
     return { ok: true, message: doneText(action, openNow, changed, skipped) };
   });
 }

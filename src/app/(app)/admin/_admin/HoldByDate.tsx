@@ -139,6 +139,8 @@ function ConfirmList({ action, rows, busy, onApply, onCancel }: Readonly<{ actio
 export function HoldByDate() {
   const [c, setC] = useState<Choice>({ action: "hold", from: "", to: "", openNow: null });
   const [rows, setRows] = useState<HoldByDateRow[] | null>(null);
+  // Counts the lists shown, so each Show details ticks every detail again, even for the same dates.
+  const [shown, setShown] = useState(0);
   const { run, busy } = useCoordAction();
   const showRef = useRef<HTMLButtonElement>(null);
   // After a hold, a release or Cancel the list goes away; focus goes back to Show details. After a hold or release that
@@ -161,10 +163,13 @@ export function HoldByDate() {
   const show = () =>
     run(
       () => previewHoldByDateAction({ action: c.action, from: c.from, to: c.to }),
-      (r) => setRows(JSON.parse(r.value ?? "[]") as HoldByDateRow[]),
+      (r) => {
+        setRows(JSON.parse(r.value ?? "[]") as HoldByDateRow[]);
+        setShown((n) => n + 1);
+      },
       { refresh: false },
     );
-  const apply = (ids: string[]) => run(() => applyHoldByDateAction({ action: c.action, ids, openNow: c.openNow === true }), closeList);
+  const apply = (ids: string[]) => run(() => applyHoldByDateAction({ action: c.action, ids, openNow: c.openNow === true, from: c.from, to: c.to }), closeList);
 
   return (
     <Card className="max-w-240">
@@ -174,7 +179,7 @@ export function HoldByDate() {
       </p>
       <ChoiceForm c={c} change={change} busy={busy} onShow={show} showRef={showRef} />
       {rows?.length === 0 ? <output className="block text-sm">{`No details to ${c.action} on those dates.`}</output> : null}
-      {rows?.length ? <ConfirmList key={rows.map((r) => r.id).join()} action={c.action} rows={rows} busy={busy} onApply={apply} onCancel={closeList} /> : null}
+      {rows?.length ? <ConfirmList key={shown} action={c.action} rows={rows} busy={busy} onApply={apply} onCancel={closeList} /> : null}
     </Card>
   );
 }

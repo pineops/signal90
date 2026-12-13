@@ -295,7 +295,11 @@ describe("training mode", () => {
     expect((await contextForSession({ id: asCoord.sessionId, userId: coordinator.userId }))!.mode).toBe("training");
   });
 
-  test("the nightly reset tries again when a practice save deadlocks with it, so the practice edit is still wiped", async () => {
+  /**
+   * Runs the nightly reset while a practice detail save holds a job row, then makes the save read a table the waiting
+   * reset already holds, so the two deadlock and the database cancels the reset. `whileResetWaits` runs just before.
+   */
+  async function resetDeadlockedBySave(whileResetWaits: () => Promise<unknown> = () => Promise.resolve()) {
     const training = dbFor("training");
     const [job] = await training.select({ id: jobs.id }).from(jobs).limit(1);
     // Another connection's view: the reset's TRUNCATE waiting on the job row the practice save holds.
@@ -307,12 +311,15 @@ describe("training mode", () => {
       }
       throw new Error("The reset never waited on the practice save.");
     };
-    // A practice detail save: holds the job row, then reads a table the reset has already emptied and locked.
+    let holding!: () => void;
+    const held = new Promise<void>((resolve) => (holding = resolve));
     const saving = runInMode("training", () =>
       training.transaction(async (tx) => {
         await lockJob(tx, job.id);
         await tx.update(jobs).set({ notes: "Practice edit" }).where(eq(jobs.id, job.id));
+        holding();
         const pid = await resetPid();
+        await whileResetWaits();
         // Table names live in the training database's own catalog, so another training connection looks them up.
         const { rows } = await training.execute<{ name: string }>(
           sql`select c.relname as name from pg_locks l join pg_class c on c.oid = l.relation where l.pid = ${pid} and l.granted and l.mode = 'AccessExclusiveLock' and c.relkind = 'r' and c.relname <> 'jobs' limit 1`,
@@ -320,11 +327,26 @@ describe("training mode", () => {
         await tx.execute(sql.raw(`select 1 from "public"."${rows[0].name}" limit 1`));
       }),
     );
+    // The reset starts only once the save holds the row (or the save has already failed, which the result shows).
+    await Promise.race([held, saving.catch(() => undefined)]);
     const ticking = runInMode("training", () => trainingResetTick(today));
     const [save, tick] = await Promise.allSettled([saving, ticking]);
-    expect(tick).toEqual({ status: "fulfilled", value: true });
-    expect(save.status === "rejected" ? String(save.reason) : "saved").toBe("saved");
-    expect(await training.select({ id: jobs.id }).from(jobs).where(eq(jobs.notes, "Practice edit"))).toEqual([]);
+    const edited = await training.select({ id: jobs.id }).from(jobs).where(eq(jobs.notes, "Practice edit"));
+    return { save: save.status === "rejected" ? String(save.reason) : "saved", tick, edited: edited.length };
+  }
+
+  test("the nightly reset tries again when a practice save deadlocks with it, so the practice edit is still wiped", async () => {
+    expect(await resetDeadlockedBySave()).toEqual({ save: "saved", tick: { status: "fulfilled", value: true }, edited: 0 });
+  });
+
+  test("the nightly reset does not try again once an admin has turned it off", async () => {
+    const admin: Actor = { ...coordinator, role: "admin" };
+    const nightly = (on: boolean) => liveDb.transaction((tx) => updateSettings(admin, tx, { trainingNightlyReset: on }));
+    try {
+      expect(await resetDeadlockedBySave(() => nightly(false))).toEqual({ save: "saved", tick: { status: "fulfilled", value: false }, edited: 1 });
+    } finally {
+      await nightly(true);
+    }
   });
 
   test("in training no mail server is contacted and an invoice email lands in the Outbox with its recipients and attachments", async () => {
