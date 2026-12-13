@@ -171,7 +171,28 @@ test("characters the font cannot draw become ? and the PDF still renders", async
   expect(drawable("Nguyễn Łukasz Ωmega Жанна →", "regular")).toBe("Nguyễn Łukasz Ωmega Жанна →");
   const pdf = sample();
   pdf.paragraph("Lakeside \u{1F600} 东京 Nguyễn");
-  expect(flat(await readStructure(await pdf.toBuffer()))).toContain("P Lakeside ? ?? Nguyễn");
+  const buffer = await pdf.toBuffer();
+  expect((await pagesText(buffer))[0]).toContain("Lakeside ? ?? Nguyễn");
+});
+
+test("text drawn with ? where the font has no glyph is read as the original, in headings, paragraphs, runs and cells", async () => {
+  const vendor = "湖畔イベント株式会社 \u{1F3DF}";
+  const pdf = sample();
+  pdf.heading(2, vendor);
+  pdf.paragraph(`Billed to ${vendor}`);
+  pdf.paragraph([{ text: "Vendor: ", font: "bold" }, { text: vendor }]);
+  pdf.headingWithAside(3, vendor, "Dec 4, 2026");
+  pdf.table({ columns: [{ label: "Vendor" }, { label: "Amount", align: "right" }], rows: [[vendor, "$300.00"]] });
+  pdf.paragraph("Drawn as written.");
+  const buffer = await pdf.toBuffer();
+  const tree = await readStructure(buffer);
+  const lines = flat(tree);
+  for (const line of [`H2 ${vendor}`, `P Billed to ${vendor}`, `P Vendor: ${vendor}`, `H3 ${vendor} Dec 4, 2026`, `TD ${vendor}`]) expect(lines).toContain(line);
+  // What the font can draw carries no ActualText: it is read from the page as it is.
+  const plain = (node: StructNode): StructNode[] => [node, ...node.children.flatMap(plain)];
+  expect(plain(tree).find((n) => n.text === "Drawn as written.")?.alt).toBeUndefined();
+  expect(plain(tree).find((n) => n.text === "$300.00")?.alt).toBeUndefined();
+  expect((await pagesText(buffer))[0]).toContain("?????????? ?");
 });
 
 test("whitespace the font cannot draw becomes a plain space; line breaks stay", () => {

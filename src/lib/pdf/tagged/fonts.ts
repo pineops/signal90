@@ -57,3 +57,10 @@ export function drawable(text: string, font: FontName): string {
   }
   return out;
 }
+
+/** Whether drawable() draws some character of the text as "?", so what is drawn no longer reads as the text. */
+export function replaced(text: string, font: FontName): boolean {
+  const f = glyphs(font);
+  for (const ch of text) if (ch !== "\n" && !/\s/.test(ch) && !f.hasGlyphForCodePoint(ch.codePointAt(0)!)) return true;
+  return false;
+}

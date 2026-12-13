@@ -157,10 +157,11 @@ export async function writePdfSamples(dir: string): Promise<string[]> {
   save("invoice-plain.pdf", await renderInvoicePdf(invoice()));
   save("invoice-paid-revised.pdf", await renderInvoicePdf(invoice({ revision: 2, paid: { method: "Check", reference: "1043", paidAt: agencyInstant(2026, 12, 12, 10, 0) } })));
   save("invoice-late-cancel.pdf", await renderInvoicePdf(invoice({ kind: "late_cancel", minutes: 120, workedMinutes: 0, totalCents: 15000 })));
-  // A name with accents and a vendor name with an emoji (drawn as "?", which the module's font cannot draw).
+  // A name with accents and a vendor name with an emoji and CJK (drawn as "?", which the module's font cannot draw, and
+  // read as written through ActualText).
   save(
     "invoice-unusual-characters.pdf",
-    await renderInvoicePdf(invoice({ payee: { name: "Nguy\u1ec5n \u0141ukasz", mailingAddress: "12 Oak Lane\nCedar Springs, FL 32403", email: "nguyen@example.test" }, vendor: { name: "Lakeside \u{1F3DF} Stadium", billingEmails: ["ap@lakeside.example"] } })),
+    await renderInvoicePdf(invoice({ payee: { name: "Nguy\u1ec5n \u0141ukasz", mailingAddress: "12 Oak Lane\nCedar Springs, FL 32403", email: "nguyen@example.test" }, vendor: { name: "Lakeside \u{1F3DF} Stadium \u4f53\u80b2\u5834", billingEmails: ["ap@lakeside.example"] } })),
   );
 
   const w9 = await w9Pdf(2);

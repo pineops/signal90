@@ -1,5 +1,5 @@
 import PDFDocument from "pdfkit";
-import { drawable, fontBytes, type FontName } from "./fonts";
+import { drawable, fontBytes, replaced, type FontName } from "./fonts";
 
 /**
  * Tagged PDF/UA-1 documents drawn with pdfkit. Everything drawn through TaggedPdf is tagged in reading order: headings,
@@ -201,7 +201,7 @@ export class TaggedPdf {
     const room = this.width - this.doc.widthOfString(asideText) - CELL_GAP * 2;
     this.doc.y += st.spaceBefore;
     this.keepWithNext(this.measure(this.shown(text, st), st, room) + AFTER_HEADING);
-    const el = this.child(`H${level}`, {});
+    const el = this.child(`H${level}`, replaced(text, st.font) || replaced(aside, as.font) ? { actual: `${text} ${aside}` } : {});
     const x = this.x;
     const top = this.doc.y;
     // The trailing space keeps the two texts apart where they are read in a line.
@@ -451,6 +451,14 @@ export class TaggedPdf {
     return drawable(st.upper ? text.toUpperCase() : text, st.font ?? "regular");
   }
 
+  /**
+   * Whether the text is drawn other than it reads, so its element carries it as ActualText: in capitals, or with a "?"
+   * for a character the font cannot draw (a CJK or emoji name is then read as written, not as question marks).
+   */
+  private readAs(text: string, st: TextStyle): boolean {
+    return text !== "" && ((st.upper ?? false) || replaced(text, st.font ?? "regular"));
+  }
+
   /** The height a paragraph of runs takes in `width`, laid out by pdfkit on a scratch document so it matches what is drawn. */
   private textHeight(runs: Run[], st: Required<TextStyle>, width: number): number {
     if (!this.scratch) {
@@ -503,7 +511,7 @@ export class TaggedPdf {
 
   /** One element of text: a heading or a plain paragraph. */
   private block(role: string, text: string, st: Required<TextStyle>): void {
-    const el = this.child(role, st.upper ? { actual: text } : {});
+    const el = this.child(role, this.readAs(text, st) ? { actual: text } : {});
     this.apply(st);
     this.marked(el, role, () => this.doc.text(this.shown(text, st), this.x, this.doc.y, { width: this.width, align: st.align, lineGap: st.lineGap }));
     el.end();
@@ -512,7 +520,7 @@ export class TaggedPdf {
 
   /** A paragraph of runs in different fonts, some of them links. */
   private runs(runs: Run[], st: Required<TextStyle>): void {
-    const p = this.child("P", st.upper ? { actual: runs.map((r) => r.text).join("") } : {});
+    const p = this.child("P", runs.some((r) => this.readAs(r.text, { ...st, font: r.font ?? st.font })) ? { actual: runs.map((r) => r.text).join("") } : {});
     const x = this.x;
     const width = this.width;
     runs.forEach((run, i) => {
@@ -612,7 +620,7 @@ export class TaggedPdf {
     const cells = tag
       ? row.texts.map((text, i) => {
           const { role, options } = tag(i);
-          return { role, el: this.child(role, row.styles[i].upper && text ? { ...options, actual: text } : options) };
+          return { role, el: this.child(role, this.readAs(text, row.styles[i]) ? { ...options, actual: text } : options) };
         })
       : null;
     for (let from = 0; from < total; ) {
