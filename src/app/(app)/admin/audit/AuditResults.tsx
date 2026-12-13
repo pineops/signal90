@@ -228,9 +228,9 @@ export function AuditResults(p: Readonly<Props>) {
       {confirming ? (
         <Card tone="warning" as="div" data-testid="audit-large">
           {count > p.maxPrint ? (
-            <p role="status" className="m-0 text-sm text-warning-ink">
+            <output aria-live="polite" className="m-0 block text-sm text-warning-ink">
               This record would have {n(count)} entries. Narrow the filters to {n(p.maxPrint)} or fewer to print it.
-            </p>
+            </output>
           ) : (
             <p className="m-0 text-sm text-warning-ink">
               This record would have {n(count)} entries, about {n(Math.ceil(count / 6))} pages. Narrow the filters to print fewer, or print all of them.

@@ -92,6 +92,20 @@ const cellWidth = (widths: number[], i: number) => widths[i] - (i < widths.lengt
 
 const style = (s?: TextStyle): Required<TextStyle> => ({ ...BASE, ...s });
 
+/** The words of a line of text, each with the run of spaces before it. */
+function spacedWords(line: string): Array<{ gap: string; word: string }> {
+  const out: Array<{ gap: string; word: string }> = [];
+  let gap = "";
+  // Split at each space: an empty part is one more space in the run.
+  for (const part of line.split(" ")) {
+    if (part) {
+      out.push({ gap, word: part });
+      gap = " ";
+    } else gap += " ";
+  }
+  return out;
+}
+
 /** `text` cut and ended with "..." so it is no wider than `width` in the document's current font: a title in a footer. */
 export function fitted(doc: Doc, text: string, width: number): string {
   if (doc.widthOfString(text) <= width) return text;
@@ -594,18 +608,9 @@ export class TaggedPdf {
     const lines: string[] = [];
     for (const paragraph of text.split("\n")) {
       let line = "";
-      // Words and the runs of spaces between them: a run is kept inside a line ("A  B" stays two spaces), and dropped
-      // where the line breaks.
-      let gap = "";
-      for (const token of paragraph.split(/( +)/)) {
-        if (!token) continue;
-        if (token.startsWith(" ")) {
-          gap = token;
-          continue;
-        }
-        const word = token;
+      // The run of spaces before a word is kept inside a line ("A  B" stays two spaces), and dropped where it breaks.
+      for (const { gap, word } of spacedWords(paragraph)) {
         const next = line ? `${line}${gap}${word}` : word;
-        gap = "";
         if (fits(next)) {
           line = next;
           continue;
