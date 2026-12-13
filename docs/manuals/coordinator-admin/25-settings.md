@@ -4,7 +4,7 @@ The agency's rules are settings, so changing one needs no programmer. Every chan
 
 1. Open **Management**. The sections are:
    - **People**: **Users**, **Ranks**, **Special flags**, **W-9s** (while the agency uses W-9s) and **Access review**.
-   - **Sign-up rules**: **Seasons and caps**, **Release** (the monthly release day and time, and earlier sign-up by years of service), **Sign-up**, **Vendor limits** and **Ops plan review**.
+   - **Sign-up rules**: **Seasons and caps**, **Release** (the monthly release day and time, and earlier sign-up by years of service), **Sign-up** (with **Hold or release by date** at the top; see [Hold and Release](10-hold-and-release.md)), **Vendor limits** and **Ops plan review**.
    - **Billing**: **Billing and invoices** and **Reminders and locks**.
    - **Lists**: **Position types**, **Shift teams**, **Job types**, **Vendor types**, **Payment methods** and **Note presets**.
    - **Agency**: **Agency profile**, **Notifications**, **Map**, **What's new** and **Audit log**.
