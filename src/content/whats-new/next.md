@@ -2,3 +2,4 @@
 - Details, Calendar and Map: the Filters column is narrower and lists each Status on its own line, which leaves more room for the details.
 - Map: each pin shows the detail's date and start time, such as Dec 14, 7:45a, instead of its pay. The card under the map still shows the pay.
 - Management, Sign-up: coordinators and admins can hold or release details by date. Choose Hold or Release, a From and To date, and for Release whether they open now or at the normal release time. Every detail is listed and ticked first; untick any to leave as they are.
+- Map: screen readers now hear each pin's date, vendor, time and pay, not just the words on the pin.
