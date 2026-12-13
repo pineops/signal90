@@ -12,9 +12,14 @@ export function trainingReserve(): number {
   return currentMode() === "training" ? BAND + GAP : 0;
 }
 
-/** Draws the band at `top` across the page: a box and its line of text, as decoration. */
-function drawBand(doc: PDFKit.PDFDocument, left: number, width: number, top: number): void {
+/** Draws the band's box at `top` across the page, as decoration. */
+function drawBox(doc: PDFKit.PDFDocument, left: number, width: number, top: number): void {
   doc.rect(left + 0.5, top + 0.5, width - 1, BAND - 1).lineWidth(1).fillAndStroke("#fdecc8", "#b45309");
+}
+
+/** Draws the band at `top` across the page: its box and its line of text, as decoration. */
+function drawBand(doc: PDFKit.PDFDocument, left: number, width: number, top: number): void {
+  drawBox(doc, left, width, top);
   doc.font("bold").fontSize(10).fillColor("#7c2d12").text(drawable(TEXT, "bold"), left, top + 5, { width, align: "center", lineBreak: false });
 }
 
@@ -28,7 +33,8 @@ export function trainingMark(pdf: TaggedPdf): void {
   if (currentMode() !== "training") return;
   const top = pdf.margins.top - BAND - GAP;
   const resume = pdf.y;
-  pdf.artifact((doc) => drawBand(doc, pdf.margins.left, doc.page.width - pdf.margins.left - pdf.margins.right, top));
+  // On the first page the box is decoration and the line is drawn once, by the paragraph.
+  pdf.artifact((doc) => drawBox(doc, pdf.margins.left, doc.page.width - pdf.margins.left - pdf.margins.right, top));
   pdf.y = top + 5;
   pdf.paragraph(TEXT, { font: "bold", size: 10, color: "#7c2d12", align: "center" });
   pdf.y = resume;

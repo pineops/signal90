@@ -214,6 +214,12 @@ describe("renderInvoicePdf", () => {
     expect(await text(await renderInvoicePdf(data()))).not.toContain("TRAINING");
   });
 
+  test("in training the band's line is drawn once on the first page, so copying or extracting it gives it once", async () => {
+    const pdf = await runInMode("training", () => renderInvoicePdf(data()));
+    expect((await text(pdf)).match(/TRAINING: practice data only\. This is not a real record\./g)).toHaveLength(1);
+    expect((await drawnText(pdf, 1)).filter((t) => t.str.includes("TRAINING"))).toHaveLength(1);
+  });
+
   test("an agency with no logo, address or phone still renders and is tagged", async () => {
     const lines = flat(await readStructure(await renderInvoicePdf(data({ agency: { name: "Bayside County Sheriff's Office", sheriffName: "", address: "", phone: "", website: "", logo: null } }))));
     expect(lines).toContain("H1 Invoice");
