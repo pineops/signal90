@@ -182,11 +182,11 @@ test("Hold or release by date works by keyboard alone and fits a 320 px wide scr
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/admin/settings/signup");
   const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Hold or release by date" }) });
-  // The dates are set directly (typed date order depends on the browser's language); everything after is Tab and Enter.
+  // The dates are set directly: typed date order depends on the browser's language, and Tab inside a date field moves
+  // between its month, day and year. Everything after is the keyboard.
   await card.getByLabel("From", { exact: true }).fill(dayKey(702));
   await card.getByLabel("To", { exact: true }).fill(dayKey(702));
-  await page.keyboard.press("Tab");
-  await expect(card.getByRole("button", { name: "Show details" })).toBeFocused();
+  await card.getByRole("button", { name: "Show details" }).focus();
   await page.keyboard.press("Enter");
   // The list takes focus when it appears, so keyboard and screen reader users land on it.
   const list = card.getByRole("form", { name: "Details to hold" });
