@@ -25,8 +25,18 @@ export type BatchCoverData = {
 
 const MUTED = "#444444";
 const BODY = 9.5;
-/** Where the "continued" line and the page label of a later page sit: in the top margin, above the table. */
-const LATER_TITLE_Y = 24;
+/** Every page after the first starts this far down, under the "continued" line and the page label. */
+const LATER_INSET = 29;
+/** Room kept below the total for the rule and the closing paragraph, so they close the last page with it. */
+const CLOSING_ROOM = 60;
+
+/** `text` cut and ended with "..." so it is no wider than `width` in the current font. */
+function fitted(doc: PDFKit.PDFDocument, text: string, width: number): string {
+  if (doc.widthOfString(text) <= width) return text;
+  let cut = [...text];
+  while (cut.length > 1 && doc.widthOfString(`${cut.join("").trimEnd()}...`) > width) cut = cut.slice(0, -1);
+  return `${cut.join("").trimEnd()}...`;
+}
 
 /**
  * Server only. The cover (one page for most batches) listing every invoice in a vendor batch, with the grand total.
@@ -36,7 +46,7 @@ export function renderBatchCoverPdf(d: BatchCoverData): Promise<Buffer> {
   const total = d.rows.reduce((sum, r) => sum + (r.paid ? 0 : r.totalCents), 0);
   const count = `${d.rows.length} ${d.rows.length === 1 ? "invoice" : "invoices"}`;
   const title = `Invoice summary for ${d.vendorName}`;
-  const pdf = TaggedPdf.create({ title, author: d.agency.name, margins: invoiceMargins() });
+  const pdf = TaggedPdf.create({ title, author: d.agency.name, margins: invoiceMargins(), laterPageInset: LATER_INSET });
   trainingMark(pdf);
   agencyHeader(pdf, d.agency);
 
@@ -52,34 +62,28 @@ export function renderBatchCoverPdf(d: BatchCoverData): Promise<Buffer> {
       if (pages > 1) doc.fillColor(MUTED).text(label, m.left, labelY(doc), { width, align: "right", lineBreak: false });
       return;
     }
-    doc.font("bold").fontSize(BODY).fillColor("#111111").text(drawable(`${title}, continued`, "bold"), m.left, LATER_TITLE_Y, { width, lineBreak: false });
-    doc.font("regular").fillColor(MUTED).text(label, m.left, LATER_TITLE_Y, { width, align: "right", lineBreak: false });
+    // On the line under the training band (or at the top margin): the title ends before the page label begins.
+    doc.font("regular").fontSize(BODY);
+    const room = width - doc.widthOfString(label) - 12;
+    doc.font("bold").fontSize(BODY).fillColor("#111111").text(fitted(doc, drawable(`${title}, continued`, "bold"), room), m.left, m.top, { width, lineBreak: false });
+    doc.font("regular").fillColor(MUTED).text(label, m.left, m.top, { width, align: "right", lineBreak: false });
   });
 
-  if (d.rows.length) {
-    pdf.table({
-      columns: [
-        { label: "Invoice", weight: 17 },
-        { label: "Detail", weight: 33 },
-        { label: "Date", weight: 18 },
-        { label: "Payee", weight: 18 },
-        { label: "Amount", weight: 14, align: "right" },
-      ],
-      rows: d.rows.map((r) => [r.number, `#${r.jobNumber} ${r.jobTitle}`, formatDate(r.jobStartAt), r.payeeName, r.paid ? `Paid ${formatMoney(r.totalCents)}` : formatMoney(r.totalCents)]),
-      style: { size: BODY },
-      headStyle: { size: 8, upper: true },
-    });
-  }
-
-  // The grand total and the closing line stay together, on the last page.
-  pdf.keepWithNext(80);
-  pdf.y += 4;
+  const amount = formatMoney(total);
   pdf.table({
-    columns: [{ label: "", weight: 3 }, { label: "", weight: 1, align: "right" }],
-    rows: [["Total due", formatMoney(total)]],
-    rowHeaders: true,
-    headerRow: false,
-    style: { size: 13, font: "bold" },
+    columns: [
+      { label: "Invoice", weight: 16 },
+      { label: "Detail", weight: 29 },
+      { label: "Date", weight: 18 },
+      { label: "Payee", weight: 17 },
+      { label: "Amount", weight: 20, align: "right" },
+    ],
+    rows: d.rows.map((r) => [r.number, `#${r.jobNumber} ${r.jobTitle}`, formatDate(r.jobStartAt), r.payeeName, r.paid ? `Paid ${formatMoney(r.totalCents)}` : formatMoney(r.totalCents)]),
+    totals: ["Total due", "", "", "", amount],
+    totalsStyle: { size: 13 },
+    keepAfter: CLOSING_ROOM,
+    style: { size: BODY },
+    headStyle: { size: 8, upper: true },
   });
   pdf.y += 16;
   const ruleY = pdf.y;

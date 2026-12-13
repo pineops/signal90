@@ -42,6 +42,15 @@ export type TableSpec = {
   headFill?: string;
   /** Space above and below the text in each row, in points (4 by default). */
   cellPad?: number;
+  /** Space at the left and right of each row's text, inside a fill or rule that spans the column (0 by default). */
+  cellInset?: number;
+  /** The header row's bottom rule: 1 pt #111111 by default. */
+  headRule?: { width: number; color: string };
+  /**
+   * Room to keep below the table's last row, for what the caller draws next (a total's closing line). When it is not
+   * there the last body rows move to a new page with the closing row, so a closing row never stands alone.
+   */
+  keepAfter?: number;
 };
 
 type Margins = { top: number; right: number; bottom: number; left: number };
@@ -88,11 +97,16 @@ export class TaggedPdf {
   private inArtifact = false;
   /** The vertical padding of the table being drawn. */
   private cellPad = CELL_PAD;
+  /** The horizontal inset of the table being drawn. */
+  private cellInset = 0;
+  /** Space kept at the top of every page after the first, for decoration drawn there (a "continued" line). */
+  private readonly laterTop: number;
 
   private constructor(o: Parameters<typeof TaggedPdf.create>[0]) {
     this.margins = o.margins;
     this.pageSize = o.pageSize ?? "LETTER";
     this.layout = o.layout ?? "portrait";
+    this.laterTop = o.laterPageInset ?? 0;
     this.doc = new PDFDocument({
       size: this.pageSize,
       layout: this.layout,
@@ -122,6 +136,8 @@ export class TaggedPdf {
     layout?: "portrait" | "landscape";
     margins: { top: number; right: number; bottom: number; left: number };
     pageSize?: [number, number];
+    /** Every page after the first starts this far below its top margin. */
+    laterPageInset?: number;
   }): TaggedPdf {
     return new TaggedPdf(o);
   }
@@ -191,12 +207,13 @@ export class TaggedPdf {
   }
 
   table(spec: TableSpec): void {
-    const previous = this.cellPad;
+    const previous = [this.cellPad, this.cellInset];
     this.cellPad = spec.cellPad ?? CELL_PAD;
+    this.cellInset = spec.cellInset ?? 0;
     try {
       this.drawTable(spec);
     } finally {
-      this.cellPad = previous;
+      [this.cellPad, this.cellInset] = previous;
     }
   }
 
@@ -210,13 +227,13 @@ export class TaggedPdf {
     const totals = spec.totals ? fill(spec.totals) : null;
     const body = style(spec.style);
     const total = spec.columns.reduce((sum, c) => sum + (c.weight ?? 1), 0);
-    const widths = spec.columns.map((c) => (this.width * (c.weight ?? 1)) / total);
+    const widths = spec.columns.map((c) => ((this.width - 2 * this.cellInset) * (c.weight ?? 1)) / total);
     const aligns = spec.columns.map((c) => c.align ?? body.align);
     const header = spec.headerRow ?? true ? this.layoutRow(spec.columns.map((c) => c.label), widths, style({ font: "bold", ...spec.style, ...spec.headStyle })) : null;
     const headHeight = header?.height ?? 0;
     /** The room for rows on a new page, below the repeated header. */
-    const fresh = this.doc.page.height - this.margins.top - this.margins.bottom - headHeight;
-    const headRule = { width: 1, color: "#111111", fill: spec.headFill };
+    const fresh = this.doc.page.height - this.margins.top - this.laterTop - this.margins.bottom - headHeight;
+    const headRule = { ...(spec.headRule ?? { width: 1, color: "#111111" }), fill: spec.headFill };
     const rowRule = { width: 0.5, color: "#cccccc" };
 
     // A later page starts with the header row again, as decoration.
@@ -225,16 +242,18 @@ export class TaggedPdf {
       if (header) this.artifact(() => this.drawRow(header, widths, aligns, null, headRule, () => {}));
       this.doc.y += headHeight;
     };
-    const row = (layout: RowLayout, firstIsHeader: boolean) => {
+    const row = (layout: RowLayout, firstIsHeader: boolean, after = 0) => {
       const left = this.maxY() - this.doc.y;
       // A row that does not fit starts a new page (unless this page is already as empty as a new one). Only a row
       // taller than a whole page is split, in drawRow.
-      if (layout.height > left && left < fresh - 1) breakPage();
+      if (layout.height + after > left && left < fresh - 1) breakPage();
       const tag = (i: number): Tag => (i === 0 && firstIsHeader ? { role: "TH", options: { scope: "Row" } } : { role: "TD", options: {} });
       this.within("TR", {}, () => this.drawRow(layout, widths, aligns, tag, rowRule, breakPage));
     };
 
     const laidOut = rows.map((r) => this.layoutRow(r, widths, body));
+    const closing = totals ? this.layoutRow(totals, widths, style({ ...body, font: "bold", ...spec.totalsStyle })) : null;
+    const keep = spec.keepAfter ?? 0;
     this.within("Table", {}, () => {
       if (header) {
         const first = laidOut[0];
@@ -242,8 +261,8 @@ export class TaggedPdf {
         this.within("THead", {}, () => this.within("TR", {}, () => this.drawRow(header, widths, aligns, () => ({ role: "TH", options: { scope: "Column" } }), headRule, () => this.newPage())));
       }
       // PDF/UA wants a TBody after a THead, even when there are no rows.
-      if (laidOut.length || header) this.within("TBody", {}, () => laidOut.forEach((r) => row(r, spec.rowHeaders ?? false)));
-      if (totals) this.within("TFoot", {}, () => row(this.layoutRow(totals, widths, style({ ...body, font: "bold", ...spec.totalsStyle })), true));
+      if (laidOut.length || header) this.within("TBody", {}, () => laidOut.forEach((r, i) => row(r, spec.rowHeaders ?? false, i === laidOut.length - 1 ? (closing?.height ?? 0) + keep : 0)));
+      if (closing) this.within("TFoot", {}, () => row(closing, true, keep));
     });
   }
 
@@ -315,12 +334,13 @@ export class TaggedPdf {
 
   /** Starts a new page when less than `height` points remain on this one. */
   keepWithNext(height: number): void {
-    if (this.doc.y + height > this.maxY() && this.doc.y > this.doc.page.margins.top) this.newPage();
+    if (this.doc.y + height > this.maxY() && this.doc.y > this.doc.page.margins.top + this.laterTop) this.newPage();
   }
 
   /** A new page: the document's size and margins unless given others (a W-9 page at its own size). */
   newPage(o?: { size?: [number, number]; margins?: TaggedPdf["margins"] }): void {
     this.doc.addPage({ size: o?.size ?? this.pageSize, layout: o?.size ? "portrait" : this.layout, margins: o?.margins ?? this.margins });
+    if (!o?.margins) this.doc.y += this.laterTop;
   }
 
   /** A bookmark (outline entry) for the current page. */
@@ -506,7 +526,7 @@ export class TaggedPdf {
       const take = Math.min(total - from, Math.max(1, room));
       const top = this.doc.y;
       if (rule.fill) this.fillRow(top, take * row.lineHeight + 2 * this.cellPad, rule.fill);
-      let x = this.x;
+      let x = this.x + this.cellInset;
       row.lines.forEach((lines, i) => {
         const cellX = x;
         const draw = () => this.drawLines(lines.slice(from, from + take), cellX, top + this.cellPad, cellWidth(widths, i), row, aligns[i]);

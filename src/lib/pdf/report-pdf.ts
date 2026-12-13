@@ -29,7 +29,7 @@ const column = (c: PdfColumn): Column => ({ label: c.label, weight: c.weight, al
 
 /** A table in the report's look: small text, a grey header row, and a totals row set like the others. */
 function reportTable(pdf: TaggedPdf, columns: PdfColumn[], rows: string[][], totals?: string[]): void {
-  pdf.table({ columns: columns.map(column), rows, ...(totals ? { totals } : {}), style: BODY, totalsStyle: { font: "regular" }, headFill: HEAD_FILL, cellPad: 3 });
+  pdf.table({ columns: columns.map(column), rows, ...(totals ? { totals } : {}), style: BODY, totalsStyle: { font: "regular" }, headFill: HEAD_FILL, headRule: { width: 0.75, color: "#888888" }, cellInset: 3, cellPad: 3 });
 }
 
 export type ReportPdfData = {

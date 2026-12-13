@@ -8,7 +8,9 @@ import { invoiceBatchValues, type InvoiceBatchEmailFields } from "@/lib/email/te
 const invoiceBatchEmail = (f: InvoiceBatchEmailFields) => renderMessage(MESSAGES["invoice.batch"], invoiceBatchValues(f));
 import { agencyInstant } from "@/domain/time/agency-time";
 import { runInMode } from "@/db/client";
-import { flat, readStructure } from "./structure";
+import { drawnText, flat, readStructure, type StructNode } from "./structure";
+
+const descend = (n: StructNode, role: string): StructNode[] => [...(n.role === role ? [n] : []), ...n.children.flatMap((c) => descend(c, role))];
 
 const agency = { name: "Bayside County Sheriff's Office", sheriffName: "Pat Lane", address: "", phone: "", website: "", logo: null };
 
@@ -77,9 +79,9 @@ describe("batch cover summary", () => {
     const lines = flat(tree);
     expect(lines).toContain("H1 Invoice summary");
     for (const h of ["Invoice", "Detail", "Date", "Payee", "Amount"]) expect(lines.filter((l) => l === `TH ${h}`), h).toHaveLength(1);
-    const table = flat(tree).filter((l) => l === "TR" || l.startsWith("TR "));
-    expect(table.length).toBe(41 + 1);
-    expect(lines.filter((l) => l.startsWith("TH Total due"))).toHaveLength(1);
+    const tables = descend(tree, "Table");
+    expect(tables.flatMap((t) => descend(t, "TR"))).toHaveLength(42);
+    expect(descend(tree, "TFoot").map((f) => flat(f))).toEqual([["TFoot", "TR", "TH Total due", "TD", "TD", "TD", "TD $16,800.00"]]);
     expect(lines.some((l) => l.includes("continued") || l.includes("Page 2 of"))).toBe(false);
     expect(lines.filter((l) => l.startsWith("TH ED-"))).toHaveLength(0);
     expect(lines.filter((l) => l.startsWith("TD ED-"))).toHaveLength(40);
@@ -104,6 +106,37 @@ describe("batch cover summary", () => {
     expect(pages.length).toBeGreaterThan(1);
     for (const p of pages) expect(p.text).toContain("TRAINING: practice data only");
     expect(flat(await readStructure(pdf)).filter((l) => l.includes("TRAINING"))).toHaveLength(1);
+  });
+
+  test("a total of seven figures stays on one line, at its size, beside the amounts", async () => {
+    const rows = [{ ...coverRow(0), totalCents: 123456789 }];
+    const pdf = await renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows });
+    const items = (await drawnText(pdf, 1)).filter((t) => t.str === "$1,234,567.89");
+    expect(items).toHaveLength(2);
+    expect(items.map((t) => Math.round(t.height)).sort()).toEqual([10, 13]);
+  });
+
+  test("a 120-character vendor name stays clear of the page label on later pages", async () => {
+    const vendorName = `${"Lakeside Stadium and Convention Center ".repeat(4)}`.slice(0, 120);
+    const pdf = await renderBatchCoverPdf({ agency, vendorName, sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows: Array.from({ length: 40 }, (_, i) => coverRow(i)) });
+    const items = await drawnText(pdf, 2);
+    const label = items.find((t) => /^Page 2 of/.test(t.str))!;
+    const title = items.find((t) => t.str.startsWith("Invoice summary for"))!;
+    expect(title.x + title.width).toBeLessThan(label.x);
+    expect(title.y).toBeCloseTo(label.y, 0);
+  });
+
+  test("in training the continued line is under the band, and the last page holds body rows with the total", async () => {
+    const rows = Array.from({ length: 40 }, (_, i) => coverRow(i));
+    const pdf = await runInMode("training", () => renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows }));
+    const items = await drawnText(pdf, 2);
+    const band = items.find((t) => t.str.startsWith("TRAINING"))!;
+    expect(items.find((t) => t.str.startsWith("Invoice summary for"))!.y).toBeLessThan(band.y);
+    const { pages } = await new PDFParse({ data: new Uint8Array(pdf) }).getText();
+    const last = pages.at(-1)!.text;
+    expect(last).toContain("Total due");
+    expect(last).toMatch(/ED-\d{6}/);
+    expect(last).toMatch(/Invoice\s+Detail\s+Date\s+Payee\s+Amount/i);
   });
 
   test("the email names the count, the total and the W-9s attached", () => {

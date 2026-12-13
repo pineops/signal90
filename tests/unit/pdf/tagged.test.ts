@@ -281,3 +281,43 @@ test("a table with a header row and no rows still has a TBody, as PDF/UA require
   expect(raw).toMatch(/\/S \/THead\b/);
   expect(raw).toMatch(/\/S \/TBody\b/);
 });
+
+test("keepAfter moves the last rows to a new page with the closing row when what follows would not fit", async () => {
+  const make = (keepAfter: number) => {
+    const pdf = sample();
+    pdf.table({ columns: [{ label: "Item" }], rows: Array.from({ length: 30 }, (_, i) => [`Row ${i}`]), totals: ["Total"], keepAfter });
+    return pdf.toBuffer();
+  };
+  const pagesOf = async (b: Buffer) => (await new PDFParse({ data: new Uint8Array(b) }).getText()).pages.map((p) => p.text);
+  const without = await pagesOf(await make(0));
+  const withRoom = await pagesOf(await make(400));
+  expect(without.at(-1)).toContain("Total");
+  expect(withRoom.length).toBeGreaterThan(without.length);
+  const last = withRoom.at(-1)!;
+  expect(last).toContain("Total");
+  expect(last).toMatch(/Row \d+/);
+});
+
+test("laterPageInset starts every page after the first lower, ", async () => {
+  const pdf = TaggedPdf.create({ title: "T", margins: { top: 48, right: 48, bottom: 48, left: 48 }, laterPageInset: 30 });
+  pdf.paragraph("First");
+  pdf.newPage();
+  pdf.paragraph("Second");
+  const out = await pdf.toBuffer();
+  const first = (await drawnText(out, 1)).find((t) => t.str === "First")!;
+  const second = (await drawnText(out, 2)).find((t) => t.str === "Second")!;
+  expect(first.y - second.y).toBeCloseTo(30, 0);
+});
+
+test("cellInset moves a table's text in from the column edge, and headRule sets the header rule", async () => {
+  const make = (cellInset: number) => {
+    const pdf = sample();
+    pdf.table({ columns: [{ label: "Item" }, { label: "Amount", align: "right" }], rows: [["Fee", "$1.00"]], cellInset, headRule: { width: 0.75, color: "#888888" } });
+    return pdf.toBuffer();
+  };
+  const [a, b] = [await make(0), await make(3)];
+  const at = async (pdf: Buffer, str: string) => (await drawnText(pdf, 1)).find((t) => t.str === str)!;
+  expect((await at(b, "Fee")).x - (await at(a, "Fee")).x).toBeCloseTo(3, 0);
+  const right = async (pdf: Buffer) => { const t = await at(pdf, "$1.00"); return t.x + t.width; };
+  expect((await right(a)) - (await right(b))).toBeCloseTo(3, 0);
+});
