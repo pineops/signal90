@@ -17,7 +17,7 @@ import { assignments, files, invoices, jobPositions, jobs, jobTypes, positionTyp
 import { dropOwnPushAction } from "@/ui/shell/device-actions";
 import { runInRequest } from "@/ui/shell/request";
 import type { Actor } from "@/domain/actor";
-import { signUp } from "@/domain/assignments/signup";
+import { lockJob, signUp } from "@/domain/assignments/signup";
 import { billAssignment } from "@/domain/billing/bill";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { queueInvoiceEmail } from "@/domain/invoices/email";
@@ -33,6 +33,7 @@ import { giveApprovedW9 } from "../w9/helpers";
 import { INVOICE_EMAIL_QUEUE, getBoss, stopBoss, type InvoiceEmailJob } from "@/jobs/boss";
 import { handleInvoiceEmailJob } from "@/jobs/email-worker";
 import { runTick, SCHEDULE } from "@/jobs/schedule";
+import { trainingResetTick } from "@/jobs/training-reset";
 import { getAuth } from "@/lib/auth";
 import { encryptSecret } from "@/lib/crypto/secrets";
 import { outboxSender } from "@/lib/email/outbox";
@@ -292,6 +293,38 @@ describe("training mode", () => {
     expect(await counts(liveDb)).toEqual(liveBefore);
     // The practice session still works after the reset (the demo user is found again by email).
     expect((await contextForSession({ id: asCoord.sessionId, userId: coordinator.userId }))!.mode).toBe("training");
+  });
+
+  test("the nightly reset tries again when a practice save deadlocks with it, so the practice edit is still wiped", async () => {
+    const training = dbFor("training");
+    const [job] = await training.select({ id: jobs.id }).from(jobs).limit(1);
+    // Another connection's view: the reset's TRUNCATE waiting on the job row the practice save holds.
+    const resetPid = async () => {
+      for (let i = 0; i < 200; i++) {
+        const { rows } = await liveDb.execute<{ pid: number }>(sql`select pid from pg_stat_activity where datname = 'training' and wait_event_type = 'Lock' and query ilike 'truncate%'`);
+        if (rows[0]) return rows[0].pid;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error("The reset never waited on the practice save.");
+    };
+    // A practice detail save: holds the job row, then reads a table the reset has already emptied and locked.
+    const saving = runInMode("training", () =>
+      training.transaction(async (tx) => {
+        await lockJob(tx, job.id);
+        await tx.update(jobs).set({ notes: "Practice edit" }).where(eq(jobs.id, job.id));
+        const pid = await resetPid();
+        // Table names live in the training database's own catalog, so another training connection looks them up.
+        const { rows } = await training.execute<{ name: string }>(
+          sql`select c.relname as name from pg_locks l join pg_class c on c.oid = l.relation where l.pid = ${pid} and l.granted and l.mode = 'AccessExclusiveLock' and c.relkind = 'r' and c.relname <> 'jobs' limit 1`,
+        );
+        await tx.execute(sql.raw(`select 1 from "public"."${rows[0].name}" limit 1`));
+      }),
+    );
+    const ticking = runInMode("training", () => trainingResetTick(today));
+    const [save, tick] = await Promise.allSettled([saving, ticking]);
+    expect(tick).toEqual({ status: "fulfilled", value: true });
+    expect(save.status === "rejected" ? String(save.reason) : "saved").toBe("saved");
+    expect(await training.select({ id: jobs.id }).from(jobs).where(eq(jobs.notes, "Practice edit"))).toEqual([]);
   });
 
   test("in training no mail server is contacted and an invoice email lands in the Outbox with its recipients and attachments", async () => {
