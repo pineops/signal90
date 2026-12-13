@@ -275,6 +275,16 @@ export class TaggedPdf {
     }
   }
 
+  /** What body draws, `points` further in from the left margin: text beside a picture placed with figure(). */
+  indented(points: number, body: () => void): void {
+    this.indent += points;
+    try {
+      body();
+    } finally {
+      this.indent -= points;
+    }
+  }
+
   /** A grouping element (Sect or Div) around what body draws. */
   section(role: "Sect" | "Div", body: () => void): void {
     this.within(role, {}, body);

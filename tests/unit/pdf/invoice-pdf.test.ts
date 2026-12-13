@@ -3,6 +3,8 @@ import { describe, expect, test } from "vitest";
 import { PDFParse } from "pdf-parse";
 import { pdfLogoBox, renderInvoicePdf, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
 import { agencyInstant } from "@/domain/time/agency-time";
+import { runInMode } from "@/db/client";
+import { catalog, figures, flat, readStructure } from "./structure";
 
 function crc32(buf: Buffer): number {
   let c = ~0;
@@ -192,5 +194,40 @@ describe("renderInvoicePdf", () => {
     expect(t).not.toContain("Hours worked");
     expect(t).not.toContain("minimum applied");
     expect(await text(await renderInvoicePdf(data()))).not.toContain("Late cancellation");
+  });
+
+  test("the invoice is tagged: title, Pay to and Job as headings, the bill as a table with row headers, the logo described", async () => {
+    const withLogo = data({ agency: { ...data().agency, logo: { bytes: tinyPng(), mimeType: "image/png" } }, workedMinutes: 240, minutes: 240, totalCents: 30000 });
+    const lines = flat(await readStructure(await renderInvoicePdf(withLogo)));
+    expect(lines).toEqual(expect.arrayContaining(["H1 Invoice", "H2 Pay to", "H2 Job", "TH Hours worked", "TD 4", "TH Rate", "TD $75.00/hr", "TH Total due", "TD $300.00"]));
+    expect(figures(lines)).toEqual(["Bayside County Sheriff's Office logo"]);
+  });
+
+  test("the invoice passes the catalog checks", async () => {
+    expect(await catalog(await renderInvoicePdf(data()))).toMatchObject({ lang: "en-US", title: "Invoice ED-000042", pdfua: true });
+  });
+
+  test("in training the band is on a one-page invoice and read once", async () => {
+    const pdf = await runInMode("training", () => renderInvoicePdf(data()));
+    expect(await text(pdf)).toContain("TRAINING");
+    expect(flat(await readStructure(pdf)).filter((l) => l.includes("TRAINING"))).toHaveLength(1);
+    expect(await text(await renderInvoicePdf(data()))).not.toContain("TRAINING");
+  });
+
+  test("an agency with no logo, address or phone still renders and is tagged", async () => {
+    const lines = flat(await readStructure(await renderInvoicePdf(data({ agency: { name: "Bayside County Sheriff's Office", sheriffName: "", address: "", phone: "", website: "", logo: null } }))));
+    expect(lines).toContain("H1 Invoice");
+    expect(figures(lines)).toEqual([]);
+  });
+
+  test("a paid, revised invoice is one page and says so in its structure", async () => {
+    const pdf = await renderInvoicePdf(data({ revision: 1, paid: { method: "Check", reference: "CHK-1", paidAt: agencyInstant(2026, 12, 20, 10, 0) } }));
+    const parser = new PDFParse({ data: new Uint8Array(pdf) });
+    try {
+      expect((await parser.getText()).total).toBe(1);
+    } finally {
+      await parser.destroy();
+    }
+    expect(flat(await readStructure(pdf))).toEqual(expect.arrayContaining(["TH Total", "TH Amount due", "TD $0.00"]));
   });
 });

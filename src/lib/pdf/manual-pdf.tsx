@@ -2,7 +2,8 @@
 /** @jsxImportSource react */
 import { Document, Image, Link, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { Block, Inline } from "@/domain/manuals/markdown";
-import { AgencyHeader, type AgencyHeaderData } from "./invoice-pdf";
+import type { AgencyHeaderData } from "./invoice-pdf";
+import { AgencyHeader } from "./legacy-react";
 import { keyedByContent } from "@/lib/list-keys";
 
 /** A screenshot ready for the PDF: JPEG bytes and its pixel size, and whether it is a phone shot. */

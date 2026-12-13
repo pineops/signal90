@@ -117,3 +117,8 @@ export async function catalog(pdf: Buffer): Promise<{
     await doc.destroy();
   }
 }
+
+/** The alt text of each figure in the lines flat() gives. */
+export function figures(lines: string[]): string[] {
+  return lines.filter((l) => l.startsWith("Figure ")).map((l) => l.slice("Figure ".length));
+}

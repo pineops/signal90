@@ -222,3 +222,14 @@ test("a row taller than a page continues on the next page in every cell, as one 
   // The repeated header is decoration on the later pages.
   expect(flat(await readStructure(buffer)).filter((l) => l === "TH Name")).toHaveLength(1);
 });
+
+test("indented text is drawn further in from the left margin, then the flow goes back", async () => {
+  const pdf = sample();
+  pdf.indented(100, () => pdf.paragraph("Beside the logo"));
+  pdf.paragraph("Back at the margin");
+  const text = await pagesText(await pdf.toBuffer());
+  expect(text[0]).toContain("Beside the logo");
+  expect(text[0]).toContain("Back at the margin");
+  // The indent is undone: the width is the full column again.
+  expect(pdf.width).toBe(612 - 96);
+});

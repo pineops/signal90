@@ -1,8 +1,8 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource react */
 import { Document, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { TrainingMark } from "./training-mark";
-import { AgencyHeader, formatMoney, type AgencyHeaderData } from "./invoice-pdf";
+import { AgencyHeader, TrainingMark } from "./legacy-react";
+import { formatMoney, type AgencyHeaderData } from "./invoice-pdf";
 import { keyedByContent } from "@/lib/list-keys";
 
 type PdfColumn = { label: string; /** Relative width; defaults to 1. */ weight?: number; right?: boolean };

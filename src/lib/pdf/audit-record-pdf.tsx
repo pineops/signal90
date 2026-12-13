@@ -2,8 +2,8 @@
 /** @jsxImportSource react */
 import { Document, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { keyedByContent } from "@/lib/list-keys";
-import { TrainingMark } from "./training-mark";
-import { AgencyHeader, type AgencyHeaderData } from "./invoice-pdf";
+import { AgencyHeader, TrainingMark } from "./legacy-react";
+import type { AgencyHeaderData } from "./invoice-pdf";
 
 /**
  * The Audit Record (owner decision 2026-11-27): a formal printed record of audit log entries, suitable for

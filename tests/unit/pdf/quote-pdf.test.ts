@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { PDFParse } from "pdf-parse";
+import PDFDocument from "pdfkit";
 import { renderInvoicePdf, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
 import { pdfPageImages } from "@/lib/pdf/pdf-pages";
 import { renderQuotePdf, type QuoteDeputy } from "@/lib/pdf/quote-pdf";
 import { agencyInstant } from "@/domain/time/agency-time";
+import { runInMode } from "@/db/client";
+import { catalog, figures, flat, readStructure } from "./structure";
 
 function page(over: Partial<InvoicePdfData> = {}): InvoicePdfData {
   return {
@@ -36,6 +39,22 @@ async function read(pdf: Buffer): Promise<{ text: string; pages: number }> {
     await parser.destroy();
   }
 }
+
+/** A real PDF of `pages` pages standing in for a W-9 (no taxpayer data). */
+function w9Pdf(pages: number): Promise<Buffer> {
+  const doc = new PDFDocument({ size: "LETTER" });
+  const chunks: Buffer[] = [];
+  const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
+  doc.on("data", (c: Buffer) => chunks.push(c));
+  for (let i = 0; i < pages; i++) {
+    if (i) doc.addPage();
+    doc.text(`W-9 stand-in page ${i + 1}`, 72, 72);
+  }
+  doc.end();
+  return done;
+}
+
+const lee = () => page({ payee: { name: "Lee Park", mailingAddress: "", email: "lee@example.test" }, minutes: 300, workedMinutes: 300, totalCents: 37500 });
 
 const deputy = (over: Partial<QuoteDeputy> = {}): QuoteDeputy => ({ page: page(), w9Note: null, w9: null, ...over });
 
@@ -75,6 +94,42 @@ describe("renderQuotePdf", () => {
     const { text, pages } = await read(pdf);
     expect(pages).toBe(2);
     expect(text).toContain("The W-9 on file could not be added.");
+  });
+  test("the quote: cover as H1 with the deputy table, each deputy page one level down, each W-9 page a described figure", async () => {
+    const pdf = await renderQuotePdf({ preparedAt: agencyInstant(2026, 12, 1, 9, 0), deputies: [deputy({ w9: await w9Pdf(2) }), deputy({ page: lee(), w9Note: "No W-9 on file" })], totalCents: 67500 });
+    const lines = flat(await readStructure(pdf));
+    expect(lines).toEqual(expect.arrayContaining(["H1 Quote", "TH Deputy", "TH Amount", "TD Dana Whitaker", "TD $300.00", "TH Total", "TD $675.00", "H2 Job", "H2 Quote", "H3 Pay to", "H3 Job"]));
+    expect(figures(lines)).toEqual(["Form W-9 for Dana Whitaker, page 1 of 2", "Form W-9 for Dana Whitaker, page 2 of 2"]);
+    expect(await catalog(pdf)).toMatchObject({ lang: "en-US", title: "Quote for detail #17", pdfua: true });
+  });
+
+  test("in training the band is on every page of a quote and read once", async () => {
+    const pdf = await runInMode("training", async () => renderQuotePdf({ preparedAt: new Date(), deputies: [deputy({ w9: await w9Pdf(1) }), deputy({ page: lee() })], totalCents: 67500 }));
+    const parser = new PDFParse({ data: new Uint8Array(pdf) });
+    try {
+      const { pages } = await parser.getText();
+      // Cover, Dana's page, her W-9, Lee's page.
+      expect(pages).toHaveLength(4);
+      for (const p of pages.slice(0, 2).concat(pages.slice(3))) expect(p.text).toContain("TRAINING");
+      expect(pages[2].text).toContain("TRAINING");
+    } finally {
+      await parser.destroy();
+    }
+    expect(flat(await readStructure(pdf)).filter((l) => l.includes("TRAINING"))).toHaveLength(1);
+  });
+
+  test("an agency with no logo, address or phone and a quote with no W-9s still render and are tagged", async () => {
+    const bare = page({ agency: { name: "Bayside County Sheriff's Office", sheriffName: "", address: "", phone: "", website: "", logo: null } });
+    const lines = flat(await readStructure(await renderQuotePdf({ preparedAt: new Date(), deputies: [deputy({ page: bare })], totalCents: 30000 })));
+    expect(lines).toContain("H1 Quote");
+    expect(figures(lines)).toEqual([]);
+  });
+
+  test("page counts match the react-pdf output: the cover, a page per deputy, and each W-9 page", async () => {
+    const count = async (pdf: Buffer) => (await read(pdf)).pages;
+    const preparedAt = new Date();
+    expect(await count(await renderQuotePdf({ preparedAt, deputies: [deputy()], totalCents: 30000 }))).toBe(2);
+    expect(await count(await renderQuotePdf({ preparedAt, deputies: [deputy({ w9: await w9Pdf(2) }), deputy({ page: lee() })], totalCents: 67500 }))).toBe(5);
   });
 });
 

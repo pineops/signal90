@@ -1,8 +1,8 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource react */
 import { Document, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { TrainingMark } from "./training-mark";
-import { AgencyHeader, formatDate, formatMoney, type AgencyHeaderData } from "./invoice-pdf";
+import { AgencyHeader, TrainingMark } from "./legacy-react";
+import { formatDate, formatMoney, type AgencyHeaderData } from "./invoice-pdf";
 import { keyedByContent } from "@/lib/list-keys";
 
 type BatchCoverRow = {
