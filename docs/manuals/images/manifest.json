@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-11",
+  "capturedAt": "2026-12-13",
   "source": "staging",
   "shots": [
     {
@@ -198,7 +198,16 @@
       "path": "/jobs/188",
       "size": "desktop",
       "width": 340,
-      "height": 486
+      "height": 504
+    },
+    {
+      "file": "coordinator-admin/10-hold-and-release-2-desktop.webp",
+      "source": "staging",
+      "role": "coordinator",
+      "path": "/admin/settings/signup",
+      "size": "desktop",
+      "width": 960,
+      "height": 401
     },
     {
       "file": "coordinator-admin/11-canceling-and-reactivating-1-desktop.webp",
@@ -899,7 +908,7 @@
       "role": "deputy",
       "path": "/jobs",
       "size": "desktop",
-      "width": 894,
+      "width": 966,
       "height": 145
     },
     {
@@ -998,7 +1007,7 @@
       "role": "deputy",
       "path": "/calendar",
       "size": "desktop",
-      "width": 896,
+      "width": 968,
       "height": 17
     },
     {

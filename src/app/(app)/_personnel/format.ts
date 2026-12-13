@@ -18,6 +18,16 @@ export function clock(d: Date, short = false): string {
   return `${h}:${String(p.minute).padStart(2, "0")} ${ampm}`;
 }
 
+/** "2:00p" or "7:45a": the month calendar's and map pins' short time, minutes always shown. */
+export function clockShort(d: Date): string {
+  const p = agencyDateParts(d);
+  const h = p.hour % 12 === 0 ? 12 : p.hour % 12;
+  return `${h}:${String(p.minute).padStart(2, "0")}${p.hour < 12 ? "a" : "p"}`;
+}
+
+/** "Dec 14, 7:45a": a map pin's label. */
+export const pinWhen = (d: Date) => `${MONTH_DAY.format(d)}, ${clockShort(d)}`;
+
 /** "2:00 to 6:00 PM" when both are PM (or both AM), else "7:30 AM to 12:00 PM". */
 export function timeRange(start: Date, end: Date): string {
   const a = clock(start);

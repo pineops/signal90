@@ -118,14 +118,12 @@ export function FilterPanel({ path, keep, filters, options, remember, active, st
             )}
             <fieldset className="m-0 flex flex-col border-0 p-0">
               <legend className="mb-1 text-sm font-medium text-muted">Status</legend>
-              <div className="grid grid-cols-2 gap-x-2">
-                {options.statuses.map((s) => (
-                  <label key={s} className="flex min-h-10 items-center gap-2 text-sm pointer-coarse:min-h-11">
-                    <input type="checkbox" name="status" value={s} defaultChecked={filters.statuses.includes(s)} className={box} />
-                    {STATUS_TEXT[s]}
-                  </label>
-                ))}
-              </div>
+              {options.statuses.map((s) => (
+                <label key={s} className="flex min-h-10 items-center gap-2 text-sm pointer-coarse:min-h-11">
+                  <input type="checkbox" name="status" value={s} defaultChecked={filters.statuses.includes(s)} className={box} />
+                  {STATUS_TEXT[s]}
+                </label>
+              ))}
             </fieldset>
             <Group legend="Vendor" name="vendor" options={options.vendors} picked={filters.vendorIds} />
             <Group legend="Vendor type" name="vtype" options={options.vendorTypes} picked={filters.vendorTypeIds} />

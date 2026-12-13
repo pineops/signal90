@@ -142,6 +142,83 @@ test("Hold and Release now on the detail page, at phone size", async ({ page, co
   expect(audit.map((a) => a.action)).toEqual(["job.hold", "job.release_hold", "job.release_now"]);
 });
 
+test("Hold or release by date on Management, Sign-up: untick one, hold the rest, then release them", async ({ page, context }) => {
+  // Far out, so no other test's details fall on these dates.
+  const first = await makeJob("Bulk hold first", 700);
+  const second = await makeJob("Bulk hold second", 701);
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/admin/settings/signup");
+  const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Hold or release by date" }) });
+  await card.getByLabel("From", { exact: true }).fill(dayKey(700));
+  await card.getByLabel("To", { exact: true }).fill(dayKey(701));
+  await card.getByRole("button", { name: "Show details" }).click();
+  const list = card.getByRole("form", { name: "Details to hold" });
+  await expect(list.getByText("Bulk hold first", { exact: false })).toBeVisible();
+  await list.getByRole("checkbox", { name: /Bulk hold second/ }).uncheck();
+  await list.getByRole("button", { name: "Hold 1 detail" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "1 detail held." })).toBeVisible();
+  // Focus goes back to Show details once the hold is done, so keyboard and screen reader users are not left nowhere.
+  await expect(card.getByRole("button", { name: "Show details" })).toBeFocused();
+  expect((await one<{ held: boolean }>("select held from jobs where id = $1", [first])).held).toBe(true);
+  expect((await one<{ held: boolean }>("select held from jobs where id = $1", [second])).held).toBe(false);
+  await shot(page, "hold-by-date-desktop");
+  await expectNoSeriousA11yIssues(page);
+
+  await card.getByRole("radio", { name: "Release", exact: true }).check();
+  await card.getByRole("radio", { name: "At the normal release time" }).check();
+  await card.getByRole("button", { name: "Show details" }).click();
+  const back = card.getByRole("form", { name: "Details to release" });
+  await expect(back.getByRole("checkbox")).toHaveCount(1);
+  await back.getByRole("button", { name: "Release 1 detail" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "1 detail released. They open at the normal release time." })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Show details" })).toBeFocused();
+  expect((await one<{ held: boolean }>("select held from jobs where id = $1", [first])).held).toBe(false);
+});
+
+test("Hold or release by date ticks every detail again on each Show details, even for the same dates", async ({ page, context }) => {
+  await makeJob("Bulk again first", 704);
+  await makeJob("Bulk again second", 705);
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/admin/settings/signup");
+  const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Hold or release by date" }) });
+  await card.getByLabel("From", { exact: true }).fill(dayKey(704));
+  await card.getByLabel("To", { exact: true }).fill(dayKey(705));
+  await card.getByRole("button", { name: "Show details" }).click();
+  const list = card.getByRole("form", { name: "Details to hold" });
+  await list.getByRole("checkbox", { name: /Bulk again second/ }).uncheck();
+  await expect(list.getByRole("button", { name: "Hold 1 detail" })).toBeVisible();
+  await card.getByRole("button", { name: "Show details" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "2 details listed." })).toBeVisible();
+  await expect(list.getByRole("checkbox", { name: /Bulk again second/ })).toBeChecked();
+  await expect(list.getByRole("button", { name: "Hold 2 details" })).toBeVisible();
+});
+
+test("Hold or release by date works by keyboard alone and fits a 320 px wide screen (WCAG 2.1.1, 2.4.3, 1.4.10)", async ({ page, context }) => {
+  await makeJob("Keyboard hold", 702);
+  await signInAs(context, "coordinator");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/admin/settings/signup");
+  const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Hold or release by date" }) });
+  // The dates are set directly: typed date order depends on the browser's language, and Tab inside a date field moves
+  // between its month, day and year. Everything after is the keyboard.
+  await card.getByLabel("From", { exact: true }).fill(dayKey(702));
+  await card.getByLabel("To", { exact: true }).fill(dayKey(702));
+  await card.getByRole("button", { name: "Show details" }).focus();
+  await page.keyboard.press("Enter");
+  // The list takes focus when it appears, so keyboard and screen reader users land on it.
+  const list = card.getByRole("form", { name: "Details to hold" });
+  await expect(list).toBeFocused();
+  await expect(list.getByText("Keyboard hold", { exact: false })).toBeVisible();
+  await noSideScroll(page);
+  await expectNoSeriousA11yIssues(page);
+  await list.getByRole("button", { name: "Cancel" }).focus();
+  await page.keyboard.press("Enter");
+  // Focus goes back to Show details when the list closes.
+  await expect(card.getByRole("button", { name: "Show details" })).toBeFocused();
+});
+
 test("the new detail summary prices each date on its own times and adds positions without duplicates", async ({ page, context }) => {
   const year = agencyDateParts(new Date()).month === 12 ? agencyDateParts(new Date()).year + 1 : agencyDateParts(new Date()).year;
   await signInAs(context, "coordinator");
@@ -265,9 +342,12 @@ for (const theme of THEMES) {
           await expect(page.getByRole("list", { name: "Key", exact: true })).toBeVisible();
           if (size === "desktop") {
             await expect(page.getByRole("region", { name: "Filters" }).or(page.getByRole("complementary", { name: "Filters" }))).toBeVisible();
-            // Entries read "7:00 AM Vendor name".
+            // Entries read "7:00a Vendor name", and the spoken name starts with the same words (WCAG 2.5.3).
             const entries = page.locator("td a[title]");
-            if ((await entries.count()) > 0) await expect(entries.first()).toContainText(/^\d{1,2}:\d{2} (AM|PM) /);
+            if ((await entries.count()) > 0) {
+              await expect(entries.first().locator("[data-short-time]")).toHaveText(/^\d{1,2}:\d{2}[ap]$/);
+              await expect(entries.first()).toHaveAccessibleName(/^\d{1,2}:\d{2}[ap] /);
+            }
           } else {
             await expect(page.getByRole("button", { name: /^Filters/ })).toBeVisible();
           }

@@ -248,7 +248,7 @@ export default async function JobsPage({ searchParams }: Readonly<Props>) {
       <GoToDetail value={go} />
       {go ? <Notice tone="warning">{goNumber === null ? `"${go}" is not a detail number. Type the number, such as 9.` : `No detail #${goNumber} that you can see.`}</Notice> : null}
       {one(sp.filter_error) ? <Notice tone="danger">Your filters were applied but could not be saved. Try again.</Notice> : null}
-      <div className="grid gap-4.5 md:grid-cols-[272px_minmax(0,1fr)] md:items-start md:gap-6">
+      <div className="grid gap-4.5 md:grid-cols-[200px_minmax(0,1fr)] md:items-start md:gap-6">
         <FilterPanel
           path="/jobs"
           keep={staff && view !== "upcoming" ? { view } : {}}

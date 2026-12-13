@@ -53,3 +53,12 @@ test("the key is called Key and shows each status's shape", () => {
   for (const s of CAL_STATUSES) expect(html, s).toContain(`data-shape="${SHAPE[s]}"`);
   expect(renderToStaticMarkup(<Legend staff={false} />)).not.toContain('data-shape="mail"');
 });
+
+test("a month entry's spoken name starts with the short time it shows, so voice control can say it (WCAG 2.5.3)", () => {
+  // 13:00 UTC is 7:00 AM agency time.
+  const html = renderToStaticMarkup(<CompactEntry e={entry()} />);
+  const time = /<span[^>]*data-short-time[^>]*>([^<]*)<\/span>/.exec(html);
+  expect(time?.[1]).toBe("7:00a");
+  expect(time?.[0]).not.toContain("aria-hidden");
+  expect(html).not.toContain("7:00 AM");
+});
