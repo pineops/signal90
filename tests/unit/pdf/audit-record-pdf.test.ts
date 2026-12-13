@@ -82,11 +82,47 @@ describe("the Audit Record PDF", () => {
     expect(lines.filter((l) => l.startsWith("P TRAINING:")).length).toBe(1);
   });
 
-  test("an entry with a very long system context splits across pages and keeps its row", async () => {
-    const entries = Array.from({ length: 40 }, (_, i) => (i === 5 ? { ...entry(6), context: "Request from the web application on a managed device. ".repeat(40) } : entry(i + 1)));
+  test("an entry with a very long system context splits across pages: its text continues and its row header is read on each page it spans", async () => {
+    const context = `START ${"Request from the web application on a managed device. ".repeat(160)}END`;
+    const entries = Array.from({ length: 40 }, (_, i) => (i === 5 ? { ...entry(6), context } : entry(i + 1)));
     const pdf = await renderAuditRecordPdf({ ...base, entries });
+    const parsed = new PDFParse({ data: new Uint8Array(pdf) });
+    const { pages } = await parsed.getText();
+    const start = pages.findIndex((p) => p.text.includes("START Request"));
+    const end = pages.findIndex((p) => p.text.includes("device. END"));
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
     const lines = flat(await readStructure(pdf));
-    expect(lines.filter((l) => l.startsWith("H3 ")).length).toBeGreaterThanOrEqual(40);
-    expect(lines.filter((l) => l === "TH System context").length).toBeGreaterThanOrEqual(40);
+    // The header is read once; the value continues on every page the row spans.
+    expect(lines.filter((l) => l === "TH System context").length).toBe(40);
+    expect(lines.filter((l) => l.startsWith("TD ") && l.includes("Request from the web")).length).toBe(end - start + 1);
+    // 40 entries and the two signature blocks.
+    expect(lines.filter((l) => l.startsWith("H3 ")).length).toBe(42);
   });
+
+  test("each entry's heading holds both the action and the time, in one H3", async () => {
+    const lines = flat(await readStructure(await renderAuditRecordPdf({ ...base, entries: [entry(1), { ...entry(2), action: "Updated a user" }] })));
+    expect(lines).toContain("H3 Detail changed Jun 10, 2035, 10:00 AM CDT");
+    expect(lines).toContain("H3 Updated a user Jun 10, 2035, 10:00 AM CDT");
+    expect(lines.some((l) => l.startsWith("P Jun 10, 2035"))).toBe(false);
+  });
+
+  test("each entry is two tables and one for its system context: the fields with the Entry ID, the changes, the context", async () => {
+    const entries = [entry(1), { ...entry(2), changes: [] }];
+    const lines = flat(await readStructure(await renderAuditRecordPdf({ ...base, entries })));
+    expect(lines.filter((l) => l === "Table").length).toBe(1 + 3 + 2);
+    expect(lines).toContain("TH Entry ID");
+    expect(lines).toContain("TH Changes");
+  });
+
+  test("the Entries heading is not left alone at the foot of a page when the cover is tall", async () => {
+    // Many filter lines make the cover tall; one count or another puts the heading near the page foot.
+    for (let count = 18; count <= 32; count++) {
+      const pdf = await renderAuditRecordPdf({ ...base, filters: Array.from({ length: count }, (_, i) => `Filter ${i}: value`), entries: [entry(1), entry(2)] });
+      const parsed = new PDFParse({ data: new Uint8Array(pdf) });
+      const { pages } = await parsed.getText();
+      const at = pages.findIndex((p) => p.text.split("\n").some((l) => l.trim() === "Entries"));
+      expect(pages[at].text, `${count} filters`).toContain("Detail changed");
+    }
+  }, 30_000);
 });

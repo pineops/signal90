@@ -23,7 +23,13 @@ export type TextStyle = {
 
 export type Run = { text: string; font?: FontName; link?: string };
 
-export type Column = { label: string; weight?: number; align?: "left" | "right" };
+export type Column = {
+  label: string;
+  weight?: number;
+  align?: "left" | "right";
+  /** The style of this column's body cells (not its header or totals cell), over the table's style. */
+  style?: TextStyle;
+};
 
 export type TableSpec = {
   columns: Column[];
@@ -37,6 +43,10 @@ export type TableSpec = {
   /** The closing row's style: bold like the body by default. */
   totalsStyle?: TextStyle;
   style?: TextStyle;
+  /** The style of one body cell (row and column counted from 0 in `rows`), over the table's and its column's style. */
+  cellStyle?: (row: number, col: number) => TextStyle | undefined;
+  /** The thin rule under each body row: drawn by default; false leaves it out. */
+  rowRules?: boolean;
   headStyle?: TextStyle;
   /** A fill colour behind the header row, on every page it is drawn (decoration). */
   headFill?: string;
@@ -57,7 +67,7 @@ type Margins = { top: number; right: number; bottom: number; left: number };
 type Doc = PDFKit.PDFDocument;
 type Element = PDFKit.PDFStructureElement;
 /** A table row ready to draw: the cell texts, the lines each is drawn in, and the row's full height. */
-type RowLayout = { texts: string[]; lines: string[][]; st: Required<TextStyle>; lineHeight: number; height: number };
+type RowLayout = { texts: string[]; lines: string[][]; st: Required<TextStyle>; styles: Array<Required<TextStyle>>; lineHeight: number; height: number };
 type Tag = { role: string; options: ElementOptions };
 /** pdfkit 0.20.1 options @types/pdfkit does not list yet: bbox and placement for figures, scope for table headers. */
 type ElementOptions = { alt?: string; actual?: string; bbox?: [number, number, number, number]; scope?: "Row" | "Column" };
@@ -168,6 +178,36 @@ export class TaggedPdf {
     this.doc.y += st.spaceAfter;
   }
 
+  /**
+   * A heading with a second text at the right end of the same line (a date beside a title). Both are drawn in the one
+   * heading element, so a reader of headings hears both. The aside is regular unless `asideStyle` says otherwise.
+   */
+  headingWithAside(level: 1 | 2 | 3 | 4, text: string, aside: string, s?: TextStyle, asideStyle?: TextStyle): void {
+    const st = style({ font: "bold", size: HEADING_SIZE[level], ...s });
+    const as = style({ ...st, font: "regular", ...asideStyle });
+    this.apply(as);
+    const asideText = this.shown(aside, as);
+    const room = this.width - this.doc.widthOfString(asideText) - CELL_GAP * 2;
+    this.doc.y += st.spaceBefore;
+    this.keepWithNext(this.measure(this.shown(text, st), st, room) + AFTER_HEADING);
+    const el = this.child(`H${level}`, {});
+    const x = this.x;
+    const top = this.doc.y;
+    // The trailing space keeps the two texts apart where they are read in a line.
+    this.marked(el, `H${level}`, () => {
+      this.apply(st);
+      this.doc.text(`${this.shown(text, st)} `, x, top, { width: room, lineGap: st.lineGap });
+    });
+    const bottom = this.doc.y;
+    this.marked(el, `H${level}`, () => {
+      this.apply(as);
+      this.doc.text(asideText, x, top, { width: this.width, align: "right", lineBreak: false });
+    });
+    el.end();
+    this.doc.x = this.doc.page.margins.left;
+    this.doc.y = Math.max(bottom, top + this.doc.currentLineHeight(true)) + st.spaceAfter;
+  }
+
   paragraph(text: string | Run[], s?: TextStyle): void {
     const st = style(s);
     this.doc.y += st.spaceBefore;
@@ -234,7 +274,7 @@ export class TaggedPdf {
     /** The room for rows on a new page, below the repeated header. */
     const fresh = this.doc.page.height - this.margins.top - this.laterTop - this.margins.bottom - headHeight;
     const headRule = { ...(spec.headRule ?? { width: 1, color: "#111111" }), fill: spec.headFill };
-    const rowRule = { width: 0.5, color: "#cccccc" };
+    const rowRule = { width: spec.rowRules === false ? 0 : 0.5, color: "#cccccc" };
 
     // A later page starts with the header row again, as decoration.
     const breakPage = () => {
@@ -251,7 +291,7 @@ export class TaggedPdf {
       this.within("TR", {}, () => this.drawRow(layout, widths, aligns, tag, rowRule, breakPage));
     };
 
-    const laidOut = rows.map((r) => this.layoutRow(r, widths, body));
+    const laidOut = rows.map((r, ri) => this.layoutRow(r, widths, body, r.map((_, ci) => style({ ...spec.style, ...spec.columns[ci].style, ...spec.cellStyle?.(ri, ci) }))));
     const closing = totals ? this.layoutRow(totals, widths, style({ ...body, font: "bold", ...spec.totalsStyle })) : null;
     const keep = spec.keepAfter ?? 0;
     this.within("Table", {}, () => {
@@ -452,11 +492,20 @@ export class TaggedPdf {
   }
 
   /** A row's cells broken into the lines they are drawn in, and the row's height. */
-  private layoutRow(texts: string[], widths: number[], st: Required<TextStyle>): RowLayout {
-    this.apply(st);
-    const lines = texts.map((t, i) => this.wrap(this.shown(t, st), cellWidth(widths, i)));
-    const lineHeight = this.doc.currentLineHeight(true) + st.lineGap;
-    return { texts, lines, st, lineHeight, height: Math.max(1, ...lines.map((l) => l.length)) * lineHeight + 2 * this.cellPad };
+  private layoutRow(texts: string[], widths: number[], st: Required<TextStyle>, cellStyles?: Array<Required<TextStyle>>): RowLayout {
+    const styles = texts.map((_, i) => cellStyles?.[i] ?? st);
+    const lines = texts.map((t, i) => {
+      this.apply(styles[i]);
+      return this.wrap(this.shown(t, styles[i]), cellWidth(widths, i));
+    });
+    // One line height for the row: its tallest cell's.
+    const lineHeight = Math.max(
+      ...styles.map((c) => {
+        this.apply(c);
+        return this.doc.currentLineHeight(true) + c.lineGap;
+      }),
+    );
+    return { texts, lines, st, styles, lineHeight, height: Math.max(1, ...lines.map((l) => l.length)) * lineHeight + 2 * this.cellPad };
   }
 
   /**
@@ -518,7 +567,7 @@ export class TaggedPdf {
     const cells = tag
       ? row.texts.map((text, i) => {
           const { role, options } = tag(i);
-          return { role, el: this.child(role, row.st.upper && text ? { ...options, actual: text } : options) };
+          return { role, el: this.child(role, row.styles[i].upper && text ? { ...options, actual: text } : options) };
         })
       : null;
     for (let from = 0; from < total; ) {
@@ -529,13 +578,13 @@ export class TaggedPdf {
       let x = this.x + this.cellInset;
       row.lines.forEach((lines, i) => {
         const cellX = x;
-        const draw = () => this.drawLines(lines.slice(from, from + take), cellX, top + this.cellPad, cellWidth(widths, i), row, aligns[i]);
+        const draw = () => this.drawLines(lines.slice(from, from + take), cellX, top + this.cellPad, cellWidth(widths, i), row, row.styles[i], aligns[i]);
         if (cells) this.marked(cells[i].el, cells[i].role, draw);
         else draw();
         x += widths[i];
       });
       const bottom = top + take * row.lineHeight + 2 * this.cellPad;
-      this.rule(bottom, rule.width, rule.color);
+      if (rule.width > 0) this.rule(bottom, rule.width, rule.color);
       this.doc.y = bottom;
       from += take;
       if (from < total) breakPage();
@@ -545,8 +594,8 @@ export class TaggedPdf {
   }
 
   /** Lines one below the other, each drawn as it is (no wrapping), aligned within the cell. */
-  private drawLines(lines: string[], x: number, top: number, width: number, row: RowLayout, align: "left" | "right" | "center"): void {
-    this.apply(row.st);
+  private drawLines(lines: string[], x: number, top: number, width: number, row: RowLayout, st: Required<TextStyle>, align: "left" | "right" | "center"): void {
+    this.apply(st);
     lines.forEach((line, k) => {
       if (!line) return;
       const space = width - this.doc.widthOfString(line);

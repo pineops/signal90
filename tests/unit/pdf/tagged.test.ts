@@ -321,3 +321,48 @@ test("cellInset moves a table's text in from the column edge, and headRule sets 
   const right = async (pdf: Buffer) => { const t = await at(pdf, "$1.00"); return t.x + t.width; };
   expect((await right(a)) - (await right(b))).toBeCloseTo(3, 0);
 });
+
+test("a column style and a cell style change the text drawn, and the defaults stay as they were", async () => {
+  const make = (extra: Record<string, unknown>) => {
+    const pdf = sample();
+    pdf.table({ columns: [{ label: "", ...(extra.col as object) }, { label: "" }], rows: [["Label", "Value"], ["Code", "abc"]], rowHeaders: true, headerRow: false, ...(extra.table as object) });
+    return pdf.toBuffer();
+  };
+  const plain = await make({});
+  const styled = await make({ col: { style: { size: 12 } }, table: { cellStyle: (r: number, c: number) => (r === 1 && c === 1 ? { font: "mono", size: 8 } : undefined) } });
+  const at = async (pdf: Buffer, str: string) => (await drawnText(pdf, 1)).find((t) => t.str === str)!;
+  expect((await at(plain, "Label")).height).toBeCloseTo(10, 0);
+  expect((await at(styled, "Label")).height).toBeCloseTo(12, 0);
+  expect((await at(styled, "abc")).height).toBeCloseTo(8, 0);
+  expect((await at(styled, "Value")).height).toBeCloseTo(10, 0);
+  expect(flat(await readStructure(styled))).toEqual(flat(await readStructure(plain)));
+  expect((await catalog(styled)).fonts.some((f) => /Cousine/i.test(f.name))).toBe(true);
+});
+
+test("rowRules false leaves out the rule under each body row", async () => {
+  const make = (rowRules?: boolean) => {
+    const pdf = sample();
+    pdf.table({ columns: [{ label: "" }, { label: "" }], rows: [["A", "1"], ["B", "2"]], rowHeaders: true, headerRow: false, ...(rowRules === undefined ? {} : { rowRules }) });
+    return pdf.toBuffer();
+  };
+  const [ruled, bare, off] = [await make(), await make(true), await make(false)];
+  expect(bare.length).toBe(ruled.length);
+  expect(off.length).toBeLessThan(ruled.length);
+  expect(flat(await readStructure(off))).toEqual(flat(await readStructure(ruled)));
+});
+
+test("a heading with an aside is one heading element holding both texts, the aside at the right", async () => {
+  const pdf = sample();
+  pdf.headingWithAside(3, "Updated a user", "Jun 10, 2035, 10:00 AM CDT", { size: 9.5 });
+  pdf.paragraph("After");
+  const out = await pdf.toBuffer();
+  const lines = flat(await readStructure(out));
+  expect(lines.filter((l) => l.startsWith("H3 "))).toEqual(["H3 Updated a user Jun 10, 2035, 10:00 AM CDT"]);
+  const items = await drawnText(out, 1);
+  const left = items.find((t) => t.str.startsWith("Updated"))!;
+  const right = items.find((t) => t.str.startsWith("Jun 10"))!;
+  expect(right.y).toBeCloseTo(left.y, 0);
+  expect(right.x + right.width).toBeCloseTo(612 - 48, 0);
+  expect(items.find((t) => t.str === "After")!.y).toBeLessThan(left.y);
+  expect((await catalog(out)).pdfua).toBe(true);
+});
