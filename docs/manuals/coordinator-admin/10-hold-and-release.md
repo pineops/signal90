@@ -17,6 +17,9 @@ When the agency opens details earlier by years of service, senior deputies can s
 Coordinators and admins can hold or release many details at once, for example a holiday week. Assistant coordinators hold and release one detail at a time.
 
 1. Open **Management**, **Sign-up**. **Hold or release by date** is at the top, above the sign-up settings. It acts at once; it is not part of **Save**.
+
+   ![Hold or release by date](../images/coordinator-admin/10-hold-and-release-2-desktop.webp)
+
 2. Choose **Hold** or **Release**, then a **From** and **To** date. Details starting on either day, or between them, are included. One run takes up to 500 details; for more, choose dates closer together.
 3. For **Release**, choose when they open: **Open now, even before the normal release time**, or **At the normal release time**.
 4. Choose **Show details**. Every detail that would change is listed and ticked: for **Hold**, upcoming details that are not already held, canceled, a vendor request or confidential; for **Release**, upcoming held details. Untick any you want left as they are. **All** ticks or unticks the whole list.
