@@ -176,6 +176,25 @@ test("Hold or release by date on Management, Sign-up: untick one, hold the rest,
   expect((await one<{ held: boolean }>("select held from jobs where id = $1", [first])).held).toBe(false);
 });
 
+test("Hold or release by date ticks every detail again on each Show details, even for the same dates", async ({ page, context }) => {
+  await makeJob("Bulk again first", 704);
+  await makeJob("Bulk again second", 705);
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/admin/settings/signup");
+  const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Hold or release by date" }) });
+  await card.getByLabel("From", { exact: true }).fill(dayKey(704));
+  await card.getByLabel("To", { exact: true }).fill(dayKey(705));
+  await card.getByRole("button", { name: "Show details" }).click();
+  const list = card.getByRole("form", { name: "Details to hold" });
+  await list.getByRole("checkbox", { name: /Bulk again second/ }).uncheck();
+  await expect(list.getByRole("button", { name: "Hold 1 detail" })).toBeVisible();
+  await card.getByRole("button", { name: "Show details" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "2 details listed." })).toBeVisible();
+  await expect(list.getByRole("checkbox", { name: /Bulk again second/ })).toBeChecked();
+  await expect(list.getByRole("button", { name: "Hold 2 details" })).toBeVisible();
+});
+
 test("Hold or release by date works by keyboard alone and fits a 320 px wide screen (WCAG 2.1.1, 2.4.3, 1.4.10)", async ({ page, context }) => {
   await makeJob("Keyboard hold", 702);
   await signInAs(context, "coordinator");
