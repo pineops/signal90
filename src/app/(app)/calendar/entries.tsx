@@ -5,7 +5,7 @@ import { STATUS_LABEL, type CalEntry, type CalStatus } from "@/domain/calendar/c
 import { Chip } from "@/ui/components/Chip";
 import { PayLabel } from "@/ui/components/PayLabel";
 import { StatusShape } from "@/ui/components/StatusShape";
-import { clock, timeRange } from "../_personnel/format";
+import { clock, clockShort, timeRange } from "../_personnel/format";
 
 /** Status stripe colors. Steady, never animated, and always next to the status in words. */
 const STRIPE: Record<CalStatus, string> = {
@@ -53,7 +53,7 @@ function statusWords(e: CalEntry): string {
   return [...entryChips(e).map((c) => c.text), e.mine ? "you are on it" : null].filter(Boolean).join(", ");
 }
 
-/** "7:00 AM Vendor name" in a month cell, with the title on hover. */
+/** "7:00a Vendor name" in a month cell, with the title on hover. Screen readers hear the full "7:00 AM". */
 export function CompactEntry({ e }: Readonly<{ e: CalEntry }>) {
   return (
     <Link
@@ -67,9 +67,10 @@ export function CompactEntry({ e }: Readonly<{ e: CalEntry }>) {
         <StatusShape status={e.status} />
       </span>
       <span className={`min-w-0 truncate ${e.status === "canceled" ? "text-muted line-through" : ""}`}>
-        <span className="font-semibold" data-numeric>
-          {clock(e.startAt)}
-        </span>{" "}
+        <span aria-hidden data-numeric data-short-time>
+          {clockShort(e.startAt)}
+        </span>
+        <span className="sr-only">{clock(e.startAt)}</span>{" "}
         <span className="underline decoration-current/50 decoration-1 underline-offset-3 group-hover:decoration-current group-hover:decoration-2">{e.vendorName}</span>
         {e.mine ? <span className="font-semibold text-link"> (you)</span> : null}
       </span>

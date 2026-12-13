@@ -8,7 +8,7 @@ import { Card, CardTitle } from "@/ui/components/Card";
 import { Notice } from "@/ui/components/Notice";
 import { detailTitle } from "@/domain/jobs/detail-name";
 import { scheduleNoteFor } from "../_personnel/filters";
-import { plural, whenText } from "../_personnel/format";
+import { pinWhen, plural, whenText } from "../_personnel/format";
 import { JobRow, RowList } from "../_personnel/JobRow";
 import { personnelActor } from "../_personnel/session";
 import { isVendorManager } from "@/domain/auth/policy";
@@ -53,6 +53,7 @@ export default async function MapPage({ searchParams }: Readonly<Props>) {
     vendorName: c.vendorName,
     title: detailTitle(c),
     when: whenText(c.startAt, c.endAt, now),
+    pinLabel: pinWhen(c.startAt),
     where: [c.locationName, c.address].filter(Boolean).join(", "),
     address: c.address,
     lat: c.lat!,
@@ -73,7 +74,7 @@ export default async function MapPage({ searchParams }: Readonly<Props>) {
         Map
       </PageTitle>
       {one(sp.filter_error) ? <Notice tone="danger">Your filters were applied but could not be saved. Try again.</Notice> : null}
-      <div className="grid gap-4.5 md:grid-cols-[272px_minmax(0,1fr)] md:items-start md:gap-6">
+      <div className="grid gap-4.5 md:grid-cols-[200px_minmax(0,1fr)] md:items-start md:gap-6">
         <FilterPanel path="/map" keep={{}} filters={filters} options={data.options} remember={prefs.remember} active={activeCount(filters, true)} staff={staff} scheduleNote={data.note} />
         <div className="flex min-w-0 flex-col gap-4.5">
           <MapView jobs={jobs} center={data.settings.mapDefaultCenter} />

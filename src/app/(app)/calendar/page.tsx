@@ -312,7 +312,7 @@ export default async function CalendarPage({ searchParams }: Readonly<Props>) {
       </PageTitle>
       {one(sp.filter_error) ? <Notice tone="danger">Your filters were applied but could not be saved. Try again.</Notice> : null}
 
-      <div className="grid gap-4.5 md:grid-cols-[272px_minmax(0,1fr)] md:items-start md:gap-6">
+      <div className="grid gap-4.5 md:grid-cols-[200px_minmax(0,1fr)] md:items-start md:gap-6">
         <FilterPanel path="/calendar" keep={keep} filters={filters} options={data.options} remember={base.prefs.remember} active={activeCount(filters, true)} staff={staff} scheduleNote={data.note} />
 
         <div className="flex min-w-0 flex-col gap-3">

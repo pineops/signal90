@@ -14,6 +14,8 @@ export type MapJob = {
   vendorName: string;
   title: string;
   when: string;
+  /** The pin's own label: the date and start time, "Dec 14, 7:45a". */
+  pinLabel: string;
   where: string;
   address: string | null;
   lat: number;
@@ -30,7 +32,8 @@ export type MapJob = {
 export function MapView({ jobs, center }: Readonly<{ jobs: MapJob[]; center: { lat: number; lng: number; zoom: number } }>) {
   const [chosen, setChosen] = useState<string | null>(null);
   const pins: MapPin[] = useMemo(
-    () => jobs.map((j) => ({ id: j.id, lat: j.lat, lng: j.lng, label: payRangeText(j, j.upTo), name: `${j.vendorName}, ${j.when}, ${payRangeText(j, j.upTo)}${j.held ? ", held" : ""}` })),
+    // The pin shows when the detail is; its name starts with that label and adds the vendor, times and pay.
+    () => jobs.map((j) => ({ id: j.id, lat: j.lat, lng: j.lng, label: j.pinLabel, name: `${j.pinLabel}. ${j.vendorName}, ${j.when}, ${payRangeText(j, j.upTo)}${j.held ? ", held" : ""}` })),
     [jobs],
   );
   const job = jobs.find((j) => j.id === chosen) ?? null;
