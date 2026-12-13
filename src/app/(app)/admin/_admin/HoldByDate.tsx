@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Button } from "@/ui/components/Button";
 import { Card, CardTitle } from "@/ui/components/Card";
 import { FormField, Input } from "@/ui/components/FormField";
@@ -11,7 +11,7 @@ import { applyHoldByDateAction, previewHoldByDateAction, type HoldByDateRow } fr
 const check = "size-4.5 shrink-0 accent-accent";
 const radio = "mt-0.5 size-4.5 shrink-0 accent-accent";
 
-type Choice = { action: "hold" | "release"; all: boolean; from: string; to: string; openNow: boolean | null };
+type Choice = { action: "hold" | "release"; from: string; to: string; openNow: boolean | null };
 
 function Option({ name, checked, onChange, children }: Readonly<{ name: string; checked: boolean; onChange: () => void; children: React.ReactNode }>) {
   return (
@@ -23,8 +23,8 @@ function Option({ name, checked, onChange, children }: Readonly<{ name: string; 
 }
 
 /** Step 1: Hold or Release, the dates, and for Release when the details open. */
-function ChoiceForm({ c, change, busy, onShow }: Readonly<{ c: Choice; change: (next: Partial<Choice>) => void; busy: boolean; onShow: () => void }>) {
-  const ready = (c.all || (c.from !== "" && c.to !== "")) && (c.action === "hold" || c.openNow !== null);
+function ChoiceForm({ c, change, busy, onShow, showRef }: Readonly<{ c: Choice; change: (next: Partial<Choice>) => void; busy: boolean; onShow: () => void; showRef: RefObject<HTMLButtonElement | null> }>) {
+  const ready = c.from !== "" && c.to !== "" && (c.action === "hold" || c.openNow !== null);
   return (
     <form
       className="flex flex-col gap-3"
@@ -33,7 +33,7 @@ function ChoiceForm({ c, change, busy, onShow }: Readonly<{ c: Choice; change: (
         onShow();
       }}
     >
-      <fieldset className="m-0 flex flex-col border-0 p-0">
+      <fieldset className="m-0 flex flex-col border-0 p-0" disabled={busy}>
         <legend className="mb-1 text-sm font-medium">Action</legend>
         <Option name="hbd-action" checked={c.action === "hold"} onChange={() => change({ action: "hold" })}>
           Hold
@@ -42,27 +42,19 @@ function ChoiceForm({ c, change, busy, onShow }: Readonly<{ c: Choice; change: (
           Release
         </Option>
       </fieldset>
-      <fieldset className="m-0 flex flex-col border-0 p-0">
-        <legend className="mb-1 text-sm font-medium">Details</legend>
-        <Option name="hbd-range" checked={!c.all} onChange={() => change({ all: false })}>
-          Starting on these dates
-        </Option>
-        {c.all ? null : (
-          <div className="flex flex-wrap gap-3 pb-1 pl-6.5">
-            <FormField label="From">
-              <Input type="date" value={c.from} onChange={(e) => change({ from: e.target.value })} required />
-            </FormField>
-            <FormField label="To">
-              <Input type="date" value={c.to} min={c.from || undefined} onChange={(e) => change({ to: e.target.value })} required />
-            </FormField>
-          </div>
-        )}
-        <Option name="hbd-range" checked={c.all} onChange={() => change({ all: true })}>
-          All upcoming details
-        </Option>
+      <fieldset className="m-0 flex flex-col border-0 p-0" disabled={busy}>
+        <legend className="mb-1 text-sm font-medium">Details starting on these dates</legend>
+        <div className="flex flex-wrap gap-3">
+          <FormField label="From">
+            <Input type="date" value={c.from} onChange={(e) => change({ from: e.target.value })} required />
+          </FormField>
+          <FormField label="To">
+            <Input type="date" value={c.to} min={c.from || undefined} onChange={(e) => change({ to: e.target.value })} required />
+          </FormField>
+        </div>
       </fieldset>
       {c.action === "release" ? (
-        <fieldset className="m-0 flex flex-col border-0 p-0">
+        <fieldset className="m-0 flex flex-col border-0 p-0" disabled={busy}>
           <legend className="mb-1 text-sm font-medium">When they open</legend>
           <Option name="hbd-open" checked={c.openNow === true} onChange={() => change({ openNow: true })}>
             Open now, even before the normal release time
@@ -73,7 +65,7 @@ function ChoiceForm({ c, change, busy, onShow }: Readonly<{ c: Choice; change: (
         </fieldset>
       ) : null}
       <div>
-        <Button type="submit" variant="secondary" busy={busy} disabled={!ready}>
+        <Button ref={showRef} type="submit" variant="secondary" busy={busy} disabled={!ready}>
           Show details
         </Button>
       </div>
@@ -92,8 +84,13 @@ function ConfirmList({ action, rows, busy, onApply, onCancel }: Readonly<{ actio
     else next.delete(id);
     setPicked(next);
   };
+  // The list takes focus when it appears, so a keyboard or screen reader user lands on it.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => form.current?.focus(), []);
   return (
     <form
+      ref={form}
+      tabIndex={-1}
       className="flex flex-col gap-3"
       aria-label={`Details to ${verb.toLowerCase()}`}
       onSubmit={(e) => {
@@ -142,9 +139,15 @@ function ConfirmList({ action, rows, busy, onApply, onCancel }: Readonly<{ actio
  * with each one ticked, untick any to leave alone, then confirm. Coordinators and admins only.
  */
 export function HoldByDate() {
-  const [c, setC] = useState<Choice>({ action: "hold", all: false, from: "", to: "", openNow: null });
+  const [c, setC] = useState<Choice>({ action: "hold", from: "", to: "", openNow: null });
   const [rows, setRows] = useState<HoldByDateRow[] | null>(null);
   const { run, busy } = useCoordAction();
+  const showRef = useRef<HTMLButtonElement>(null);
+  // After a hold, a release or Cancel the list goes away; focus goes back to Show details.
+  const closeList = () => {
+    setRows(null);
+    requestAnimationFrame(() => showRef.current?.focus());
+  };
   // Any change to the choice clears a list made for the old one.
   const change = (next: Partial<Choice>) => {
     setC({ ...c, ...next });
@@ -152,11 +155,11 @@ export function HoldByDate() {
   };
   const show = () =>
     run(
-      () => previewHoldByDateAction({ action: c.action, from: c.all ? "" : c.from, to: c.all ? "" : c.to }),
+      () => previewHoldByDateAction({ action: c.action, from: c.from, to: c.to }),
       (r) => setRows(JSON.parse(r.value ?? "[]") as HoldByDateRow[]),
-      { refresh: false, quiet: true },
+      { refresh: false },
     );
-  const apply = (ids: string[]) => run(() => applyHoldByDateAction({ action: c.action, ids, openNow: c.openNow === true }), () => setRows(null));
+  const apply = (ids: string[]) => run(() => applyHoldByDateAction({ action: c.action, ids, openNow: c.openNow === true }), closeList);
 
   return (
     <Card className="max-w-240">
@@ -164,9 +167,9 @@ export function HoldByDate() {
       <p className="m-0 text-sm text-muted">
         A held detail is off the open lists and takes no new sign-ups. People already on it keep their spots. You see every detail before anything changes.
       </p>
-      <ChoiceForm c={c} change={change} busy={busy && rows === null} onShow={show} />
+      <ChoiceForm c={c} change={change} busy={busy} onShow={show} showRef={showRef} />
       {rows?.length === 0 ? <output className="block text-sm">{`No details to ${c.action} on those dates.`}</output> : null}
-      {rows?.length ? <ConfirmList key={rows.map((r) => r.id).join()} action={c.action} rows={rows} busy={busy} onApply={apply} onCancel={() => setRows(null)} /> : null}
+      {rows?.length ? <ConfirmList key={rows.map((r) => r.id).join()} action={c.action} rows={rows} busy={busy} onApply={apply} onCancel={closeList} /> : null}
     </Card>
   );
 }

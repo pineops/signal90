@@ -18,8 +18,11 @@ export type BulkHoldAction = "hold" | "release";
 /** One detail the action would change, for the confirm list. */
 export type BulkHoldRow = { id: string; number: number; vendorName: string; title: string; startAt: Date; endAt: Date };
 
-/** The most details one run lists or changes. A month holds a few hundred. */
-export const BULK_HOLD_MAX = 2000;
+/**
+ * The most details one run lists or changes. A month holds a few hundred. Every ticked detail stays locked until the run
+ * ends, so a sign-up or edit on one of them waits; this keeps that wait to a few seconds, under the lock time limit.
+ */
+export const BULK_HOLD_MAX = 500;
 
 const FORBIDDEN = "Only coordinators and admins hold or release details by date.";
 
@@ -40,26 +43,24 @@ function eligibleWhere(action: BulkHoldAction, now: Date): SQL {
   return and(gt(jobs.startAt, now), inArray(jobs.state, ["scheduled", "active"]), eq(jobs.confidential, false), eq(jobs.held, action === "release"))!;
 }
 
-/** A date from the form: null for no limit, otherwise a real YYYY-MM-DD day. */
-function day(value: string | null, edge: "start" | "end", label: string): Date | null {
-  if (value === null || value === "") return null;
+/** A real YYYY-MM-DD day from the form, as the start or end of that agency day. */
+function day(value: string, edge: "start" | "end", label: string): Date {
   const at = agencyDateOnly(value, edge);
   if (!at) throw new ValidationError(`${label} is not a date.`);
   return at;
 }
 
 /**
- * The details the action would change, in start order: those starting from `from` (agency day, included; null is
- * now) through `to` (included; null is no end).
+ * The details the action would change, in start order: those starting from `from` through `to` (agency days, both
+ * included). Both dates are needed: there is no "all upcoming" (owner, 2026-12-12).
  */
 export async function bulkHoldCandidates(actor: Actor, tx: Tx, input: { action: BulkHoldAction; from: string | null; to: string | null }, now: Date = new Date()): Promise<BulkHoldRow[]> {
   assertAgencyStaff(actor);
+  if (!input.from || !input.to) throw new ValidationError("Choose a From and a To date.");
   const from = day(input.from, "start", "From");
   const to = day(input.to, "end", "To");
-  if (from && to && from.getTime() > to.getTime()) throw new ValidationError("The From date is after the To date.");
-  const where = [eligibleWhere(input.action, now)];
-  if (from) where.push(gte(jobs.startAt, from));
-  if (to) where.push(lte(jobs.startAt, to));
+  if (from.getTime() > to.getTime()) throw new ValidationError("The From date is after the To date.");
+  const where = [eligibleWhere(input.action, now), gte(jobs.startAt, from), lte(jobs.startAt, to)];
   const rows = await tx
     .select({ id: jobs.id, number: jobs.number, vendorName: vendors.name, title: jobs.title, startAt: jobs.startAt, endAt: jobs.endAt })
     .from(jobs)
@@ -67,7 +68,7 @@ export async function bulkHoldCandidates(actor: Actor, tx: Tx, input: { action: 
     .where(and(...where))
     .orderBy(asc(jobs.startAt), asc(jobs.number))
     .limit(BULK_HOLD_MAX + 1);
-  if (rows.length > BULK_HOLD_MAX) throw new ValidationError(`More than ${BULK_HOLD_MAX.toLocaleString("en-US")} details. Choose a shorter date range.`);
+  if (rows.length > BULK_HOLD_MAX) throw new ValidationError(`More than ${BULK_HOLD_MAX} details. Choose dates closer together.`);
   return rows;
 }
 
@@ -80,7 +81,7 @@ export async function applyBulkHold(actor: Actor, tx: Tx, input: { action: BulkH
   assertAgencyStaff(actor);
   const ids = [...new Set(input.ids)];
   if (!ids.length) throw new ValidationError("Tick at least one detail.");
-  if (ids.length > BULK_HOLD_MAX) throw new ValidationError(`Choose at most ${BULK_HOLD_MAX.toLocaleString("en-US")} details at once.`);
+  if (ids.length > BULK_HOLD_MAX) throw new ValidationError(`Choose at most ${BULK_HOLD_MAX} details at once.`);
   // Read under row locks in one order, so a cancel or edit landing at the same moment waits and this sees its result.
   const rows = await tx.select().from(jobs).where(inArray(jobs.id, ids)).orderBy(asc(jobs.startAt), asc(jobs.id)).for("update");
   let changed = 0;

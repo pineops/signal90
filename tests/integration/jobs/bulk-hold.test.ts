@@ -3,7 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { auditLog, jobs } from "@/db/schema";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
-import { applyBulkHold, bulkHoldCandidates } from "@/domain/jobs/bulk-hold";
+import { applyBulkHold, bulkHoldCandidates, BULK_HOLD_MAX } from "@/domain/jobs/bulk-hold";
 import { agencyInstant } from "@/domain/time/agency-time";
 import { setupFixture, HOUR } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
@@ -39,13 +39,15 @@ describe("hold or release by date", () => {
     expect(typeof rows[0].number).toBe("number");
   });
 
-  test("All upcoming details starts now: a detail that has started is left out, a far one is in", async () => {
+  test("both dates are needed (owner, 2026-12-12: no All upcoming), and a past From still leaves started details out", async () => {
     const f = await setupFixture(get().db, "bh2");
     const started = await detailAt(f, new Date(NOW.getTime() - HOUR));
-    const far = await detailAt(f, agencyInstant(2037, 1, 5, 9, 0));
-    // Other tests' details share the database, so check these two only.
-    const ids = (await f.run((tx) => bulkHoldCandidates(f.coord, tx, { action: "hold", from: null, to: null }, NOW))).map((r) => r.id);
-    expect(ids).toContain(far);
+    for (const [from, to] of [[null, null], ["2035-01-01", null], [null, "2035-01-01"], ["", "2035-01-01"]] as const) {
+      const err = await f.run((tx) => bulkHoldCandidates(f.coord, tx, { action: "hold", from, to }, NOW)).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ValidationError);
+      expect((err as Error).message).toBe("Choose a From and a To date.");
+    }
+    const ids = (await f.run((tx) => bulkHoldCandidates(f.coord, tx, { action: "hold", from: "2020-01-01", to: "2030-01-01" }, NOW))).map((r) => r.id);
     expect(ids).not.toContain(started);
   });
 
@@ -109,10 +111,24 @@ describe("hold or release by date", () => {
 
     expect(await f.run((tx) => bulkHoldCandidates(admin, tx, { action: "hold", from: "2035-11-01", to: "2035-11-01" }, NOW))).toHaveLength(1);
     for (const who of [assistant, deputy]) {
-      await expect(f.run((tx) => bulkHoldCandidates(who, tx, { action: "hold", from: null, to: null }, NOW))).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(f.run((tx) => bulkHoldCandidates(who, tx, { action: "hold", from: "2035-11-01", to: "2035-11-01" }, NOW))).rejects.toBeInstanceOf(ForbiddenError);
       await expect(f.run((tx) => applyBulkHold(who, tx, { action: "hold", ids: [id], openNow: false }, NOW))).rejects.toBeInstanceOf(ForbiddenError);
     }
     expect((await get().db.select().from(jobs).where(eq(jobs.id, id)))[0].held).toBe(false);
+  });
+
+  test("more than the most one run handles is refused, with a word on how to narrow it", async () => {
+    const f = await setupFixture(get().db, "bh9");
+    const id = await detailAt(f, agencyInstant(2038, 3, 1, 9, 0));
+    const [row] = await get().db.select().from(jobs).where(eq(jobs.id, id));
+    // Each copy gets its own id, and its number from the database.
+    const copies = Array.from({ length: BULK_HOLD_MAX }, (_, i) => ({ ...row, id: crypto.randomUUID(), number: undefined, startAt: new Date(row.startAt.getTime() + (i + 1) * 60_000), endAt: new Date(row.endAt.getTime() + (i + 1) * 60_000) }));
+    await get().db.insert(jobs).values(copies);
+    const err = await f.run((tx) => bulkHoldCandidates(f.coord, tx, { action: "hold", from: "2038-03-01", to: "2038-03-02" }, NOW)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ValidationError);
+    expect((err as Error).message).toBe(`More than ${BULK_HOLD_MAX} details. Choose dates closer together.`);
+    await expect(f.run((tx) => applyBulkHold(f.coord, tx, { action: "hold", ids: copies.map(() => crypto.randomUUID()).concat(id), openNow: false }, NOW))).rejects.toBeInstanceOf(ValidationError);
+    expect(BULK_HOLD_MAX).toBe(500);
   });
 
   test("a From date after the To date, or a date that is not a date, is refused", async () => {

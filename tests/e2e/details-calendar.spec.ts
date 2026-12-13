@@ -150,8 +150,8 @@ test("Hold or release by date on Management, Sign-up: untick one, hold the rest,
   await page.setViewportSize(DESKTOP);
   await page.goto("/admin/settings/signup");
   const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Hold or release by date" }) });
-  await card.getByLabel("From").fill(dayKey(700));
-  await card.getByLabel("To").fill(dayKey(701));
+  await card.getByLabel("From", { exact: true }).fill(dayKey(700));
+  await card.getByLabel("To", { exact: true }).fill(dayKey(701));
   await card.getByRole("button", { name: "Show details" }).click();
   const list = card.getByRole("form", { name: "Details to hold" });
   await expect(list.getByText("Bulk hold first", { exact: false })).toBeVisible();
@@ -163,7 +163,7 @@ test("Hold or release by date on Management, Sign-up: untick one, hold the rest,
   await shot(page, "hold-by-date-desktop");
   await expectNoSeriousA11yIssues(page);
 
-  await card.getByRole("radio", { name: "Release" }).check();
+  await card.getByRole("radio", { name: "Release", exact: true }).check();
   await card.getByRole("radio", { name: "At the normal release time" }).check();
   await card.getByRole("button", { name: "Show details" }).click();
   const back = card.getByRole("form", { name: "Details to release" });

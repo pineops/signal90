@@ -22,7 +22,8 @@ export async function previewHoldByDateAction(input: { action: string; from: str
   return agencyAct(async (actor, tx) => {
     const rows = await bulkHoldCandidates(actor, tx, { action: actionOf(input.action), from: dateOf(input.from), to: dateOf(input.to) });
     const out: HoldByDateRow[] = rows.map((r) => ({ id: r.id, title: detailTitle(r), vendorName: r.vendorName, when: `${dateLabel(r.startAt)}, ${timeRange(r.startAt, r.endAt)}` }));
-    return { ok: true, value: JSON.stringify(out) };
+    // The status line says how many were listed (an empty list says so on the card itself).
+    return { ok: true, value: JSON.stringify(out), message: out.length ? `${plural(out.length, "detail")} listed. Untick any to leave as they are.` : undefined };
   });
 }
 
