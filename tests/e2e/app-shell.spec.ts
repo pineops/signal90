@@ -286,6 +286,9 @@ test.describe("maps menu and scroll position on a phone", () => {
     await page.screenshot({ path: `${E2E.screenshotDir}/maps-menu-job-row-phone.png` });
 
     await page.goto("/map");
+    // Each pin shows its date and start time; its spoken name starts with those words, then the vendor, time and pay.
+    const pins = page.getByRole("region", { name: "Map of details" }).getByRole("button", { name: /^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}[ap]/ });
+    await expect(pins.first()).toHaveAccessibleName(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}[ap]\. .+, .+\$/);
     // Town center patrol: a pinned location with an address. (Harbor dock watch, at the same place and price, has a pin too.)
     await page.getByRole("region", { name: "Map of details" }).getByRole("button", { name: "$280 at $70/hr" }).first().click();
     // The chosen pin's card (the list of details below the map has its own Open in Maps buttons).

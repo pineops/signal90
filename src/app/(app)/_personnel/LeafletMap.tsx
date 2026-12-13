@@ -73,13 +73,16 @@ export function LeafletMap({
           iconSize: undefined,
           iconAnchor: [0, stack * 30],
         });
-        const mk = L.marker([p.lat, p.lng], { icon, keyboard: true, title: p.name, alt: p.name, riseOnHover: true }).addTo(m);
+        const mk = L.marker([p.lat, p.lng], { icon, keyboard: true, title: p.name, alt: p.name, riseOnHover: true });
+        // Leaflet makes the pin's element only once the map has a view (set below), so name it when it is added:
+        // the spoken name starts with the visible label and adds the vendor, times and pay.
+        mk.on("add", () => {
+          const el = mk.getElement();
+          el?.setAttribute("role", "button");
+          el?.setAttribute("aria-label", p.name);
+        });
         mk.on("click", () => select.current?.(p.id));
-        const el = mk.getElement();
-        if (el) {
-          el.setAttribute("role", "button");
-          el.setAttribute("aria-label", p.name);
-        }
+        mk.addTo(m);
         return mk;
       });
       if (pins.length === 1) m.setView([pins[0].lat, pins[0].lng], zoom);
