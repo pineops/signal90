@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "vitest";
+import { spawn } from "node:child_process";
 import { and, eq, sql } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
@@ -63,4 +64,37 @@ describe("first-run email setup (ROLE=setup-email)", () => {
     await expect(setupEmail(db, { SEED_ADMIN_EMAIL: "nobody@county.example", SETUP_EMAIL_FROM: "a@b.example", SETUP_SMTP_HOST: "h" })).rejects.toThrow(/admin/);
     await expect(setupEmail(db, { SEED_ADMIN_EMAIL: "admin@county.example", SETUP_EMAIL_FROM: "a@b.example" })).rejects.toThrow(/SETUP_SMTP_HOST/);
   });
+
+  test("run from the command line with --replace, it alerts the admins and then exits", async () => {
+    const { url } = get();
+    const child = spawn(
+      process.execPath,
+      ["node_modules/tsx/dist/cli.mjs", "--tsconfig", "tsconfig.node.json", "src/db/setup-email.ts", "--replace"],
+      {
+        env: {
+          ...process.env,
+          DATABASE_URL: url,
+          SEED_ADMIN_EMAIL: "admin@county.example",
+          SETUP_EMAIL_FROM: "x@county.example",
+          SETUP_SMTP_HOST: "smtp3.county.example",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let output = "";
+    child.stdout.on("data", (d) => (output += d));
+    child.stderr.on("data", (d) => (output += d));
+    const exited = await new Promise<number | null>((resolve) => {
+      const timer = setTimeout(() => child.kill(), 45_000);
+      child.on("exit", (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
+    });
+    expect(exited, output).toBe(0);
+    expect(output).toContain("the email server is saved");
+    expect((await get().db.transaction((tx) => getSettings(tx))).email.smtp.host).toBe("smtp3.county.example");
+    const alerts = await get().db.select().from(notifications).where(eq(notifications.type, "settings.email_replaced"));
+    expect(alerts.length).toBeGreaterThan(2);
+  }, 60_000);
 });

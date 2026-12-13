@@ -15,6 +15,7 @@ import { users } from "./schema";
 import { recordAudit } from "../domain/audit/audit";
 import { loadActiveActor } from "../domain/auth/sign-in-policy";
 import { emit } from "../domain/notifications/notify";
+import { stopBoss } from "../jobs/boss";
 import { getSettings, updateSettings } from "../domain/settings/settings";
 import { emailConfigProblem } from "../lib/email/provider";
 
@@ -83,6 +84,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error("setup-email failed:", err instanceof Error ? err.message : err);
     process.exitCode = 1;
   } finally {
+    // The admins' alert starts pg-boss (emit); stop it too, or the process never exits.
+    await stopBoss();
     await db.$client.end();
   }
 }
