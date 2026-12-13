@@ -532,12 +532,13 @@ containers start again by themselves, and on AWS the systemd unit in "Running on
 
 `unattended-upgrades` takes only your distribution's own security updates. Docker Engine comes from Docker's apt
 repository, which it leaves alone, so Docker's own patch releases need one more step, once, as an administrator
-(this is not part of `scripts/update.sh`). Check the repository's origin and label first:
+(this is not part of `scripts/update.sh`). Check the repository's origin and label first (with no package name, so
+the output shows each repository's release line):
 
-    apt-cache policy docker-ce
+    apt-cache policy
 
 The output lists the repository (`https://download.docker.com/linux/...`) with `o=Docker,a=<release name>,l=Docker CE`
-in its line. When those match, add Docker to the origins `unattended-upgrades` may update, in a file of its own
+in the `release` line under it. When those match, add Docker to the origins `unattended-upgrades` may update, in a file of its own
 (`sudo nano /etc/apt/apt.conf.d/52unattended-upgrades-docker`), the same on Debian and Ubuntu:
 
     Unattended-Upgrade::Origins-Pattern {
@@ -548,8 +549,9 @@ Then check what it would do: `sudo unattended-upgrade --dry-run --debug` should 
 When Docker updates, the Docker service restarts for a few seconds, so the app is briefly down; the containers start
 again by themselves. The restart happens when the package installs, which `apt-daily-upgrade.timer` times (by
 default early morning, around 06:00 plus a random delay). To pick a quiet hour, run
-`sudo systemctl edit apt-daily-upgrade.timer` and add an `OnCalendar=` override (first an empty `OnCalendar=` line to
-clear the default, then for example `OnCalendar=*-*-* 03:30`). `Unattended-Upgrade::Automatic-Reboot-Time` is
+`sudo systemctl edit apt-daily-upgrade.timer` and add, under `[Timer]`, an `OnCalendar=` override (first an empty
+`OnCalendar=` line to clear the default, then for example `OnCalendar=*-*-* 03:30`) and `RandomizedDelaySec=0`, since
+the stock timer adds up to an hour of random delay. `Unattended-Upgrade::Automatic-Reboot-Time` is
 different: it times only a reboot of the whole machine.
 
 **On AWS: an alarm when the instance fails its status checks.** EC2 checks each instance and its host every minute.
