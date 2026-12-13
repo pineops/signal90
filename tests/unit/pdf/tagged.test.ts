@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { PDFParse } from "pdf-parse";
 import { createCanvas } from "@napi-rs/canvas";
@@ -153,6 +154,13 @@ test("whitespace the font cannot draw becomes a plain space; line breaks stay", 
   // Arimo has no tab; Cousine has neither a tab nor U+202F (narrow no-break space).
   expect(drawable("9:30\u202FPM\tdue\nnext", "regular")).toBe("9:30\u202FPM due\nnext");
   expect(drawable("9:30\u202FPM\tdue\nnext", "mono")).toBe("9:30 PM due\nnext");
+});
+
+test("the glyph check loads no module by path, which the production bundler rewrites into a module id", () => {
+  // Turbopack turns createRequire(import.meta.url) and require.resolve into module ids, so the Next server could not
+  // load fontkit that way and every PDF route failed. vitest and tsx do not bundle, so only this check catches it here.
+  const source = readFileSync("src/lib/pdf/tagged/fonts.ts", "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+  expect(source).not.toMatch(/createRequire|require\.resolve|import\.meta\.url|require\("fontkit"\)/);
 });
 
 test("a link is a Link element holding its annotation, and the annotation says where it goes", async () => {

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
+import PDFDocument from "pdfkit";
 import type { Font } from "fontkit";
 
 /** The three fonts every PDF is drawn in: Arimo for Helvetica, Arimo Bold, and Cousine for Courier. */
@@ -24,16 +24,20 @@ export function fontBytes(name: FontName): Buffer {
   return b;
 }
 
-/** pdfkit's own fontkit, so the glyph check reads the fonts as pdfkit draws them and adds no dependency. */
-function fontkit(): typeof import("fontkit") {
-  const require = createRequire(import.meta.url);
-  return createRequire(require.resolve("pdfkit"))("fontkit");
-}
+/**
+ * A document used only to open the fonts, made on first use. The glyph check reads each font through pdfkit, as pdfkit
+ * draws it: loading pdfkit's fontkit by path (createRequire) breaks under the production bundler, which rewrites the
+ * path into a module id.
+ */
+let opener: PDFKit.PDFDocument | null = null;
 
 function glyphs(name: FontName): Font {
   let f = parsed.get(name);
   if (!f) {
-    f = fontkit().create(fontBytes(name)) as Font;
+    opener ??= new PDFDocument({ font: null as unknown as string });
+    opener.font(fontBytes(name));
+    // pdfkit is pinned at exactly 0.20.1: its current font (_font, an EmbeddedFont) holds the fontkit Font it opened in .font.
+    f = (opener as unknown as { _font: { font: Font } })._font.font;
     parsed.set(name, f);
   }
   return f;
