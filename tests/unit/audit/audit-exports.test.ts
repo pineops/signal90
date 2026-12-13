@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { auditGroup, auditLabel } from "@/domain/audit/labels";
 import { auditChanges, changesText, redact, REDACTED } from "@/domain/audit/search";
-import { canonicalJson, formatRecordId, parseRecordId } from "@/domain/audit/records";
+import { canonicalJson, formatRecordId, LARGE_PRINT, MAX_PRINT, parseRecordId } from "@/domain/audit/records";
 
 describe("audit action groups", () => {
   it("puts actions in plain-word groups, with exports and payment marks pulled out of their prefix", () => {
@@ -56,5 +57,15 @@ describe("record IDs and canonical data", () => {
 
   it("sorts keys at every level", () => {
     expect(canonicalJson({ b: [{ d: 1, c: 2 }], a: null, at: new Date("2035-01-01T00:00:00Z") })).toBe('{"a":null,"at":"2035-01-01T00:00:00.000Z","b":[{"c":2,"d":1}]}');
+  });
+});
+
+describe("audit record print limits", () => {
+  it("prints at most 4,000 entries, which renders within the web process's 768 MB heap, and asks first over 2,000", () => {
+    expect(MAX_PRINT).toBe(4000);
+    expect(LARGE_PRINT).toBe(2000);
+    expect(LARGE_PRINT).toBeLessThan(MAX_PRINT);
+    const chapter = readFileSync("docs/manuals/coordinator-admin/37-audit-log.md", "utf8");
+    expect(chapter).toContain("Over 2,000 entries, it asks first; over 4,000 it will not print.");
   });
 });
