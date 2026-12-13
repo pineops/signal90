@@ -204,8 +204,11 @@ test("whitespace the font cannot draw becomes a plain space; line breaks stay", 
 test("the glyph check loads no module by path, which the production bundler rewrites into a module id", () => {
   // Turbopack turns createRequire(import.meta.url) and require.resolve into module ids, so the Next server could not
   // load fontkit that way and every PDF route failed. vitest and tsx do not bundle, so only this check catches it here.
-  const source = readFileSync("src/lib/pdf/tagged/fonts.ts", "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-  expect(source).not.toMatch(/createRequire|require\.resolve|import\.meta\.url|require\("fontkit"\)/);
+  // The code only: comment lines (// and the lines of /** */ blocks) may name what is not used.
+  const code = readFileSync("src/lib/pdf/tagged/fonts.ts", "utf8")
+    .split("\n")
+    .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line));
+  expect(code.join("\n")).not.toMatch(/createRequire|require\.resolve|import\.meta\.url|require\("fontkit"\)/);
 });
 
 test("a link is a Link element holding its annotation, and the annotation says where it goes", async () => {
