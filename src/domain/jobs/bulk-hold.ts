@@ -1,0 +1,95 @@
+import { and, asc, eq, gt, gte, inArray, lte, type SQL } from "drizzle-orm";
+import type { Tx } from "@/db/client";
+import { jobs, vendors } from "@/db/schema";
+import type { Actor } from "../actor";
+import { isAgencyStaff } from "../auth/roles";
+import { ForbiddenError, ValidationError } from "../errors";
+import { agencyDateOnly } from "../time/agency-time";
+import { holdJob, releaseJob, type Job } from "./jobs";
+
+/**
+ * Hold or release by date (Management, Sign-up): coordinators and admins hold every open detail in a date range, or
+ * release every held one, after unticking any they want left alone. Each detail gets the single-detail hold or release
+ * (scope one), so a series is handled one date at a time and the audit log reads as if done by hand.
+ */
+
+export type BulkHoldAction = "hold" | "release";
+
+/** One detail the action would change, for the confirm list. */
+export type BulkHoldRow = { id: string; number: number; vendorName: string; title: string; startAt: Date; endAt: Date };
+
+/** The most details one run lists or changes. A month holds a few hundred. */
+export const BULK_HOLD_MAX = 2000;
+
+const FORBIDDEN = "Only coordinators and admins hold or release details by date.";
+
+function assertAgencyStaff(actor: Actor): void {
+  if (!isAgencyStaff(actor.role)) throw new ForbiddenError(FORBIDDEN);
+}
+
+/** Whether `job` is one the action changes now: not started, a live detail, not confidential, and held or not to suit. */
+export function bulkHoldEligible(action: BulkHoldAction, job: Pick<Job, "state" | "confidential" | "held" | "startAt">, now: Date): boolean {
+  if (job.startAt.getTime() <= now.getTime()) return false;
+  if (job.state !== "scheduled" && job.state !== "active") return false;
+  if (job.confidential) return false;
+  return action === "hold" ? !job.held : job.held;
+}
+
+/** The SQL form of bulkHoldEligible, for the list. */
+function eligibleWhere(action: BulkHoldAction, now: Date): SQL {
+  return and(gt(jobs.startAt, now), inArray(jobs.state, ["scheduled", "active"]), eq(jobs.confidential, false), eq(jobs.held, action === "release"))!;
+}
+
+/** A date from the form: null for no limit, otherwise a real YYYY-MM-DD day. */
+function day(value: string | null, edge: "start" | "end", label: string): Date | null {
+  if (value === null || value === "") return null;
+  const at = agencyDateOnly(value, edge);
+  if (!at) throw new ValidationError(`${label} is not a date.`);
+  return at;
+}
+
+/**
+ * The details the action would change, in start order: those starting from `from` (agency day, included; null is
+ * now) through `to` (included; null is no end).
+ */
+export async function bulkHoldCandidates(actor: Actor, tx: Tx, input: { action: BulkHoldAction; from: string | null; to: string | null }, now: Date = new Date()): Promise<BulkHoldRow[]> {
+  assertAgencyStaff(actor);
+  const from = day(input.from, "start", "From");
+  const to = day(input.to, "end", "To");
+  if (from && to && from.getTime() > to.getTime()) throw new ValidationError("The From date is after the To date.");
+  const where = [eligibleWhere(input.action, now)];
+  if (from) where.push(gte(jobs.startAt, from));
+  if (to) where.push(lte(jobs.startAt, to));
+  const rows = await tx
+    .select({ id: jobs.id, number: jobs.number, vendorName: vendors.name, title: jobs.title, startAt: jobs.startAt, endAt: jobs.endAt })
+    .from(jobs)
+    .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
+    .where(and(...where))
+    .orderBy(asc(jobs.startAt), asc(jobs.number))
+    .limit(BULK_HOLD_MAX + 1);
+  if (rows.length > BULK_HOLD_MAX) throw new ValidationError(`More than ${BULK_HOLD_MAX.toLocaleString("en-US")} details. Choose a shorter date range.`);
+  return rows;
+}
+
+/**
+ * Holds or releases each ticked detail. A detail that no longer qualifies (it started, was canceled, or was held or
+ * released meanwhile) is left as it is and counted in `skipped`. `openNow` (release only) opens a detail whose normal
+ * release time has not come, as Release now does.
+ */
+export async function applyBulkHold(actor: Actor, tx: Tx, input: { action: BulkHoldAction; ids: string[]; openNow: boolean }, now: Date = new Date()): Promise<{ changed: number; skipped: number }> {
+  assertAgencyStaff(actor);
+  const ids = [...new Set(input.ids)];
+  if (!ids.length) throw new ValidationError("Tick at least one detail.");
+  if (ids.length > BULK_HOLD_MAX) throw new ValidationError(`Choose at most ${BULK_HOLD_MAX.toLocaleString("en-US")} details at once.`);
+  // Read under row locks in one order, so a cancel or edit landing at the same moment waits and this sees its result.
+  const rows = await tx.select().from(jobs).where(inArray(jobs.id, ids)).orderBy(asc(jobs.startAt), asc(jobs.id)).for("update");
+  let changed = 0;
+  // Sequential: each detail is saved and audited in order in this transaction.
+  for (const job of rows) {
+    if (!bulkHoldEligible(input.action, job, now)) continue;
+    if (input.action === "hold") await holdJob(actor, tx, job.id, "one");
+    else await releaseJob(actor, tx, job.id, { scope: "one", now: input.openNow }, now);
+    changed++;
+  }
+  return { changed, skipped: ids.length - changed };
+}
