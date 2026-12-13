@@ -6,7 +6,7 @@ import { renderManualPdf, type ManualPdfData } from "@/lib/pdf/manual-pdf";
 import { MANUALS, manualsRoot } from "@/domain/manuals/manuals";
 import { drawable } from "@/lib/pdf/tagged/fonts";
 import { parseMarkdown, type Block, type Inline } from "@/domain/manuals/markdown";
-import { catalog, figures, flat, readStructure } from "./structure";
+import { catalog, drawnText, figures, flat, readStructure } from "./structure";
 
 const agency = { name: "Bayside County Sheriff's Office", sheriffName: "Pat Lane", address: "", phone: "", website: "", logo: null };
 
@@ -61,6 +61,15 @@ describe("manual pdf", () => {
     expect(c.fonts.every((f) => f.embedded)).toBe(true);
   });
 
+  test("a long agency name is cut with ... so the footer ends before the page label", async () => {
+    const data = { ...(await manual()), agency: { ...agency, name: "Bayside County Sheriff's Office ".repeat(4).trim().slice(0, 120) } };
+    const items = await drawnText(await renderManualPdf(data), 1);
+    const label = items.find((t) => t.str.startsWith("Page 1 of"))!;
+    const left = items.find((t) => t.str.startsWith("Bayside") && t.str.endsWith("..."))!;
+    expect(left).toBeDefined();
+    expect(left.x + left.width).toBeLessThan(label.x);
+  });
+
   test("each chapter has a bookmark", async () => {
     const pdf = await renderManualPdf(await manual());
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -94,8 +103,6 @@ describe("manual pdf", () => {
         }
       }
     }
-    // Known: the deputy manual names Chrome's three-dot menu with U+22EE, which Arimo cannot draw; it is drawn as "?"
-    // (the manual is not edited here). Any other character the font cannot draw fails this test.
-    expect([...new Set(bad)].filter((b) => !b.startsWith("deputy/01-signing-in.md") || !b.endsWith(": \u22ee"))).toEqual([]);
+    expect([...new Set(bad)]).toEqual([]);
   });
 });

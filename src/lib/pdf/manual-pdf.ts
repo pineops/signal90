@@ -2,6 +2,7 @@ import type { Block, Inline } from "@/domain/manuals/markdown";
 import { agencyHeader, type AgencyHeaderData } from "./invoice-pdf";
 import { TaggedPdf, type Run, type TextStyle } from "./tagged";
 import { drawable } from "./tagged/fonts";
+import { fitted } from "./batch-cover-pdf";
 
 /** A screenshot ready for the PDF: JPEG bytes and its pixel size, and whether it is a phone shot. */
 export type PdfImage = { data: Buffer; width: number; height: number; phone: boolean };
@@ -103,7 +104,8 @@ export function renderManualPdf(d: ManualPdfData): Promise<Buffer> {
     const label = `Page ${page} of ${pages}`;
     doc.font("regular").fontSize(8.5).fillColor(MUTED);
     const y = doc.page.height - 26 - doc.currentLineHeight(true);
-    doc.text(drawable(footer, "regular"), m.left, y, { width: width - doc.widthOfString(label) - 12, lineBreak: false });
+    const room = width - doc.widthOfString(label) - 12;
+    doc.text(fitted(doc, drawable(footer, "regular"), room), m.left, y, { width, lineBreak: false });
     doc.text(label, m.left, y, { width, align: "right", lineBreak: false });
   });
 

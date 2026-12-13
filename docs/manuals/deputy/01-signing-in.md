@@ -37,4 +37,4 @@ The box does not show on a trusted device.
 
 ## Phone or computer layout
 
-On a phone or a touch-screen tablet narrower than 1024 pixels, **Profile**, **This device**, **Layout** chooses **Automatic** (fits the screen) or **Desktop** (the full computer layout; zoom out to see it all). It is saved on that device only. If your phone shows the computer layout without you choosing it, Chrome's **Desktop site** setting is on: open Chrome's ⋮ menu and turn it off. Signal 90 shows a note at the top when this happens.
+On a phone or a touch-screen tablet narrower than 1024 pixels, **Profile**, **This device**, **Layout** chooses **Automatic** (fits the screen) or **Desktop** (the full computer layout; zoom out to see it all). It is saved on that device only. If your phone shows the computer layout without you choosing it, Chrome's **Desktop site** setting is on: open Chrome's three-dot menu and turn it off. Signal 90 shows a note at the top when this happens.

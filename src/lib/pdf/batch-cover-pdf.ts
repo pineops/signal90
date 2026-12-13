@@ -31,7 +31,7 @@ const LATER_INSET = 29;
 const CLOSING_ROOM = 60;
 
 /** `text` cut and ended with "..." so it is no wider than `width` in the current font. */
-function fitted(doc: PDFKit.PDFDocument, text: string, width: number): string {
+export function fitted(doc: PDFKit.PDFDocument, text: string, width: number): string {
   if (doc.widthOfString(text) <= width) return text;
   let cut = [...text];
   while (cut.length > 1 && doc.widthOfString(`${cut.join("").trimEnd()}...`) > width) cut = cut.slice(0, -1);
