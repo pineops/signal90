@@ -7,6 +7,8 @@ import { invoiceBatchValues, type InvoiceBatchEmailFields } from "@/lib/email/te
 
 const invoiceBatchEmail = (f: InvoiceBatchEmailFields) => renderMessage(MESSAGES["invoice.batch"], invoiceBatchValues(f));
 import { agencyInstant } from "@/domain/time/agency-time";
+import { runInMode } from "@/db/client";
+import { flat, readStructure } from "./structure";
 
 const agency = { name: "Bayside County Sheriff's Office", sheriffName: "Pat Lane", address: "", phone: "", website: "", logo: null };
 
@@ -66,6 +68,42 @@ describe("batch cover summary", () => {
     expect(pages.at(-1)!.text).toMatch(/Total due\s+\$16,800\.00/);
     expect(pages[1].text).toContain("Invoice summary for Lakeside Stadium, continued");
     pages.forEach((page, i) => expect(page.text).toContain(`Page ${i + 1} of ${pages.length}`));
+  });
+
+  test("the summary is tagged: H1, one table with five column headers, a Total due row, and page labels left out", async () => {
+    const rows = Array.from({ length: 40 }, (_, i) => coverRow(i));
+    const pdf = await renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows });
+    const tree = await readStructure(pdf);
+    const lines = flat(tree);
+    expect(lines).toContain("H1 Invoice summary");
+    for (const h of ["Invoice", "Detail", "Date", "Payee", "Amount"]) expect(lines.filter((l) => l === `TH ${h}`), h).toHaveLength(1);
+    const table = flat(tree).filter((l) => l === "TR" || l.startsWith("TR "));
+    expect(table.length).toBe(41 + 1);
+    expect(lines.filter((l) => l.startsWith("TH Total due"))).toHaveLength(1);
+    expect(lines.some((l) => l.includes("continued") || l.includes("Page 2 of"))).toBe(false);
+    expect(lines.filter((l) => l.startsWith("TH ED-"))).toHaveLength(0);
+    expect(lines.filter((l) => l.startsWith("TD ED-"))).toHaveLength(40);
+  });
+
+  test("a 200-character job title wraps inside its column and its row stays on one page", async () => {
+    const title = `${"Stadium security ".repeat(12)}ZEBRAWORD`.slice(-200);
+    const rows = Array.from({ length: 30 }, (_, i) => ({ ...coverRow(i), ...(i === 22 ? { jobTitle: title, totalCents: 77700 } : {}) }));
+    const pdf = await renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows });
+    const { pages } = await new PDFParse({ data: new Uint8Array(pdf) }).getText();
+    const page = pages.find((p) => p.text.includes("ZEBRAWORD"));
+    expect(page, "the title's last word is drawn").toBeDefined();
+    expect(page!.text).toContain("$777.00");
+    expect(page!.text).toContain("ED-000122");
+    expect(title.length).toBe(200);
+  });
+
+  test("40 rows in training: the band is on every page and read once", async () => {
+    const rows = Array.from({ length: 40 }, (_, i) => coverRow(i));
+    const pdf = await runInMode("training", () => renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows }));
+    const { pages } = await new PDFParse({ data: new Uint8Array(pdf) }).getText();
+    expect(pages.length).toBeGreaterThan(1);
+    for (const p of pages) expect(p.text).toContain("TRAINING: practice data only");
+    expect(flat(await readStructure(pdf)).filter((l) => l.includes("TRAINING"))).toHaveLength(1);
   });
 
   test("the email names the count, the total and the W-9s attached", () => {

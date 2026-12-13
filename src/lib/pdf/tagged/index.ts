@@ -38,6 +38,10 @@ export type TableSpec = {
   totalsStyle?: TextStyle;
   style?: TextStyle;
   headStyle?: TextStyle;
+  /** A fill colour behind the header row, on every page it is drawn (decoration). */
+  headFill?: string;
+  /** Space above and below the text in each row, in points (4 by default). */
+  cellPad?: number;
 };
 
 type Margins = { top: number; right: number; bottom: number; left: number };
@@ -82,6 +86,8 @@ export class TaggedPdf {
   /** Right inset of the flow, for a column that must stay clear of something drawn at its right. */
   private rightInset = 0;
   private inArtifact = false;
+  /** The vertical padding of the table being drawn. */
+  private cellPad = CELL_PAD;
 
   private constructor(o: Parameters<typeof TaggedPdf.create>[0]) {
     this.margins = o.margins;
@@ -185,6 +191,16 @@ export class TaggedPdf {
   }
 
   table(spec: TableSpec): void {
+    const previous = this.cellPad;
+    this.cellPad = spec.cellPad ?? CELL_PAD;
+    try {
+      this.drawTable(spec);
+    } finally {
+      this.cellPad = previous;
+    }
+  }
+
+  private drawTable(spec: TableSpec): void {
     const count = spec.columns.length;
     const fill = (cells: string[]) => {
       if (cells.length > count) throw new Error(`A table row has ${cells.length} cells for ${count} columns`);
@@ -200,7 +216,7 @@ export class TaggedPdf {
     const headHeight = header?.height ?? 0;
     /** The room for rows on a new page, below the repeated header. */
     const fresh = this.doc.page.height - this.margins.top - this.margins.bottom - headHeight;
-    const headRule = { width: 1, color: "#111111" };
+    const headRule = { width: 1, color: "#111111", fill: spec.headFill };
     const rowRule = { width: 0.5, color: "#cccccc" };
 
     // A later page starts with the header row again, as decoration.
@@ -225,7 +241,8 @@ export class TaggedPdf {
         this.keepWithNext(headHeight + (first ? Math.min(first.height, fresh) : 0));
         this.within("THead", {}, () => this.within("TR", {}, () => this.drawRow(header, widths, aligns, () => ({ role: "TH", options: { scope: "Column" } }), headRule, () => this.newPage())));
       }
-      if (laidOut.length) this.within("TBody", {}, () => laidOut.forEach((r) => row(r, spec.rowHeaders ?? false)));
+      // PDF/UA wants a TBody after a THead, even when there are no rows.
+      if (laidOut.length || header) this.within("TBody", {}, () => laidOut.forEach((r) => row(r, spec.rowHeaders ?? false)));
       if (totals) this.within("TFoot", {}, () => row(this.layoutRow(totals, widths, style({ ...body, font: "bold", ...spec.totalsStyle })), true));
     });
   }
@@ -419,7 +436,7 @@ export class TaggedPdf {
     this.apply(st);
     const lines = texts.map((t, i) => this.wrap(this.shown(t, st), cellWidth(widths, i)));
     const lineHeight = this.doc.currentLineHeight(true) + st.lineGap;
-    return { texts, lines, st, lineHeight, height: Math.max(1, ...lines.map((l) => l.length)) * lineHeight + 2 * CELL_PAD };
+    return { texts, lines, st, lineHeight, height: Math.max(1, ...lines.map((l) => l.length)) * lineHeight + 2 * this.cellPad };
   }
 
   /**
@@ -447,13 +464,16 @@ export class TaggedPdf {
     return lines;
   }
 
-  /** A word cut into pieces that each fit the line (at least one character each); most words are one piece. */
+  /** A word cut into pieces that each fit the line (at least one character each), after a hyphen when it has one; most words are one piece. */
   private breakWord(word: string, fits: (s: string) => boolean): string[] {
     const pieces: string[] = [];
     let rest = [...word];
     while (rest.length > 1 && !fits(rest.join(""))) {
       let n = 1;
       while (n < rest.length && fits(rest.slice(0, n + 1).join(""))) n++;
+      // A hyphenated word breaks after its last hyphen that fits.
+      const hyphen = rest.slice(0, n).lastIndexOf("-") + 1;
+      if (hyphen > 1) n = hyphen;
       pieces.push(rest.slice(0, n).join(""));
       rest = rest.slice(n);
     }
@@ -471,7 +491,7 @@ export class TaggedPdf {
     widths: number[],
     aligns: Array<"left" | "right" | "center">,
     tag: ((i: number) => Tag) | null,
-    rule: { width: number; color: string },
+    rule: { width: number; color: string; fill?: string },
     breakPage: () => void,
   ): void {
     const total = Math.max(1, ...row.lines.map((l) => l.length));
@@ -482,18 +502,19 @@ export class TaggedPdf {
         })
       : null;
     for (let from = 0; from < total; ) {
-      const room = Math.floor((this.maxY() - this.doc.y - 2 * CELL_PAD) / row.lineHeight);
+      const room = Math.floor((this.maxY() - this.doc.y - 2 * this.cellPad) / row.lineHeight);
       const take = Math.min(total - from, Math.max(1, room));
       const top = this.doc.y;
+      if (rule.fill) this.fillRow(top, take * row.lineHeight + 2 * this.cellPad, rule.fill);
       let x = this.x;
       row.lines.forEach((lines, i) => {
         const cellX = x;
-        const draw = () => this.drawLines(lines.slice(from, from + take), cellX, top + CELL_PAD, cellWidth(widths, i), row, aligns[i]);
+        const draw = () => this.drawLines(lines.slice(from, from + take), cellX, top + this.cellPad, cellWidth(widths, i), row, aligns[i]);
         if (cells) this.marked(cells[i].el, cells[i].role, draw);
         else draw();
         x += widths[i];
       });
-      const bottom = top + take * row.lineHeight + 2 * CELL_PAD;
+      const bottom = top + take * row.lineHeight + 2 * this.cellPad;
       this.rule(bottom, rule.width, rule.color);
       this.doc.y = bottom;
       from += take;
@@ -512,6 +533,13 @@ export class TaggedPdf {
       const dx = { left: 0, center: space / 2, right: space }[align];
       this.doc.text(line, x + dx, top + k * row.lineHeight, { lineBreak: false });
     });
+  }
+
+  /** A band of colour across the column behind a row, as decoration. */
+  private fillRow(y: number, height: number, color: string): void {
+    const x = this.x;
+    const width = this.width;
+    this.artifact((doc) => doc.rect(x, y, width, height).fill(color));
   }
 
   /** A horizontal rule across the column, as decoration. */

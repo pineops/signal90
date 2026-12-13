@@ -246,3 +246,38 @@ test("a totals row takes its own style and keeps its row header", async () => {
   expect(items.find((t) => t.str === "Total")!.height).toBeCloseTo(13, 0);
   expect(items.find((t) => t.str === "Fee")!.height).toBeCloseTo(10, 0);
 });
+
+test("a header fill is drawn behind the header row as decoration, so it adds nothing to what is read", async () => {
+  const plain = sample();
+  plain.table({ columns: [{ label: "Item" }, { label: "Amount", align: "right" }], rows: [["Fee", "$1.00"]] });
+  const filled = sample();
+  filled.table({ columns: [{ label: "Item" }, { label: "Amount", align: "right" }], rows: [["Fee", "$1.00"]], headFill: "#eeeeee" });
+  const [a, b] = [await plain.toBuffer(), await filled.toBuffer()];
+  expect(flat(await readStructure(b))).toEqual(flat(await readStructure(a)));
+  expect(b.length).toBeGreaterThan(a.length);
+  expect((await catalog(b)).pdfua).toBe(true);
+});
+
+test("a hyphenated word too wide for its cell breaks after the hyphen, and cellPad sets the row height", async () => {
+  const make = (cellPad?: number) => {
+    const pdf = sample();
+    pdf.table({ columns: [{ label: "Name", weight: 1 }, { label: "Other", weight: 4 }], rows: [["Montgomery-Whitfield", "x"], ["Sam", "y"]], headerRow: false, ...(cellPad === undefined ? {} : { cellPad }) });
+    return pdf.toBuffer();
+  };
+  const items = await drawnText(await make(), 1);
+  expect(items.map((t) => t.str)).toContain("Montgomery-");
+  expect(items.map((t) => t.str)).toContain("Whitfield");
+  const gap = async (b: Buffer) => {
+    const t = await drawnText(b, 1);
+    return t.find((i) => i.str === "x")!.y - t.find((i) => i.str === "y")!.y;
+  };
+  expect((await gap(await make())) - (await gap(await make(2)))).toBeCloseTo(4, 0);
+});
+
+test("a table with a header row and no rows still has a TBody, as PDF/UA requires after a THead", async () => {
+  const pdf = sample();
+  pdf.table({ columns: [{ label: "Item" }], rows: [] });
+  const raw = (await pdf.toBuffer()).toString("latin1");
+  expect(raw).toMatch(/\/S \/THead\b/);
+  expect(raw).toMatch(/\/S \/TBody\b/);
+});
