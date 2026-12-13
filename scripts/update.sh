@@ -3,8 +3,8 @@
 # longer has is removed instead of being left behind, while the install's own files stay. Then it restarts with
 # Docker Compose: building the image here, or, with UPDATE_FROM=image in .env (or --image), pulling the image the
 # release names in its release-image file, pinned by digest, before any file changes. It also pulls the Postgres and
-# Caddy images before any file changes; they restart only at the final `docker compose up`, after the backup, and only
-# when their image changed. It never touches Docker volumes
+# Caddy images (those the install runs) before any file changes; they restart only at the final `docker compose up`,
+# after the backup, and only when their image changed. It never touches Docker volumes
 # and never runs `docker compose down`.
 #
 #   scripts/update.sh [--dry-run] [--yes] [--source <release tarball URL or file>] [--no-checksum] [--image | --build]
@@ -536,7 +536,26 @@ main() {
   for p in "${changed[@]}"; do echo "~ $p"; done
   echo "${#added[@]} added, ${#changed[@]} changed, ${#removed[@]} removed. Kept as they are: .env, app.env, docker-compose.override.yml, the files folder, backups and *.local files."
   [[ "$from" == image ]] && echo "Then pulls $image and runs it as $target, without building."
-  [[ $no_pull -eq 1 ]] || echo "Pulls the Postgres and Caddy images the release's compose file names (docker compose pull postgres caddy); they restart only if their image changed, after the backup."
+  # Postgres and Caddy get their patch releases too, pulled from the release's compose file (the install's still names
+  # the old tags), with the install's folder for .env and its override file. Only the ones the install runs: one behind
+  # the shared Caddy keeps its own caddy in a profile it never starts, and naming that service would pull it anyway.
+  local -a compose_files=(-f "$RELEASE/docker-compose.yml") pull_services=()
+  [[ ! -f "$dir/docker-compose.override.yml" ]] || compose_files+=(-f "$dir/docker-compose.override.yml")
+  local pull_label=""
+  if [[ $no_pull -ne 1 ]]; then
+    local services s
+    services=$(docker compose --project-directory "$dir" "${compose_files[@]}" config --services) \
+      || die "could not read the services with docker compose config (check .env and docker-compose.override.yml); nothing was changed"
+    for s in postgres caddy; do
+      if grep -qx "$s" <<<"$services"; then pull_services+=("$s"); fi
+    done
+    case "${pull_services[*]}" in
+      "postgres caddy") pull_label="Postgres and Caddy images" ;;
+      postgres) pull_label="Postgres image" ;;
+      caddy) pull_label="Caddy image" ;;
+    esac
+  fi
+  [[ -z "$pull_label" ]] || echo "Pulls the $pull_label the release's compose file names (docker compose pull ${pull_services[*]}); they restart only if their image changed, after the backup."
   [[ $no_backup -eq 1 ]] || echo "Backs up the database and files first (scripts/backup.sh, into $backup_out)."
 
   if [[ $dry_run -eq 1 ]]; then
@@ -565,15 +584,12 @@ main() {
     echo "Pulling $image"
     docker pull "$image" || die "could not pull $image; nothing was changed. Check the server can reach ghcr.io, or run again with --build"
   fi
-  # Postgres and Caddy get their patch releases here too, pulled from the release's compose file (the install's still
-  # names the old tags), with the install's folder for .env and its override file. Only the pull happens now: Compose
-  # recreates their containers at the `docker compose up` below, after the backup, and only when the image is new.
-  if [[ $no_pull -ne 1 ]]; then
-    local -a compose_files=(-f "$RELEASE/docker-compose.yml")
-    [[ ! -f "$dir/docker-compose.override.yml" ]] || compose_files+=(-f "$dir/docker-compose.override.yml")
-    echo "Pulling the Postgres and Caddy images"
-    docker compose --project-directory "$dir" "${compose_files[@]}" pull postgres caddy \
-      || die "could not pull the Postgres and Caddy images; nothing was changed. Check the server can reach Docker Hub"
+  # The Postgres and Caddy pull (see above). Only the pull happens now: Compose recreates their containers at the
+  # `docker compose up` below, after the backup, and only when the image is new.
+  if [[ -n "$pull_label" ]]; then
+    echo "Pulling the $pull_label"
+    docker compose --project-directory "$dir" "${compose_files[@]}" pull "${pull_services[@]}" \
+      || die "could not pull the $pull_label; nothing was changed. Check the server can reach Docker Hub"
   fi
 
   # The backup and the old release's files come before any file changes, so scripts/revert.sh can undo the update.

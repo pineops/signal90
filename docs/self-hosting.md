@@ -367,8 +367,8 @@ and break the build. Then it restarts the app on the new version, in one of two 
   any file changes, so their patch releases arrive with the update (a failed pull changes nothing). Their containers
   are recreated only at the final `docker compose up`, after the backup, and only when the pulled image is new. The
   Postgres version stays at 17: a new Postgres major needs a dump and restore, so it is never taken by an update.
-  The shared Caddy in "Several apps on one server" is not part of this install: pull its image yourself (the install
-  still pulls its own, unused Caddy image, which is harmless).
+  The shared Caddy in "Several apps on one server" is not part of this install: pull its image yourself (an install
+  whose own Caddy is in the `own-caddy` profile pulls only Postgres).
 
 Do not unpack a release tarball over the folder with `tar`: that keeps files the new release removed.
 
@@ -969,7 +969,7 @@ networks:
     external: true
 ```
 
-The `profiles` line means the install's own Caddy is never started (`scripts/update.sh` still pulls its image, which is harmless). Leave `SITE_DOMAIN` empty in the install's
+The `profiles` line means the install's own Caddy is never started, and `scripts/update.sh` does not pull its image. Leave `SITE_DOMAIN` empty in the install's
 `.env`; the shared `Caddyfile` holds the names. Check the merged file with `docker compose config` before the first
 start. For backups, give each install's crontab line its own `--install`, `--out` and `BACKUP_S3_URI`.
 

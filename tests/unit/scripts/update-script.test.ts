@@ -153,7 +153,7 @@ beforeEach(() => {
   chmodSync(join(fakeBin, "sudo"), 0o755);
   writeFileSync(
     join(fakeBin, "docker"),
-    '#!/bin/sh\nif [ "$1 $2" = "compose config" ]; then cat "$FAKE_COMPOSE_CONFIG" 2>/dev/null; exit; fi\necho "$*" >> "$FAKE_DOCKER_LOG"\ncase "$*" in *" pull postgres caddy") for a in $*; do case "$a" in */docker-compose.yml) grep -o "caddy:[0-9][^ ]*" "$a" | head -n 1 >> "$FAKE_PULL_LOG" ;; esac; done ;; esac\nif [ -n "$FAKE_DOCKER_FAIL_ON" ]; then case "$*" in *"$FAKE_DOCKER_FAIL_ON"*) exit 1 ;; esac; fi\nif [ -n "$FAKE_DOCKER_FAIL" ] && [ "$*" = "$FAKE_DOCKER_FAIL" ]; then exit 1; fi\n',
+    '#!/bin/sh\nif [ "$1 $2" = "compose config" ]; then cat "$FAKE_COMPOSE_CONFIG" 2>/dev/null; exit; fi\ncase "$*" in *" config --services") printf "%s\\n" ${FAKE_COMPOSE_SERVICES:-postgres caddy web worker migrate}; exit ;; esac\necho "$*" >> "$FAKE_DOCKER_LOG"\ncase "$*" in *" pull postgres caddy") for a in $*; do case "$a" in */docker-compose.yml) grep -o "caddy:[0-9][^ ]*" "$a" | head -n 1 >> "$FAKE_PULL_LOG" ;; esac; done ;; esac\nif [ -n "$FAKE_DOCKER_FAIL_ON" ]; then case "$*" in *"$FAKE_DOCKER_FAIL_ON"*) exit 1 ;; esac; fi\nif [ -n "$FAKE_DOCKER_FAIL" ] && [ "$*" = "$FAKE_DOCKER_FAIL" ]; then exit 1; fi\n',
   );
   chmodSync(join(fakeBin, "docker"), 0o755);
 });
@@ -897,6 +897,21 @@ describe("scripts/update.sh", () => {
       expect(dockerCalls()).toEqual(["compose up -d --build"]);
       const dry = run(["--dry-run", "--no-pull", "--source", makeTarball()]);
       expect(dry.out).not.toContain("Pulls the Postgres and Caddy images");
+    });
+
+    test("an install that runs the shared Caddy (its own caddy in an inactive profile) pulls only Postgres", () => {
+      makeInstall();
+      // `config --services` lists only the services the install's active profiles run.
+      const services = { FAKE_COMPOSE_SERVICES: "postgres web worker migrate" };
+      const dry = run(["--dry-run", "--source", makeTarball()], "", install, services);
+      expect(dry.code, dry.out).toBe(0);
+      expect(dry.out).toContain("Pulls the Postgres image the release's compose file names (docker compose pull postgres)");
+      expect(dry.out).not.toContain("Caddy image");
+      const r = run(["--yes", "--source", makeTarball()], "", install, { ...services, FAKE_DOCKER_FAIL_ON: " pull postgres caddy" });
+      expect(r.code, r.out).toBe(0);
+      const pulls = readFileSync(dockerLog, "utf8").split("\n").filter((l) => / pull /.test(l));
+      expect(pulls).toHaveLength(1);
+      expect(pulls[0]).toMatch(/ pull postgres$/);
     });
 
     test("--dry-run says it would pull Postgres and Caddy", () => {
