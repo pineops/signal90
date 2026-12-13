@@ -85,7 +85,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exitCode = 1;
   } finally {
     // The admins' alert starts pg-boss (emit); stop it too, or the process never exits.
-    await stopBoss();
+    await stopBoss().catch((err) => {
+      console.error("setup-email: could not stop the job queue:", err instanceof Error ? err.message : err);
+      process.exitCode = 1;
+    });
     await db.$client.end();
   }
 }

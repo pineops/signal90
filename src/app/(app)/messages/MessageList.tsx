@@ -16,7 +16,8 @@ export function MessageList({ rows, selectable }: Readonly<{ rows: MessageRowVie
   return (
     <div className="flex flex-col gap-2.5">
       {selectable ? (
-        <fieldset className="min-w-0 flex flex-wrap items-center gap-2" aria-label="Chosen messages">
+        <fieldset className="min-w-0 flex flex-wrap items-center gap-2">
+          <legend className="sr-only">Chosen messages</legend>
           <span className="text-sm text-muted">{chosen.length ? `${chosen.length} chosen` : "Choose messages to mark or delete them"}</span>
           {chosen.length ? (
             <>

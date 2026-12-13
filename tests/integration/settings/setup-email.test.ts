@@ -66,7 +66,8 @@ describe("first-run email setup (ROLE=setup-email)", () => {
   });
 
   test("run from the command line with --replace, it alerts the admins and then exits", async () => {
-    const { url } = get();
+    const { url, db } = get();
+    const alertsBefore = (await db.select().from(notifications).where(eq(notifications.type, "settings.email_replaced"))).length;
     const child = spawn(
       process.execPath,
       ["node_modules/tsx/dist/cli.mjs", "--tsconfig", "tsconfig.node.json", "src/db/setup-email.ts", "--replace"],
@@ -86,15 +87,16 @@ describe("first-run email setup (ROLE=setup-email)", () => {
     child.stderr.on("data", (d) => (output += d));
     const exited = await new Promise<number | null>((resolve) => {
       const timer = setTimeout(() => child.kill(), 45_000);
-      child.on("exit", (code) => {
+      child.on("close", (code) => {
         clearTimeout(timer);
         resolve(code);
       });
     });
     expect(exited, output).toBe(0);
     expect(output).toContain("the email server is saved");
-    expect((await get().db.transaction((tx) => getSettings(tx))).email.smtp.host).toBe("smtp3.county.example");
-    const alerts = await get().db.select().from(notifications).where(eq(notifications.type, "settings.email_replaced"));
-    expect(alerts.length).toBeGreaterThan(2);
+    expect((await db.transaction((tx) => getSettings(tx))).email.smtp.host).toBe("smtp3.county.example");
+    // Both admins are alerted, so the script started the job queue: the case that used to keep it running.
+    const alerts = await db.select().from(notifications).where(eq(notifications.type, "settings.email_replaced"));
+    expect(alerts.length - alertsBefore).toBe(2);
   }, 60_000);
 });
