@@ -1,5 +1,4 @@
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 /** A page drawn as a PNG, with the page's own size in points. */
 export type PageImage = { png: Buffer; width: number; height: number };
@@ -16,11 +15,11 @@ const MAX_IMAGE_PIXELS = 4096 * 4096;
 type NodeCanvas = { toBuffer(type: "image/png"): Buffer };
 type CanvasFactory = { create(width: number, height: number): { canvas: NodeCanvas; context: CanvasRenderingContext2D } };
 
-function standardFontsDir(): string {
-  const require = createRequire(import.meta.url);
-  // pdfjs wants a trailing forward slash, on Windows too.
-  return join(dirname(require.resolve("pdfjs-dist/package.json")), "standard_fonts") + "/";
-}
+/**
+ * pdfjs's standard fonts, found from process.cwd() as the PDF fonts are (src/lib/pdf/tagged/fonts.ts): the production
+ * bundler rewrites a resolved module path into a module id. pdfjs wants a trailing forward slash, on Windows too.
+ */
+const STANDARD_FONTS = join(process.cwd(), "node_modules/pdfjs-dist/standard_fonts") + "/";
 
 /**
  * Server only. Each page of a stored PDF (a W-9) drawn as an image, so it can be added to a PDF this app makes: no PDF
@@ -29,7 +28,7 @@ function standardFontsDir(): string {
  */
 export async function pdfPageImages(body: Buffer): Promise<PageImage[]> {
   const { getDocument, AnnotationMode } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const doc = await getDocument({ data: new Uint8Array(body), isEvalSupported: false, maxImageSize: MAX_IMAGE_PIXELS, standardFontDataUrl: standardFontsDir(), verbosity: 0 }).promise;
+  const doc = await getDocument({ data: new Uint8Array(body), isEvalSupported: false, maxImageSize: MAX_IMAGE_PIXELS, standardFontDataUrl: STANDARD_FONTS, verbosity: 0 }).promise;
   try {
     const out: PageImage[] = [];
     // Sequential: one page's canvas at a time keeps memory flat.

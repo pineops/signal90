@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { PDFParse } from "pdf-parse";
 import { createCanvas } from "@napi-rs/canvas";
@@ -201,14 +202,19 @@ test("whitespace the font cannot draw becomes a plain space; line breaks stay", 
   expect(drawable("9:30\u202FPM\tdue\nnext", "mono")).toBe("9:30 PM due\nnext");
 });
 
-test("the glyph check loads no module by path, which the production bundler rewrites into a module id", () => {
+test("no PDF code finds a module by path, which the production bundler rewrites into a module id", () => {
   // Turbopack turns createRequire(import.meta.url) and require.resolve into module ids, so the Next server could not
-  // load fontkit that way and every PDF route failed. vitest and tsx do not bundle, so only this check catches it here.
-  // The code only: comment lines (// and the lines of /** */ blocks) may name what is not used.
-  const code = readFileSync("src/lib/pdf/tagged/fonts.ts", "utf8")
-    .split("\n")
-    .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line));
-  expect(code.join("\n")).not.toMatch(/createRequire|require\.resolve|import\.meta\.url|require\("fontkit"\)/);
+  // load fontkit (every PDF route failed) or find pdfjs's standard fonts (a quote lost its W-9 pages) that way. vitest
+  // and tsx do not bundle, so only this check catches it here.
+  const files = readdirSync("src/lib/pdf", { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
+  expect(files).toEqual(expect.arrayContaining(["pdf-pages.ts", join("tagged", "fonts.ts")]));
+  for (const file of files) {
+    // The code only: comment lines (// and the lines of /** */ blocks) may name what is not used.
+    const code = readFileSync(join("src/lib/pdf", file), "utf8")
+      .split("\n")
+      .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line));
+    expect(code.join("\n"), file).not.toMatch(/createRequire|require\.resolve|import\.meta\.url|require\("fontkit"\)/);
+  }
 });
 
 test("a link is a Link element holding its annotation, and the annotation says where it goes", async () => {
