@@ -256,10 +256,8 @@ export function ReportBuilder({
                 </FormField>
               ) : null}
             </div>
-            <fieldset aria-label="Group by" className="min-w-0 flex flex-col gap-1.5">
-              <span className="text-sm font-medium text-muted" aria-hidden>
-                Group by
-              </span>
+            <fieldset className="min-w-0 flex flex-col gap-1.5">
+              <legend className="mb-1.5 text-sm font-medium text-muted">Group by</legend>
               <div className="flex flex-wrap gap-1.5">
                 {ds.groupings.map((g) => (
                   <Toggle key={g} on={spec.groupBy.includes(g as never)} onClick={() => toggle("groupBy", g)}>
@@ -268,10 +266,8 @@ export function ReportBuilder({
                 ))}
               </div>
             </fieldset>
-            <fieldset aria-label="Show" className="min-w-0 flex flex-col gap-1.5">
-              <span className="text-sm font-medium text-muted" aria-hidden>
-                Show
-              </span>
+            <fieldset className="min-w-0 flex flex-col gap-1.5">
+              <legend className="mb-1.5 text-sm font-medium text-muted">Show</legend>
               <div className="flex flex-wrap gap-1.5">
                 {ds.measures.map((m) => (
                   <Toggle key={m} on={spec.measures.includes(m as never)} onClick={() => toggle("measures", m)}>

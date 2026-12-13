@@ -318,7 +318,8 @@ export function UsersTable({
     });
   const check = (u: UserRowView) => (
     <label className="-m-2.5 flex size-11 shrink-0 cursor-pointer items-center justify-center">
-      <input type="checkbox" className={box} checked={picked.has(u.id)} onChange={() => toggle(u.id)} aria-label={`Select ${u.name}`} />
+      <input type="checkbox" className={box} checked={picked.has(u.id)} onChange={() => toggle(u.id)} />
+      <span className="sr-only">Select {u.name}</span>
     </label>
   );
   const sortHeader = (h: SortHeader) => (

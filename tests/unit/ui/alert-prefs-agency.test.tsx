@@ -7,6 +7,12 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: 
 
 const { AlertPrefs, alertChoice } = await import("@/app/(app)/profile/forms");
 
+/** The tick box whose label reads `name` (screen reader text inside the label), and that text. */
+const boxNamed = (html: string, name: (text: string) => boolean) => {
+  const m = [...html.matchAll(/<label[^>]*>(<input[^>]*>)<span class="sr-only">([^<]*)<\/span><\/label>/g)].find((x) => name(x[2]));
+  return { input: m?.[1] ?? "", name: m?.[2] ?? "" };
+};
+
 const types = [
   { type: "job.changed", label: "A detail you are on changes" },
   { type: "billing.ready", label: "A detail is ready to bill" },
@@ -16,12 +22,12 @@ describe("personal alert choices under the agency's switches", () => {
   test("a channel the agency turned off is disabled, unchecked and says so", () => {
     const html = renderToStaticMarkup(<AlertPrefs types={types} prefs={{}} agencyOff={{ "job.changed": { email: true, push: false } }} />);
     expect(html).toContain("Turned off by your agency: email");
-    const email = /<input[^>]*aria-label="Email: A detail you are on changes[^"]*"[^>]*>/.exec(html)?.[0] ?? "";
-    expect(email).toContain("disabled");
-    expect(email).not.toContain("checked");
-    expect(email).toContain("Turned off by your agency");
-    const push = /<input[^>]*aria-label="Push: A detail you are on changes"[^>]*>/.exec(html)?.[0] ?? "";
-    expect(push).toContain("checked");
+    const email = boxNamed(html, (t) => t.startsWith("Email: A detail you are on changes"));
+    expect(email.input).toContain("disabled");
+    expect(email.input).not.toContain("checked");
+    expect(email.name).toBe("Email: A detail you are on changes. Turned off by your agency");
+    const push = boxNamed(html, (t) => t === "Push: A detail you are on changes");
+    expect(push.input).toContain("checked");
     // A type with nothing off has no note.
     expect(html.match(/Turned off by your agency:/g)).toHaveLength(1);
   });
@@ -54,7 +60,7 @@ describe("personal alert choices under the agency's switches", () => {
 });
 
 describe("an alert with no saved choice", () => {
-  const box = (html: string, label: string) => new RegExp(`<input[^>]*aria-label="${label}"[^>]*>`).exec(html)?.[0] ?? "";
+  const box = (html: string, label: string) => boxNamed(html, (t) => t === label).input;
 
   test("shows the alert's delivery defaults, not email and push on", () => {
     const notes = [{ type: "deputyNote.submitted", label: "A deputy note is submitted" }];
