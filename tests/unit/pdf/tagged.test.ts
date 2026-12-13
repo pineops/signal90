@@ -336,6 +336,14 @@ test("a hyphenated word too wide for its cell breaks after the hyphen, and cellP
   expect((await gap(await make())) - (await gap(await make(2)))).toBeCloseTo(4, 0);
 });
 
+test("repeated spaces inside a cell are drawn as they are, so two values that differ only by them stay distinct", async () => {
+  const pdf = sample();
+  pdf.table({ columns: [{ label: "Field" }, { label: "Before" }, { label: "After" }], rows: [["Contact name", "Dana  Whitaker", "Dana Whitaker"]] });
+  // pdfjs reads any run of spaces back as one, so the second space shows in the width drawn: one space wider.
+  const [before, after] = (await drawnText(await pdf.toBuffer(), 1)).filter((t) => t.str.startsWith("Dana")).sort((a, b) => a.x - b.x);
+  expect(before.width - after.width).toBeCloseTo(10 * 0.278, 0);
+});
+
 test("a table with a header row and no rows still has a TBody, as PDF/UA requires after a THead", async () => {
   const pdf = sample();
   pdf.table({ columns: [{ label: "Item" }], rows: [] });

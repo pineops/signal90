@@ -594,8 +594,18 @@ export class TaggedPdf {
     const lines: string[] = [];
     for (const paragraph of text.split("\n")) {
       let line = "";
-      for (const word of paragraph.split(" ").filter(Boolean)) {
-        const next = line ? `${line} ${word}` : word;
+      // Words and the runs of spaces between them: a run is kept inside a line ("A  B" stays two spaces), and dropped
+      // where the line breaks.
+      let gap = "";
+      for (const token of paragraph.split(/( +)/)) {
+        if (!token) continue;
+        if (token.startsWith(" ")) {
+          gap = token;
+          continue;
+        }
+        const word = token;
+        const next = line ? `${line}${gap}${word}` : word;
+        gap = "";
         if (fits(next)) {
           line = next;
           continue;
