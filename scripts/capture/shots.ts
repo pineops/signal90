@@ -462,6 +462,8 @@ coord("10-hold-and-release", 1, D, async (page, ctx) => {
   const row = await one<{ id: string }>(ctx, "select id from jobs where held and start_at > now() order by start_at limit 1");
   await page.goto(`/jobs/${row.id}?tab=manage`);
 }, { stagingOnly: true, target: card("Manage") });
+// Hold or release by date, at the top of Management, Sign-up.
+coord("10-hold-and-release", 2, D, visit("/admin/settings/signup"), { target: card("Hold or release by date") });
 
 coord("11-canceling-and-reactivating", 1, D, visit("/jobs?view=canceled&f=1"));
 /** A scheduled detail well ahead (no late-cancel pay), with nobody on it; `n` picks a different one. */

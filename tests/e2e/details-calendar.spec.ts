@@ -173,6 +173,33 @@ test("Hold or release by date on Management, Sign-up: untick one, hold the rest,
   expect((await one<{ held: boolean }>("select held from jobs where id = $1", [first])).held).toBe(false);
 });
 
+test("Hold or release by date works by keyboard alone and fits a 320 px wide screen (WCAG 2.1.1, 2.4.3, 1.4.10)", async ({ page, context }) => {
+  await makeJob("Keyboard hold", 702);
+  await signInAs(context, "coordinator");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/admin/settings/signup");
+  const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Hold or release by date" }) });
+  // A US date field takes month, day, then year.
+  const [y, m, d] = dayKey(702).split("-");
+  await card.getByLabel("From", { exact: true }).focus();
+  await page.keyboard.type(`${m}${d}${y}`);
+  await page.keyboard.press("Tab");
+  await page.keyboard.type(`${m}${d}${y}`);
+  await page.keyboard.press("Tab");
+  await expect(card.getByRole("button", { name: "Show details" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  // The list takes focus when it appears, so keyboard and screen reader users land on it.
+  const list = card.getByRole("form", { name: "Details to hold" });
+  await expect(list).toBeFocused();
+  await expect(list.getByText("Keyboard hold", { exact: false })).toBeVisible();
+  await noSideScroll(page);
+  await expectNoSeriousA11yIssues(page);
+  await list.getByRole("button", { name: "Cancel" }).focus();
+  await page.keyboard.press("Enter");
+  // Focus goes back to Show details when the list closes.
+  await expect(card.getByRole("button", { name: "Show details" })).toBeFocused();
+});
+
 test("the new detail summary prices each date on its own times and adds positions without duplicates", async ({ page, context }) => {
   const year = agencyDateParts(new Date()).month === 12 ? agencyDateParts(new Date()).year + 1 : agencyDateParts(new Date()).year;
   await signInAs(context, "coordinator");
