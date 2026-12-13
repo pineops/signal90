@@ -105,6 +105,8 @@ export class TaggedPdf {
   /** Right inset of the flow, for a column that must stay clear of something drawn at its right. */
   private rightInset = 0;
   private inArtifact = false;
+  /** A second document used only to measure text, made on first use. */
+  private scratch: Doc | null = null;
   /** The vertical padding of the table being drawn. */
   private cellPad = CELL_PAD;
   /** The horizontal inset of the table being drawn. */
@@ -214,6 +216,22 @@ export class TaggedPdf {
     if (typeof text === "string") this.block("P", text, st);
     else this.runs(text, st);
     this.doc.y += st.spaceAfter;
+  }
+
+  /**
+   * A paragraph (text or runs) inside a filled, rounded box: the box is decoration drawn behind a P. `space` is kept
+   * above and below the box, `pad` between the box and its text. The box never splits across pages.
+   */
+  callout(text: string | Run[], o: { fill: string; pad: number; radius: number; space: number }, s?: TextStyle): void {
+    const st = style(s);
+    const height = this.textHeight(typeof text === "string" ? [{ text }] : text, st, this.width - 2 * o.pad) + 2 * o.pad;
+    this.doc.y += o.space;
+    this.keepWithNext(height);
+    const [x, top, width] = [this.x, this.doc.y, this.width];
+    this.artifact((doc) => doc.roundedRect(x, top, width, height, o.radius).fill(o.fill));
+    this.doc.y = top + o.pad;
+    this.indented(o.pad, () => this.paragraph(text, s), o.pad);
+    this.doc.y = top + height + o.space;
   }
 
   list(items: Array<{ label: string; body: (pdf: TaggedPdf) => void }>, s?: TextStyle): void {
@@ -422,6 +440,24 @@ export class TaggedPdf {
 
   private shown(text: string, st: TextStyle): string {
     return drawable(st.upper ? text.toUpperCase() : text, st.font ?? "regular");
+  }
+
+  /** The height a paragraph of runs takes in `width`, laid out by pdfkit on a scratch document so it matches what is drawn. */
+  private textHeight(runs: Run[], st: Required<TextStyle>, width: number): number {
+    if (!this.scratch) {
+      this.scratch = new PDFDocument({ size: this.pageSize, layout: this.layout, margins: this.margins, font: null as unknown as string });
+      for (const name of ["regular", "bold", "mono"] as const) this.scratch.registerFont(name, fontBytes(name));
+    }
+    const d = this.scratch;
+    const top = this.margins.top;
+    runs.forEach((run, i) => {
+      const shown = this.shown(run.text, { ...st, font: run.font ?? st.font });
+      d.font(run.font ?? st.font).fontSize(st.size);
+      const options = { width, align: st.align, lineGap: st.lineGap, continued: i < runs.length - 1 };
+      if (i === 0) d.text(shown, this.margins.left, top, options);
+      else d.text(shown, options);
+    });
+    return d.y - top;
   }
 
   private measure(text: string, st: Required<TextStyle>, width: number): number {

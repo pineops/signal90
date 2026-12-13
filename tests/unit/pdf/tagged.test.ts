@@ -366,3 +366,22 @@ test("a heading with an aside is one heading element holding both texts, the asi
   expect(items.find((t) => t.str === "After")!.y).toBeLessThan(left.y);
   expect((await catalog(out)).pdfua).toBe(true);
 });
+
+test("a callout is one paragraph in a filled box, and the text after it starts just below the box", async () => {
+  const runs = [{ text: "Note: " , font: "bold" as const }, { text: "this is a long note that wraps over several lines inside the box so its height has to be measured with the bold and regular runs together. ".repeat(2) }];
+  const style = { size: 10.5, lineGap: 3 };
+  const pdf = sample();
+  pdf.callout(runs, { fill: "#e8eefc", pad: 8, radius: 4, space: 6 }, style);
+  pdf.paragraph("After", style);
+  const out = await pdf.toBuffer();
+  const lines = flat(await readStructure(out));
+  expect(lines.filter((l) => l.startsWith("P "))).toHaveLength(2);
+  expect(lines.some((l) => l.startsWith("P Note: this is a long note"))).toBe(true);
+  const items = await drawnText(out, 1);
+  const inBox = items.filter((t) => t.str !== "After");
+  expect(inBox.length).toBeGreaterThan(2);
+  expect(Math.min(...inBox.map((t) => t.x))).toBeCloseTo(48 + 8, 0);
+  const [last, before] = [...inBox].sort((a, b) => a.y - b.y);
+  const pitch = before.y - last.y;
+  expect(items.find((t) => t.str === "After")!.y).toBeCloseTo(last.y - pitch - (8 + 6), 0);
+});
