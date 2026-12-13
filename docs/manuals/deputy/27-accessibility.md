@@ -13,4 +13,4 @@ Signal 90 aims to meet WCAG 2.1 Level AA, the usual standard for websites people
 
 - The form shows only when you are signed in. Signed out, the page gives the agency's contact email instead, or, if the agency has not set one, asks you to contact the agency.
 - Your report goes to the agency's admins, not to the public. If they pass it on to the people who build Signal 90, your name, email and phone number are taken out first, and the admin checks the text for anything else that names you. Leave out details you do not want passed on, such as your address.
-- Invoice PDFs sent by email are not tagged for screen readers. Ask the agency if you need a document in another format.
+- W-9s attached to quotes are pictures of each deputy's signed form, so a screen reader reads only a description of each page. Ask the agency if you need a document in another format.

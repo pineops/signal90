@@ -61,6 +61,7 @@ test("users: filter W-9 Missing, add Motors to five, see the address, send a res
     await sql("update users set last_sign_in_at = now() where id = any($1)", [k9.map((p) => p.id)]);
     await coordinator.goto("/admin/access-review");
     await coordinator.getByRole("button", { name: "Start access review" }).click();
+    await expect(coordinator.getByRole("status")).toContainText("Access review started.");
     const flagId = (await one<{ id: string }>("select id from qualifications where name = 'K9'")).id;
     await coordinator.goto(`/admin/access-review?flag=${flagId}`);
     const list = coordinator.getByRole("list", { name: "Still to decide" });
