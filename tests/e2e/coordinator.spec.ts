@@ -107,7 +107,13 @@ test("the detail roster lists details with their people, and downloads as CSV an
     expect(res.headers()["content-type"]).toContain(format === "csv" ? "text/csv" : "application/pdf");
     const body = await res.body();
     if (format === "csv") expect(body.toString("utf8").split("\r\n")[0]).toBe("Detail,Title,Vendor,Location,Date,Start,End,Detail hours,Name,Hours,Pay,Pay status,Detail status,Confidential");
-    else expect(body.subarray(0, 4).toString()).toBe("%PDF");
+    else {
+      expect(body.subarray(0, 4).toString()).toBe("%PDF");
+      // A tagged PDF/UA file: a structure tree and a stated language.
+      const raw = body.toString("latin1");
+      expect(raw).toContain("/StructTreeRoot");
+      expect(raw).toContain("/Lang (en-US)");
+    }
   }
   // A day that does not exist, or a From after the To, says so instead of showing an empty roster.
   for (const q of ["from=2026-02-31&to=2026-03-01", "from=2026-03-02&to=2026-03-01"]) {

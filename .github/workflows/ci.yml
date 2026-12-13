@@ -5,7 +5,7 @@ name: CI
 # opened (or commented on) when they fail and closed when they pass again. On demand (Actions, CI, Run workflow):
 # browser tests (every spec, or the spec files given), or the manual screenshots and PDFs, returned as a download.
 #
-# The slow parts run on several machines at once: the static checks, the unit tests and 4 integration test shards, and
+# The slow parts run on several machines at once: the static checks, the unit tests, the PDF/UA check and 4 integration test shards, and
 # 3 browser test shards. The "Tests" and "Browser tests" jobs pass only when every part passed; branch protection and
 # the release gate (scripts/release-gate.mjs) look for those two names, so keep them.
 on:
@@ -92,9 +92,45 @@ jobs:
       - run: npm rebuild embedded-postgres @embedded-postgres/linux-x64
       - run: npm run test:integration -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
+  # Every kind of PDF the app makes (scripts/pdf-samples.ts) is written to a folder and checked against PDF/UA-1 with
+  # veraPDF, the validator the PDF/UA community uses. Every file must report PASS; a file that errors, or no files at
+  # all, fails the job. veraPDF 1.30.4 has no WCAG flavour (its flavours are ua1, ua2, wt1r and wt1a), so ua1 is the check.
+  pdfua:
+    name: PDF/UA check
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Write one PDF of every kind
+        run: npx tsx --tsconfig tsconfig.node.json scripts/pdf-samples.ts pdf-samples
+      - name: Check them with veraPDF
+        run: |
+          set -euo pipefail
+          status=0
+          docker run --rm -v "$PWD/pdf-samples:/data" verapdf/cli:v1.30.4 --flavour ua1 --format text /data > verapdf.txt 2>&1 || status=$?
+          cat verapdf.txt
+          total=$(find pdf-samples -name '*.pdf' | wc -l)
+          passed=$(grep -c '^PASS ' verapdf.txt || true)
+          echo "veraPDF exit status $status: $passed of $total PDFs pass PDF/UA-1."
+          [ "$total" -gt 0 ] && [ "$passed" -eq "$total" ]
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdf-samples
+          path: |
+            pdf-samples
+            verapdf.txt
+          retention-days: 7
+
   tests:
     name: Tests
-    needs: [static, unit, integration]
+    needs: [static, unit, integration, pdfua]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -104,9 +140,10 @@ jobs:
           STATIC: ${{ needs.static.result }}
           UNIT: ${{ needs.unit.result }}
           INTEGRATION: ${{ needs.integration.result }}
+          PDFUA: ${{ needs.pdfua.result }}
         run: |
-          echo "Static checks: $STATIC. Unit tests: $UNIT. Integration tests, every shard: $INTEGRATION."
-          [ "$STATIC" = success ] && [ "$UNIT" = success ] && [ "$INTEGRATION" = success ]
+          echo "Static checks: $STATIC. Unit tests: $UNIT. Integration tests, every shard: $INTEGRATION. PDF/UA check: $PDFUA."
+          [ "$STATIC" = success ] && [ "$UNIT" = success ] && [ "$INTEGRATION" = success ] && [ "$PDFUA" = success ]
 
   privacy:
     name: Privacy scan

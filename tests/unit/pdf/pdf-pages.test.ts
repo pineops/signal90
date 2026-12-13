@@ -1,19 +1,24 @@
 import { expect, test } from "vitest";
-import { Document, Image, Page, Text, renderToBuffer } from "@react-pdf/renderer";
+import PDFDocument from "pdfkit";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { pdfPageImages } from "@/lib/pdf/pdf-pages";
+
+/** A plain pdfkit PDF: one page of `size` per call to `draw`. */
+function pdfOf(size: [number, number] | "LETTER", draw: (doc: PDFKit.PDFDocument) => void): Promise<Buffer> {
+  const doc = new PDFDocument({ size, compress: false });
+  const chunks: Buffer[] = [];
+  const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
+  doc.on("data", (c: Buffer) => chunks.push(c));
+  draw(doc);
+  doc.end();
+  return done;
+}
 
 /** Width and height in pixels from a PNG's header. */
 const pngSize = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
 
 test("an oddly large page is drawn smaller instead of filling memory", async () => {
-  const pdf = await renderToBuffer(
-    <Document>
-      <Page size={[14000, 14000]}>
-        <Text>Large</Text>
-      </Page>
-    </Document>,
-  );
+  const pdf = await pdfOf([14000, 14000], (doc) => doc.text("Large", 72, 72));
   const [page] = await pdfPageImages(pdf);
   const { width, height } = pngSize(page.png);
   expect(width * height).toBeLessThanOrEqual(8_100_000);
@@ -21,13 +26,7 @@ test("an oddly large page is drawn smaller instead of filling memory", async () 
 }, 30_000);
 
 test("a letter page is drawn at twice its size", async () => {
-  const pdf = await renderToBuffer(
-    <Document>
-      <Page size="LETTER">
-        <Text>Letter</Text>
-      </Page>
-    </Document>,
-  );
+  const pdf = await pdfOf("LETTER", (doc) => doc.text("Letter", 72, 72));
   const [page] = await pdfPageImages(pdf);
   expect(pngSize(page.png)).toEqual({ width: 1224, height: 1584 });
 }, 30_000);
@@ -38,13 +37,7 @@ test("an embedded image too large to decode safely is left out of the page", asy
   const ctx = big.getContext("2d");
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, 5000, 5000);
-  const pdf = await renderToBuffer(
-    <Document>
-      <Page size="LETTER">
-        <Image src={big.toBuffer("image/png")} style={{ width: 612, height: 792 }} />
-      </Page>
-    </Document>,
-  );
+  const pdf = await pdfOf("LETTER", (doc) => doc.image(big.toBuffer("image/png"), 0, 0, { width: 612, height: 792 }));
   const [page] = await pdfPageImages(pdf);
   const drawn = await loadImage(page.png);
   const check = createCanvas(drawn.width, drawn.height).getContext("2d");

@@ -10,11 +10,12 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import sharp from "sharp";
 import { createDb } from "../src/db/client";
 import { loadAgencyHeader } from "../src/domain/invoices/invoices";
 import { imageRefs } from "../src/domain/manuals/markdown";
-import { MANUALS, loadChapters, manualsRoot } from "../src/domain/manuals/manuals";
+import { MANUALS, loadChapters, manualsRoot, type ManualId } from "../src/domain/manuals/manuals";
 import { DEFAULT_SETTINGS } from "../src/domain/settings/defaults";
 import type { AgencyHeaderData } from "../src/lib/pdf/invoice-pdf";
 import { renderManualPdf, type PdfImage } from "../src/lib/pdf/manual-pdf";
@@ -23,7 +24,7 @@ const args = process.argv.slice(2);
 const outIndex = args.indexOf("--out");
 const OUT = outIndex >= 0 ? args[outIndex + 1] : join(manualsRoot(), "pdf");
 
-async function agencyHeader(): Promise<AgencyHeaderData> {
+export async function agencyHeader(): Promise<AgencyHeaderData> {
   const url = process.env.DATABASE_URL;
   if (url) {
     const db = createDb(url);
@@ -58,26 +59,34 @@ async function manualImages(root: string, manual: string, chapters: Awaited<Retu
   return images;
 }
 
+/** One manual as a PDF, with the file name it is saved under and how many chapters and pictures it holds. */
+export async function renderManual(m: (typeof MANUALS)[number], agency: AgencyHeaderData, now: Date, root: string = manualsRoot()): Promise<{ id: ManualId; name: string; pdf: Buffer; chapters: number; pictures: number }> {
+  const chapters = await loadChapters(m.id, root);
+  const images = await manualImages(root, m.id, chapters);
+  const pdf = await renderManualPdf({ agency, title: m.title, summary: m.summary, dated: dated(now), chapters, images });
+  const name = `Signal 90 Manual - ${m.title.replace(/ manual$/, "")} - ${isoDay(now)}.pdf`;
+  return { id: m.id, name, pdf, chapters: chapters.length, pictures: images.size };
+}
+
 async function main(): Promise<void> {
-  const root = manualsRoot();
   const agency = await agencyHeader();
   const now = new Date();
   mkdirSync(OUT, { recursive: true });
   // Sequential: one manual at a time, so its pictures and PDF leave memory before the next.
   for (const m of MANUALS) {
-    const chapters = await loadChapters(m.id, root);
-    const images = await manualImages(root, m.id, chapters);
-    const pdf = await renderManualPdf({ agency, title: m.title, summary: m.summary, dated: dated(now), chapters, images });
-    const name = `Signal 90 Manual - ${m.title.replace(/ manual$/, "")} - ${isoDay(now)}.pdf`;
+    const { name, pdf, chapters, pictures } = await renderManual(m, agency, now);
     writeFileSync(join(OUT, name), pdf);
-    console.log(`${name}: ${chapters.length} chapters, ${images.size} pictures, ${(pdf.length / 1024 / 1024).toFixed(1)} MB`);
+    console.log(`${name}: ${chapters} chapters, ${pictures} pictures, ${(pdf.length / 1024 / 1024).toFixed(1)} MB`);
   }
 }
 
-try {
-  await main();
-} catch (err: unknown) {
-  console.error(err);
-  process.exit(1);
+// Importing this file (the PDF samples script does) builds nothing; running it does.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    await main();
+  } catch (err: unknown) {
+    console.error(err);
+    process.exit(1);
+  }
+  process.exit(0);
 }
-process.exit(0);

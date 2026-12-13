@@ -147,7 +147,7 @@ describe("renderQuotePdf", () => {
     expect(figures(lines)).toEqual([]);
   });
 
-  test("page counts match the react-pdf output: the cover, a page per deputy, and each W-9 page", async () => {
+  test("page counts are the cover, a page per deputy, and each W-9 page", async () => {
     const count = async (pdf: Buffer) => (await read(pdf)).pages;
     const preparedAt = new Date();
     expect(await count(await renderQuotePdf({ preparedAt, deputies: [deputy()], totalCents: 30000 }))).toBe(2);
