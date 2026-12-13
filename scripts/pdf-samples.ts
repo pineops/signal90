@@ -171,6 +171,8 @@ export async function writePdfSamples(dir: string): Promise<string[]> {
 
   save("batch-cover-1-row.pdf", await renderBatchCoverPdf(batch(1)));
   save("batch-cover-40-rows.pdf", await renderBatchCoverPdf(batch(40)));
+  // "&" and "<" in the vendor and agency names, which land in the title and author the XMP repeats.
+  save("batch-cover-markup-characters.pdf", await renderBatchCoverPdf({ ...batch(3), vendorName: "Smith & Sons <Events>", agency: { ...agency(), name: "Bayside & Harbor <County> Sheriff's Office" } }));
 
   save("report-empty.pdf", await renderReportPdf({ agency: agency(), name: "Detail roster", period: "2026-12-01 to 2026-12-31", columns: ROSTER_COLUMNS, rows: [], totals: null }));
   save("report-300-rows.pdf", await renderReportPdf({ agency: agency(), name: "Detail roster", period: "2026-12-01 to 2026-12-31", columns: ROSTER_COLUMNS, rows: reportRows(300), totals: ["Total", "", "", "", "", "1200.0", "$90,000.00"] }));

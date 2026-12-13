@@ -86,6 +86,30 @@ test("a document states its title, language and PDF/UA, shows the title, and emb
   expect([...objects(buffer).values()].some((o) => o.includes("/CIDSet"))).toBe(false);
 });
 
+test("a title and an author with & < > are escaped in the XMP and kept as they are in the Info dictionary", async () => {
+  const title = "Invoice summary for Smith & Sons <Events>";
+  const author = "Bayside & Harbor <County> Sheriff's Office";
+  const pdf = TaggedPdf.create({ title, author, margins: MARGINS });
+  pdf.paragraph("Body text.");
+  const buffer = await pdf.toBuffer();
+  expect(await catalog(buffer)).toMatchObject({ title, pdfua: true });
+  const xmp = /<x:xmpmeta[\s\S]*<\/x:xmpmeta>/.exec(buffer.toString("utf8"))?.[0] ?? "";
+  // Well formed: every & starts an entity, and no < opens anything but a tag, a comment or a processing instruction.
+  expect(xmp).not.toMatch(/&(?!(?:amp|lt|gt|quot|apos);)/);
+  expect(xmp).not.toMatch(/<(?![A-Za-z/?!])/);
+  expect(xmp).toContain("Invoice summary for Smith &amp; Sons &lt;Events&gt;");
+  expect(xmp).toContain("Bayside &amp; Harbor &lt;County&gt; Sheriff's Office");
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const doc = await getDocument({ data: new Uint8Array(buffer), isEvalSupported: false, verbosity: 0 }).promise;
+  try {
+    const meta = await doc.getMetadata();
+    expect(meta.metadata?.get("dc:title")).toBe(title);
+    expect((meta.info as Record<string, unknown>).Author).toBe(author);
+  } finally {
+    await doc.destroy();
+  }
+});
+
 test("headings, paragraphs, lists, tables with header cells, figures with alt text, and artifacts left out", async () => {
   const pdf = sample();
   pdf.figure(createCanvas(4, 4).toBuffer("image/png"), `${AGENCY} logo`, { width: 40, height: 40 });

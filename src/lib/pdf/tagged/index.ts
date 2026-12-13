@@ -145,6 +145,7 @@ export class TaggedPdf {
     for (const name of ["regular", "bold", "mono"] as const) this.doc.registerFont(name, fontBytes(name));
     this.doc.font("regular");
     labelLinksWithTheirAlt(this.doc);
+    escapeInfoInXmp(this.doc);
     const root = this.doc.struct("Document");
     this.doc.addStructure(root);
     this.parents = [root];
@@ -673,5 +674,26 @@ function labelLinksWithTheirAlt(doc: Doc): void {
     const parent = (options as { structParent?: Element } | undefined)?.structParent as unknown as { dictionary?: { data: { Alt?: string } } } | undefined;
     const alt = parent?.dictionary?.data.Alt;
     return link(x, y, w, h, url, alt ? { ...options, Contents: alt } : options);
+  };
+}
+
+/**
+ * pdfkit 0.20.1 copies the Info strings (Title, Author) into the XMP as they are, in _addInfo, so a "&" or "<" in a
+ * vendor or agency name makes the XMP invalid XML, which PDF/UA refuses. They are escaped while the XMP is written and
+ * put back after, so the Info dictionary keeps them as they are. pdfkit is pinned at exactly 0.20.1, so the private
+ * method is safe to wrap; the strings land in element text, never in an attribute.
+ */
+function escapeInfoInXmp(doc: Doc): void {
+  const d = doc as unknown as { _addInfo: () => void; info: Record<string, unknown> };
+  const addInfo = d._addInfo.bind(doc);
+  const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  d._addInfo = () => {
+    const raw = { ...d.info };
+    for (const [key, value] of Object.entries(raw)) if (typeof value === "string") d.info[key] = escape(value);
+    try {
+      addInfo();
+    } finally {
+      Object.assign(d.info, raw);
+    }
   };
 }
