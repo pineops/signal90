@@ -1557,7 +1557,7 @@
       "path": "/accessibility",
       "size": "phone",
       "width": 780,
-      "height": 2248
+      "height": 2348
     },
     {
       "file": "vendor/01-signing-in-1-desktop.webp",
@@ -1890,7 +1890,7 @@
       "path": "/accessibility",
       "size": "phone",
       "width": 780,
-      "height": 2248
+      "height": 2348
     }
   ]
 }
