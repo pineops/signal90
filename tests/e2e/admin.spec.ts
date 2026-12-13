@@ -380,8 +380,9 @@ test("an access review starts, takes decisions and reports them", async ({ page,
     await page.goto("/admin/access-review");
     await page.getByRole("button", { name: "Start access review" }).click();
     await expect(page.getByRole("status")).toContainText("Access review started.");
-    expect(await controlsWithoutText(page)).toEqual([]);
     const item = page.getByRole("listitem").filter({ hasText: ADMIN.reviewee.name });
+    await expect(item.getByRole("checkbox")).toBeVisible();
+    expect(await controlsWithoutText(page)).toEqual([]);
     await item.getByRole("button", { name: "Keep" }).click();
     await expect(page.getByRole("status")).toContainText("Recorded.");
     await page.getByRole("link", { name: "Report", exact: true }).click();
