@@ -112,9 +112,7 @@ function ConfirmList({ action, rows, busy, onApply, onCancel }: Readonly<{ actio
               <label className="flex min-h-11 items-start gap-2 py-1 text-sm">
                 <input type="checkbox" className={`${check} mt-0.5`} checked={picked.has(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} />
                 <span className="flex flex-col">
-                  <span>
-                    {r.title}, {r.vendorName}
-                  </span>
+                  {r.title}, {r.vendorName}
                   <span className="text-muted">{r.when}</span>
                 </span>
               </label>
