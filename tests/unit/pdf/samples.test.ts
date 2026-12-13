@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { expect, test } from "vitest";
-import { writePdfSamples } from "../../../scripts/pdf-samples";
+import { samplesFolder, writePdfSamples } from "../../../scripts/pdf-samples";
 
 test("the sample set has every kind", async () => {
   const dir = mkdtempSync(join(tmpdir(), "s90-pdf-samples-"));
@@ -36,3 +36,11 @@ test("the sample set has every kind", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 }, 300_000);
+
+test("the command line writes only inside the working folder", () => {
+  expect(samplesFolder("pdf-samples", "/work/app")).toBe(resolve("/work/app", "pdf-samples"));
+  expect(samplesFolder("out/pdfs", "/work/app")).toBe(resolve("/work/app", "out", "pdfs"));
+  expect(() => samplesFolder("../elsewhere", "/work/app")).toThrow("inside the working folder");
+  expect(() => samplesFolder("/etc", "/work/app")).toThrow("inside the working folder");
+  expect(() => samplesFolder(".", "/work/app")).toThrow("inside the working folder");
+});

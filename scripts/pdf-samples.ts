@@ -4,10 +4,10 @@
  *
  *   npx tsx --tsconfig tsconfig.node.json scripts/pdf-samples.ts <folder>
  *
- * The folder is created when missing. Prints the files written. Needs no database.
+ * The folder must be inside the working folder and is created when missing. Prints the files written. Needs no database.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createCanvas } from "@napi-rs/canvas";
 import PDFDocument from "pdfkit";
@@ -144,6 +144,15 @@ function audit(entries: AuditPdfEntry[]): AuditPdfData {
   };
 }
 
+/** The folder named on the command line, resolved; it must be inside the working folder (never the folder itself). */
+export function samplesFolder(arg: string, cwd: string = process.cwd()): string {
+  const base = resolve(cwd);
+  const dir = resolve(base, arg);
+  const rel = relative(base, dir);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new Error(`The folder must be inside the working folder: ${arg}`);
+  return dir;
+}
+
 /** Writes every sample PDF into `dir` and returns the paths written. */
 export async function writePdfSamples(dir: string): Promise<string[]> {
   mkdirSync(dir, { recursive: true });
@@ -219,7 +228,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(1);
   }
   try {
-    const files = await writePdfSamples(dir);
+    const files = await writePdfSamples(samplesFolder(dir));
     for (const f of files) console.log(f);
     console.log(`${files.length} PDFs written to ${dir}`);
   } catch (err: unknown) {
