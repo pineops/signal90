@@ -143,11 +143,18 @@ export function HoldByDate() {
   const [rows, setRows] = useState<HoldByDateRow[] | null>(null);
   const { run, busy } = useCoordAction();
   const showRef = useRef<HTMLButtonElement>(null);
-  // After a hold, a release or Cancel the list goes away; focus goes back to Show details.
+  // After a hold, a release or Cancel the list goes away; focus goes back to Show details. After a hold or release that
+  // waits until the page has refreshed, because a busy button is disabled and cannot take focus.
+  const refocus = useRef(false);
   const closeList = () => {
     setRows(null);
-    requestAnimationFrame(() => showRef.current?.focus());
+    refocus.current = true;
   };
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    refocus.current = false;
+    showRef.current?.focus();
+  }, [busy, rows]);
   // Any change to the choice clears a list made for the old one.
   const change = (next: Partial<Choice>) => {
     setC({ ...c, ...next });
