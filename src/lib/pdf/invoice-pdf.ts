@@ -178,6 +178,33 @@ export function titleRow(pdf: TaggedPdf, level: 1 | 2, title: string, vendor: st
   pdf.y = Math.max(left, pdf.y) + 18;
 }
 
+/** The Pay to lines: the payee, their address (or that a quote has none on file), email and any W-9 notes. */
+function payToLines(d: InvoicePdfData, quote?: QuotePageNote): Array<[string, TextStyle?]> {
+  const addressLines = d.payee.mailingAddress.split("\n").filter((l) => l.trim());
+  const payTo: Array<[string, TextStyle?]> = [[d.payee.name, { font: "bold" }]];
+  if (addressLines.length) payTo.push([addressLines.join("\n")]);
+  else if (quote) payTo.push(["Mailing address not on file"]);
+  payTo.push([d.payee.email]);
+  if (quote?.w9) payTo.push([quote.w9, { color: MUTED }]);
+  if (d.w9AddressNote) payTo.push([W9_ADDRESS_NOTE, { color: MUTED }]);
+  return payTo;
+}
+
+/** The PAID line in a green box (the box is decoration). */
+function paidBox(pdf: TaggedPdf, paid: NonNullable<InvoicePdfData["paid"]>): void {
+  const paidLine = [`PAID ${formatDate(paid.paidAt)}`, paid.method, paid.reference ? `reference ${paid.reference}` : ""].filter(Boolean).join(", ");
+  pdf.keepWithNext(60);
+  pdf.y += 12;
+  const boxTop = pdf.y;
+  pdf.y += 9.5;
+  pdf.indented(9.5, () => pdf.paragraph(paidLine, { font: "bold", size: 14, color: "#1a7f37" }), 9.5);
+  const bottom = pdf.y + 9.5;
+  const x = pdf.margins.left;
+  const w = pdf.width;
+  pdf.artifact((doc) => doc.rect(x + 0.75, boxTop + 0.75, w - 1.5, bottom - boxTop - 1.5).lineWidth(1.5).strokeColor("#1a7f37").stroke());
+  pdf.y = bottom;
+}
+
 /**
  * One invoice page, or with `quote` the page a quote shows for one deputy, drawn from the top of the current page.
  * `level` is the heading level of the title (1 for a page of its own, 2 under a quote's cover); its blocks go one below.
@@ -193,15 +220,8 @@ export function invoicePage(pdf: TaggedPdf, d: InvoicePdfData, quote?: QuotePage
   right.push([`${quote ? "Prepared" : "Issued"} ${formatDate(d.issuedAt)}`, { color: MUTED, spaceBefore: 2 }]);
   titleRow(pdf, level, quote ? "Quote" : "Invoice", d.vendor.name, right);
 
-  const addressLines = d.payee.mailingAddress.split("\n").filter((l) => l.trim());
   pdf.heading(sub, "Pay to", LABEL);
-  const payTo: Array<[string, TextStyle?]> = [[d.payee.name, { font: "bold" }]];
-  if (addressLines.length) payTo.push([addressLines.join("\n")]);
-  else if (quote) payTo.push(["Mailing address not on file"]);
-  payTo.push([d.payee.email]);
-  if (quote?.w9) payTo.push([quote.w9, { color: MUTED }]);
-  if (d.w9AddressNote) payTo.push([W9_ADDRESS_NOTE, { color: MUTED }]);
-  paragraphs(pdf, payTo, 16);
+  paragraphs(pdf, payToLines(d, quote), 16);
 
   pdf.heading(sub, "Job", LABEL);
   const job: Array<[string, TextStyle?]> = [[`#${d.job.number} ${d.job.title}`, { font: "bold" }]];
@@ -224,19 +244,7 @@ export function invoicePage(pdf: TaggedPdf, d: InvoicePdfData, quote?: QuotePage
   if (d.paid) amountRows(pdf, [["Amount due", formatMoney(0)]]);
   pdf.y += 16;
 
-  if (d.paid) {
-    const paidLine = [`PAID ${formatDate(d.paid.paidAt)}`, d.paid.method, d.paid.reference ? `reference ${d.paid.reference}` : ""].filter(Boolean).join(", ");
-    pdf.keepWithNext(60);
-    pdf.y += 12;
-    const boxTop = pdf.y;
-    pdf.y += 9.5;
-    pdf.indented(9.5, () => pdf.paragraph(paidLine, { font: "bold", size: 14, color: "#1a7f37" }), 9.5);
-    const bottom = pdf.y + 9.5;
-    const x = pdf.margins.left;
-    const w = pdf.width;
-    pdf.artifact((doc) => doc.rect(x + 0.75, boxTop + 0.75, w - 1.5, bottom - boxTop - 1.5).lineWidth(1.5).strokeColor("#1a7f37").stroke());
-    pdf.y = bottom;
-  }
+  if (d.paid) paidBox(pdf, d.paid);
   if (quote) pdf.paragraph(QUOTE_NOTE, { font: "bold" });
 
   // The footer: a thin rule, then the payment line.

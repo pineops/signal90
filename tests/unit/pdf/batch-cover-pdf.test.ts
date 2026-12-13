@@ -96,7 +96,7 @@ describe("batch cover summary", () => {
     expect(page, "the title's last word is drawn").toBeDefined();
     expect(page!.text).toContain("$777.00");
     expect(page!.text).toContain("ED-000122");
-    expect(title.length).toBe(200);
+    expect(title).toHaveLength(200);
   });
 
   test("40 rows in training: the band is on every page and read once", async () => {
@@ -113,7 +113,7 @@ describe("batch cover summary", () => {
     const pdf = await renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows });
     const items = (await drawnText(pdf, 1)).filter((t) => t.str === "$1,234,567.89");
     expect(items).toHaveLength(2);
-    expect(items.map((t) => Math.round(t.height)).sort()).toEqual([10, 13]);
+    expect(items.map((t) => Math.round(t.height)).sort((x, y) => x - y)).toEqual([10, 13]);
   });
 
   test("a 120-character vendor name stays clear of the page label on later pages", async () => {

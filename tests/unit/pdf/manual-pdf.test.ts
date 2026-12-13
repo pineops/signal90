@@ -45,6 +45,24 @@ async function manual(): Promise<ManualPdfData> {
   };
 }
 
+/** The text of a block as it is drawn: headings, paragraphs, notes and list items. */
+function plainText(b: Block): string[] {
+  const inline = (xs: Inline[]) => xs.map((x) => x.v).join("");
+  if (b.type === "heading") return [b.text];
+  if (b.type === "paragraph" || b.type === "note") return [inline(b.inline)];
+  if (b.type === "list") return b.items.flatMap((item) => item.flatMap(plainText));
+  return [];
+}
+
+/** For each line a font cannot draw as written, the file, the font and the characters it cannot draw. */
+function undrawable(file: string, lines: string[]): string[] {
+  const out: string[] = [];
+  for (const line of lines) {
+    for (const font of ["regular", "bold"] as const) if (drawable(line, font) !== line) out.push(`${file} (${font}): ${[...line].filter((ch) => drawable(ch, font) !== ch).join(" ")}`);
+  }
+  return out;
+}
+
 describe("manual pdf", () => {
   test("a manual is tagged: H1 title, contents as a list, H2 per chapter, H3 and H4 inside, lists, described screenshots and links", async () => {
     const pdf = await renderManualPdf(await manual());
@@ -84,23 +102,13 @@ describe("manual pdf", () => {
 
   test("every character in the real manuals can be drawn", () => {
     const root = manualsRoot();
-    const plain = (b: Block): string[] => {
-      const inline = (xs: Inline[]) => xs.map((x) => x.v).join("");
-      if (b.type === "heading") return [b.text];
-      if (b.type === "paragraph" || b.type === "note") return [inline(b.inline)];
-      if (b.type === "list") return b.items.flatMap((item) => item.flatMap(plain));
-      return [];
-    };
     const bad: string[] = [];
     for (const m of MANUALS) {
       const extra = [m.title, m.summary, `Signal 90 \u00b7 Extra Duty. ${m.summary}`];
-      for (const dir of [join(root, m.id)]) {
-        for (const file of readdirSync(dir).filter((f) => f.endsWith(".md"))) {
-          const lines = [...parseMarkdown(readFileSync(join(dir, file), "utf8")).flatMap(plain), ...extra];
-          for (const line of lines) {
-            for (const font of ["regular", "bold"] as const) if (drawable(line, font) !== line) bad.push(`${m.id}/${file} (${font}): ${[...line].filter((ch) => drawable(ch, font) !== ch).join(" ")}`);
-          }
-        }
+      const dir = join(root, m.id);
+      for (const file of readdirSync(dir).filter((f) => f.endsWith(".md"))) {
+        const lines = [...parseMarkdown(readFileSync(join(dir, file), "utf8")).flatMap(plainText), ...extra];
+        bad.push(...undrawable(`${m.id}/${file}`, lines));
       }
     }
     expect([...new Set(bad)]).toEqual([]);

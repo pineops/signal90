@@ -113,7 +113,9 @@ function entry(pdf: TaggedPdf, e: AuditPdfEntry): void {
     pdf.headingWithAside(3, e.action, e.when, { size: BODY, spaceAfter: 4 });
     const rows: Array<[string, string]> = [["Entry ID", e.id], ["Done by", e.who], ["About", e.subject], ["Reason", e.reason ?? "None given"]];
     if (!e.changes.length) rows.push(["Changes", "No field changes recorded"]);
-    fields(pdf, rows, LABEL, (r) => (r === 0 ? MONO : r === 4 ? MUTED : undefined));
+    // The entry ID in mono, and the "No field changes recorded" line (row 4) muted.
+    const valueStyles: Record<number, TextStyle> = { 0: MONO, 4: MUTED };
+    fields(pdf, rows, LABEL, (r) => valueStyles[r]);
     if (e.changes.length) {
       pdf.y += 4;
       pdf.table({

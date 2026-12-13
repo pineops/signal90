@@ -56,13 +56,32 @@ function shot(pdf: TaggedPdf, img: PdfImage, alt: string): void {
   pdf.y += 8;
 }
 
+/** A chapter heading below its title: level 2 as H3, deeper as H4. The chapter title (level 1) is drawn elsewhere. */
+function headingBlock(pdf: TaggedPdf, b: Extract<Block, { type: "heading" }>): void {
+  if (b.level === 1) return;
+  if (b.level === 2) pdf.heading(3, b.text, { size: 13, color: INK, spaceBefore: 12, spaceAfter: 4 });
+  else pdf.heading(4, b.text, { size: 11, color: INK, spaceBefore: 8, spaceAfter: 2 });
+}
+
+/** A numbered or bulleted list, each item's blocks drawn beside its label. */
+function listBlock(pdf: TaggedPdf, b: Extract<Block, { type: "list" }>, images: Map<string, PdfImage>): void {
+  pdf.list(
+    b.items.map((item, j) => ({
+      label: b.ordered ? `${j + 1}.` : "-",
+      body: (p: TaggedPdf) => {
+        blocks(p, item, images);
+        p.y += b.ordered ? 10 : 3;
+      },
+    })),
+    { ...BODY, font: b.ordered ? "bold" : "regular", spaceAfter: 4 },
+  );
+}
+
 function blocks(pdf: TaggedPdf, list: Block[], images: Map<string, PdfImage>): void {
   for (const b of list) {
     switch (b.type) {
       case "heading":
-        if (b.level === 1) break;
-        if (b.level === 2) pdf.heading(3, b.text, { size: 13, color: INK, spaceBefore: 12, spaceAfter: 4 });
-        else pdf.heading(4, b.text, { size: 11, color: INK, spaceBefore: 8, spaceAfter: 2 });
+        headingBlock(pdf, b);
         break;
       case "paragraph":
         paragraph(pdf, b.inline, { ...BODY, spaceAfter: 6 });
@@ -78,16 +97,7 @@ function blocks(pdf: TaggedPdf, list: Block[], images: Map<string, PdfImage>): v
         break;
       }
       case "list":
-        pdf.list(
-          b.items.map((item, j) => ({
-            label: b.ordered ? `${j + 1}.` : "-",
-            body: (p: TaggedPdf) => {
-              blocks(p, item, images);
-              p.y += b.ordered ? 10 : 3;
-            },
-          })),
-          { ...BODY, font: b.ordered ? "bold" : "regular", spaceAfter: 4 },
-        );
+        listBlock(pdf, b, images);
         break;
     }
   }

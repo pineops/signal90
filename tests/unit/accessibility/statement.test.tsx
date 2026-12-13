@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/domain/auth/session", () => ({ getActor: async () => null }));
-vi.mock("@/app/(auth)/settings", () => ({ loadSettings: async () => ({ agency: { name: "Test Agency" }, accessibilityContact: null }), loadLogo: async () => null }));
+vi.mock("next/headers", () => ({ headers: () => Promise.resolve(new Headers()) }));
+vi.mock("@/domain/auth/session", () => ({ getActor: () => Promise.resolve(null) }));
+vi.mock("@/app/(auth)/settings", () => ({ loadSettings: () => Promise.resolve({ agency: { name: "Test Agency" }, accessibilityContact: null }), loadLogo: () => Promise.resolve(null) }));
 vi.mock("@/domain/settings/settings", () => ({ accessibilityContact: () => null }));
 vi.mock("@/ui/shell/AuthShell", () => ({ AuthShell: ({ children }: { children: React.ReactNode }) => <main>{children}</main> }));
 vi.mock("@/app/(auth)/accessibility/report-form", () => ({ ReportForm: () => null }));

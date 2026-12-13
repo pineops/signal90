@@ -7,7 +7,7 @@ import { writePdfSamples } from "../../../scripts/pdf-samples";
 test("the sample set has every kind", async () => {
   const dir = mkdtempSync(join(tmpdir(), "s90-pdf-samples-"));
   try {
-    const names = (await writePdfSamples(dir)).map((f) => basename(f)).sort();
+    const names = (await writePdfSamples(dir)).map((f) => basename(f)).sort((x, y) => x.localeCompare(y));
     expect(names).toEqual(
       [
         "audit-record-with-entries.pdf",
@@ -30,7 +30,7 @@ test("the sample set has every kind", async () => {
         "report-300-rows.pdf",
         "report-empty.pdf",
         "roster.pdf",
-      ].sort(),
+      ].sort((x, y) => x.localeCompare(y)),
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

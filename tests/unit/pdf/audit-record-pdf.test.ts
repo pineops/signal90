@@ -63,8 +63,8 @@ describe("the Audit Record PDF", () => {
     );
     expect(lines.some((l) => l.startsWith("H3 ") && l.includes("Updated a user"))).toBe(true);
     // The footer line "Integrity <code>" is decoration; the cover's own header is "Integrity code".
-    expect(lines.filter((l) => /Integrity [0-9a-f]{8}/.test(l)).length).toBe(0);
-    expect(lines.filter((l) => l.includes("Page 1 of")).length).toBe(0);
+    expect(lines.filter((l) => /Integrity [0-9a-f]{8}/.test(l))).toHaveLength(0);
+    expect(lines.filter((l) => l.includes("Page 1 of"))).toHaveLength(0);
     const info = await catalog(pdf);
     expect(info).toMatchObject({ lang: "en-US", title: "Audit Record AR-000012", pdfua: true });
   });
@@ -79,7 +79,7 @@ describe("the Audit Record PDF", () => {
   test("a training record carries the band once as a paragraph", async () => {
     const pdf = await runInMode("training", () => renderAuditRecordPdf({ ...base, entries: [entry(1)] }));
     const lines = flat(await readStructure(pdf));
-    expect(lines.filter((l) => l.startsWith("P TRAINING:")).length).toBe(1);
+    expect(lines.filter((l) => l.startsWith("P TRAINING:"))).toHaveLength(1);
   });
 
   test("an entry with a very long system context splits across pages: its text continues and its row header is read on each page it spans", async () => {
@@ -94,10 +94,10 @@ describe("the Audit Record PDF", () => {
     expect(end).toBeGreaterThan(start);
     const lines = flat(await readStructure(pdf));
     // The header is read once; the value continues on every page the row spans.
-    expect(lines.filter((l) => l === "TH System context").length).toBe(40);
-    expect(lines.filter((l) => l.startsWith("TD ") && l.includes("Request from the web")).length).toBe(end - start + 1);
+    expect(lines.filter((l) => l === "TH System context")).toHaveLength(40);
+    expect(lines.filter((l) => l.startsWith("TD ") && l.includes("Request from the web"))).toHaveLength(end - start + 1);
     // 40 entries and the two signature blocks.
-    expect(lines.filter((l) => l.startsWith("H3 ")).length).toBe(42);
+    expect(lines.filter((l) => l.startsWith("H3 "))).toHaveLength(42);
   });
 
   test("each entry's heading holds both the action and the time, in one H3", async () => {
@@ -110,7 +110,7 @@ describe("the Audit Record PDF", () => {
   test("each entry is two tables and one for its system context: the fields with the Entry ID, the changes, the context", async () => {
     const entries = [entry(1), { ...entry(2), changes: [] }];
     const lines = flat(await readStructure(await renderAuditRecordPdf({ ...base, entries })));
-    expect(lines.filter((l) => l === "Table").length).toBe(1 + 3 + 2);
+    expect(lines.filter((l) => l === "Table")).toHaveLength(1 + 3 + 2);
     expect(lines).toContain("TH Entry ID");
     expect(lines).toContain("TH Changes");
   });

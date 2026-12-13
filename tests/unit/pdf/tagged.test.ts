@@ -408,7 +408,7 @@ test("rowRules false leaves out the rule under each body row", async () => {
     return pdf.toBuffer();
   };
   const [ruled, bare, off] = [await make(), await make(true), await make(false)];
-  expect(bare.length).toBe(ruled.length);
+  expect(bare).toHaveLength(ruled.length);
   expect(off.length).toBeLessThan(ruled.length);
   expect(flat(await readStructure(off))).toEqual(flat(await readStructure(ruled)));
 });
