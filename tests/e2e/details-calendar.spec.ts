@@ -158,6 +158,8 @@ test("Hold or release by date on Management, Sign-up: untick one, hold the rest,
   await list.getByRole("checkbox", { name: /Bulk hold second/ }).uncheck();
   await list.getByRole("button", { name: "Hold 1 detail" }).click();
   await expect(page.getByRole("status").filter({ hasText: "1 detail held." })).toBeVisible();
+  // Focus goes back to Show details once the hold is done, so keyboard and screen reader users are not left nowhere.
+  await expect(card.getByRole("button", { name: "Show details" })).toBeFocused();
   expect((await one<{ held: boolean }>("select held from jobs where id = $1", [first])).held).toBe(true);
   expect((await one<{ held: boolean }>("select held from jobs where id = $1", [second])).held).toBe(false);
   await shot(page, "hold-by-date-desktop");
@@ -170,6 +172,7 @@ test("Hold or release by date on Management, Sign-up: untick one, hold the rest,
   await expect(back.getByRole("checkbox")).toHaveCount(1);
   await back.getByRole("button", { name: "Release 1 detail" }).click();
   await expect(page.getByRole("status").filter({ hasText: "1 detail released. They open at the normal release time." })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Show details" })).toBeFocused();
   expect((await one<{ held: boolean }>("select held from jobs where id = $1", [first])).held).toBe(false);
 });
 
