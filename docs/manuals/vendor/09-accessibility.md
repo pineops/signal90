@@ -12,4 +12,4 @@ Signal 90 aims to meet WCAG 2.1 Level AA, the usual standard for websites people
 
 Each invoice is also a page in your account: open **Invoices** and choose the invoice's number (see [Invoices and marking them paid](07-invoices-and-marking-paid.md)). For large print or an accessible document, reply to the invoice email or contact the address on the Accessibility page.
 
-W-9s attached to quotes are pictures of each deputy's signed form, so a screen reader reads only a description of each page.
+W-9s attached to quotes are pictures of each deputy's signed form, so a screen reader reads only a description of each page. Files people upload, such as contracts and ops plans, are shown as they were provided.
