@@ -16,8 +16,10 @@ import { holdJob, releaseJob, type Job } from "./jobs";
 export type BulkHoldAction = "hold" | "release";
 
 /**
- * One detail the action would change, for the confirm list. `version` is the row's version when listed (Postgres
- * xmin, new on every save), so applying can tell that a detail changed after it was shown.
+ * One detail the action would change, for the confirm list. `version` is the job row's version when listed (Postgres
+ * xmin, new on every save of that row: its hold, dates, state and other fields), so applying can tell that the detail
+ * changed after it was shown. Saves kept in other tables, such as the safety notes, do not change it: they do not
+ * change what a hold or release does.
  */
 export type BulkHoldRow = { id: string; number: number; vendorName: string; title: string; startAt: Date; endAt: Date; version: string };
 
@@ -85,8 +87,8 @@ export async function bulkHoldCandidates(actor: Actor, tx: Tx, input: { action: 
 }
 
 /**
- * Holds or releases each ticked detail from the list shown for the `from` and `to` dates. A detail saved by anyone
- * since it was listed (its row version is not the one in `versions`), or that no longer qualifies (it started, was
+ * Holds or releases each ticked detail from the list shown for the `from` and `to` dates. A detail whose job row was
+ * saved since it was listed (its row version is not the one in `versions`), or that no longer qualifies (it started, was
  * canceled, held or released, or moved off those dates), is left as it is and counted in `skipped`. `openNow` (release only) opens a detail whose normal release time has not come, as Release
  * now does. `clock` is read once the details are locked, so a long wait for a lock cannot let a started detail through.
  */
