@@ -132,6 +132,13 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("scripts/revert.sh", () => {
+  test("its help says a revert runs the Postgres and Caddy versions the older release names", () => {
+    const script = SCRIPTS["scripts/revert.sh"];
+    const usage = script.slice(script.indexOf("usage() {"), script.indexOf("\n}\n", script.indexOf("usage() {")));
+    expect(usage).toContain("A revert runs the Postgres and Caddy versions the older release names, from the server's image cache.");
+    expect(script).not.toContain("patch releases pulled by an update are kept");
+  });
+
   test("puts back the old release, and the database and files from the backup made before the update", () => {
     updated();
     const r = revert(["--yes", "--key", key]);
