@@ -16,8 +16,8 @@ const nextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Loaded from node_modules at runtime instead of being bundled into server chunks.
   // pdfjs-dist draws W-9 pages into a quote and loads its worker and the native canvas from node_modules.
-  // pdfkit (tagged PDFs) and fontkit load data files from their own folders, which bundling would break.
-  serverExternalPackages: ["pg-boss", "nodemailer", "@aws-sdk/client-sesv2", "pdfjs-dist", "@napi-rs/canvas", "pdfkit", "fontkit"],
+  // pdfkit (tagged PDFs) loads its data files and its own fontkit from its folder, which bundling would break.
+  serverExternalPackages: ["pg-boss", "nodemailer", "@aws-sdk/client-sesv2", "pdfjs-dist", "@napi-rs/canvas", "pdfkit"],
   experimental: {
     // forbidden(): System screens and actions answer coordinators with a real 403.
     authInterrupts: true,

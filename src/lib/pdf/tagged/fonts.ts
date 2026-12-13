@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
-import { create, type Font } from "fontkit";
+import type { Font } from "fontkit";
 
 /** The three fonts every PDF is drawn in: Arimo for Helvetica, Arimo Bold, and Cousine for Courier. */
 export type FontName = "regular" | "bold" | "mono";
@@ -23,19 +24,32 @@ export function fontBytes(name: FontName): Buffer {
   return b;
 }
 
+/** pdfkit's own fontkit, so the glyph check reads the fonts as pdfkit draws them and adds no dependency. */
+function fontkit(): typeof import("fontkit") {
+  const require = createRequire(import.meta.url);
+  return createRequire(require.resolve("pdfkit"))("fontkit");
+}
+
 function glyphs(name: FontName): Font {
   let f = parsed.get(name);
   if (!f) {
-    f = create(fontBytes(name)) as Font;
+    f = fontkit().create(fontBytes(name)) as Font;
     parsed.set(name, f);
   }
   return f;
 }
 
-/** The text with every character the font has no glyph for replaced by "?", so no missing-glyph box is drawn. */
+/**
+ * The text as the font can draw it: a space the font has no glyph for (a tab, or a narrow no-break space in Cousine)
+ * becomes a plain space, and any other character it has no glyph for becomes "?". Line breaks (\n) stay. Nothing
+ * reaches the page as a missing glyph, which PDF/UA refuses.
+ */
 export function drawable(text: string, font: FontName): string {
   const f = glyphs(font);
   let out = "";
-  for (const ch of text) out += /\s/.test(ch) || f.hasGlyphForCodePoint(ch.codePointAt(0)!) ? ch : "?";
+  for (const ch of text) {
+    if (ch === "\n" || f.hasGlyphForCodePoint(ch.codePointAt(0)!)) out += ch;
+    else out += /\s/.test(ch) ? " " : "?";
+  }
   return out;
 }

@@ -41,6 +41,9 @@ export type TableSpec = {
 type Margins = { top: number; right: number; bottom: number; left: number };
 type Doc = PDFKit.PDFDocument;
 type Element = PDFKit.PDFStructureElement;
+/** A table row ready to draw: the cell texts, the lines each is drawn in, and the row's full height. */
+type RowLayout = { texts: string[]; lines: string[][]; st: Required<TextStyle>; lineHeight: number; height: number };
+type Tag = { role: string; options: ElementOptions };
 /** pdfkit 0.20.1 options @types/pdfkit does not list yet: bbox and placement for figures, scope for table headers. */
 type ElementOptions = { alt?: string; actual?: string; bbox?: [number, number, number, number]; scope?: "Row" | "Column" };
 
@@ -53,6 +56,14 @@ const CELL_GAP = 6;
 const CELL_PAD = 4;
 /** A list label's column is the widest label plus this. */
 const LABEL_GAP = 8;
+
+/** The XMP that marks the file as PDF/UA-1 (ISO 14289-1), as pdfkit writes it. */
+const PDFUA_PART_1 = `<rdf:Description xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/" rdf:about="">
+  <pdfuaid:part>1</pdfuaid:part>
+</rdf:Description>`;
+
+/** A cell's text width: its column less the gap to the next column. */
+const cellWidth = (widths: number[], i: number) => widths[i] - (i < widths.length - 1 ? CELL_GAP : 0);
 
 const style = (s?: TextStyle): Required<TextStyle> => ({ ...BASE, ...s });
 
@@ -78,8 +89,9 @@ export class TaggedPdf {
       margins: o.margins,
       // No default font: pdfkit would load Helvetica, which PDF/UA refuses because it is not embedded.
       font: null as unknown as string,
+      // Tagged, but not pdfkit's subset "PDF/UA": that also writes each font's CIDSet, which lists fewer glyphs than the
+      // embedded font has and fails PDF/UA. The PDF/UA mark it would add to the XMP is added in toBuffer().
       tagged: true,
-      subset: "PDF/UA" as PDFKit.Mixins.PDFSubsets,
       pdfVersion: "1.7",
       lang: "en-US",
       displayTitle: true,
@@ -169,47 +181,48 @@ export class TaggedPdf {
   }
 
   table(spec: TableSpec): void {
+    const count = spec.columns.length;
+    const fill = (cells: string[]) => {
+      if (cells.length > count) throw new Error(`A table row has ${cells.length} cells for ${count} columns`);
+      return [...cells, ...Array<string>(count - cells.length).fill("")];
+    };
+    const rows = spec.rows.map(fill);
+    const totals = spec.totals ? fill(spec.totals) : null;
     const body = style(spec.style);
-    const head = style({ font: "bold", ...spec.style, ...spec.headStyle });
     const total = spec.columns.reduce((sum, c) => sum + (c.weight ?? 1), 0);
     const widths = spec.columns.map((c) => (this.width * (c.weight ?? 1)) / total);
-    const headerRow = spec.headerRow ?? true;
-    const labels = spec.columns.map((c) => c.label);
-    const headHeight = headerRow ? this.rowHeight(labels, widths, head) : 0;
+    const aligns = spec.columns.map((c) => c.align ?? body.align);
+    const header = spec.headerRow ?? true ? this.layoutRow(spec.columns.map((c) => c.label), widths, style({ font: "bold", ...spec.style, ...spec.headStyle })) : null;
+    const headHeight = header?.height ?? 0;
+    /** The room for rows on a new page, below the repeated header. */
+    const fresh = this.doc.page.height - this.margins.top - this.margins.bottom - headHeight;
+    const headRule = { width: 1, color: "#111111" };
+    const rowRule = { width: 0.5, color: "#cccccc" };
 
-    const drawHeader = (tagged: boolean) => {
-      const top = this.doc.y;
-      this.cells(labels, widths, spec.columns, head, tagged ? () => ({ role: "TH", options: { scope: "Column" } }) : null);
-      this.rule(top + headHeight, 1, "#111111");
-      this.doc.y = top + headHeight;
-    };
-    const fit = (height: number) => {
-      if (this.doc.y + height <= this.maxY() || this.doc.y <= this.doc.page.margins.top) return;
+    // A later page starts with the header row again, as decoration.
+    const breakPage = () => {
       this.newPage();
-      if (headerRow) this.artifact(() => drawHeader(false));
+      if (header) this.artifact(() => this.drawRow(header, widths, aligns, null, headRule, () => {}));
       this.doc.y += headHeight;
     };
-    const row = (cells: string[], st: Required<TextStyle>, firstIsHeader: boolean) => {
-      const height = this.rowHeight(cells, widths, st);
-      fit(height);
-      const top = this.doc.y;
-      this.within("TR", {}, () =>
-        this.cells(cells, widths, spec.columns, st, (i) => (i === 0 && firstIsHeader ? { role: "TH", options: { scope: "Row" } } : { role: "TD", options: {} })),
-      );
-      this.rule(top + height, 0.5, "#cccccc");
-      this.doc.y = top + height;
+    const row = (layout: RowLayout, firstIsHeader: boolean) => {
+      const left = this.maxY() - this.doc.y;
+      // A row that does not fit starts a new page (unless this page is already as empty as a new one). Only a row
+      // taller than a whole page is split, in drawRow.
+      if (layout.height > left && left < fresh - 1) breakPage();
+      const tag = (i: number): Tag => (i === 0 && firstIsHeader ? { role: "TH", options: { scope: "Row" } } : { role: "TD", options: {} });
+      this.within("TR", {}, () => this.drawRow(layout, widths, aligns, tag, rowRule, breakPage));
     };
 
+    const laidOut = rows.map((r) => this.layoutRow(r, widths, body));
     this.within("Table", {}, () => {
-      if (headerRow) {
-        this.keepWithNext(headHeight + (spec.rows[0] ? this.rowHeight(spec.rows[0], widths, body) : 0));
-        this.within("THead", {}, () => this.within("TR", {}, () => drawHeader(true)));
+      if (header) {
+        const first = laidOut[0];
+        this.keepWithNext(headHeight + (first ? Math.min(first.height, fresh) : 0));
+        this.within("THead", {}, () => this.within("TR", {}, () => this.drawRow(header, widths, aligns, () => ({ role: "TH", options: { scope: "Column" } }), headRule, () => this.newPage())));
       }
-      if (spec.rows.length) this.within("TBody", {}, () => spec.rows.forEach((r) => row(r, body, spec.rowHeaders ?? false)));
-      if (spec.totals) {
-        const totals = spec.totals;
-        this.within("TFoot", {}, () => row(totals, { ...body, font: "bold" }, true));
-      }
+      if (laidOut.length) this.within("TBody", {}, () => laidOut.forEach((r) => row(r, spec.rowHeaders ?? false)));
+      if (totals) this.within("TFoot", {}, () => row(this.layoutRow(totals, widths, { ...body, font: "bold" }), true));
     });
   }
 
@@ -235,8 +248,12 @@ export class TaggedPdf {
     this.doc.y = at ? flowY : y + box.height;
   }
 
-  /** Decoration (rules, page footers, repeated labels): drawn, never read. Does not move the flow. */
+  /**
+   * Decoration (rules, page footers, repeated labels): drawn, never read. Does not move the flow. `draw` starts in the
+   * regular font at 10 pt in #111111; callers pass any user text through drawable() before drawing it.
+   */
   artifact(draw: (doc: Doc) => void): void {
+    this.apply(BASE);
     // Already decoration: a second Artifact mark would end the first one early.
     if (this.inArtifact) return draw(this.doc);
     const { x, y } = this.doc;
@@ -278,7 +295,10 @@ export class TaggedPdf {
     this.doc.outline.addItem(title);
   }
 
-  /** Drawn on every page as decoration once the document is complete, so the page total is known. */
+  /**
+   * Drawn on every page as decoration once the document is complete, so the page total is known. `draw` starts as in
+   * artifact(); callers pass any user text through drawable() before drawing it.
+   */
   onEveryPage(draw: (doc: Doc, page: number, total: number) => void): void {
     this.footers.push(draw);
   }
@@ -289,6 +309,7 @@ export class TaggedPdf {
       this.doc.switchToPage(i);
       for (const draw of this.footers) this.artifact((doc) => draw(doc, i - start + 1, count));
     }
+    this.doc.appendXML(PDFUA_PART_1);
     return new Promise((resolve, reject) => {
       const chunks: Buffer[] = [];
       this.doc.on("data", (c: Buffer) => chunks.push(c));
@@ -377,42 +398,104 @@ export class TaggedPdf {
     this.doc.x = this.doc.page.margins.left;
   }
 
-  private rowHeight(cells: string[], widths: number[], st: Required<TextStyle>): number {
-    const heights = cells.map((c, i) => this.measure(this.shown(c, st), st, widths[i] - (i < widths.length - 1 ? CELL_GAP : 0)));
-    return Math.max(this.measure("X", st, widths[0]), ...heights) + 2 * CELL_PAD;
+  /** A row's cells broken into the lines they are drawn in, and the row's height. */
+  private layoutRow(texts: string[], widths: number[], st: Required<TextStyle>): RowLayout {
+    this.apply(st);
+    const lines = texts.map((t, i) => this.wrap(this.shown(t, st), cellWidth(widths, i)));
+    const lineHeight = this.doc.currentLineHeight(true) + st.lineGap;
+    return { texts, lines, st, lineHeight, height: Math.max(1, ...lines.map((l) => l.length)) * lineHeight + 2 * CELL_PAD };
   }
 
   /**
-   * One row of cells side by side. With `tag` each cell is a structure element of the role it gives (the caller has
-   * opened the TR); without it the row is drawn as decoration.
+   * The lines text takes in `width` in the current font: broken at spaces, and inside a word wider than the line.
+   * Tables draw their own lines, so a row's height is known exactly and a tall row can continue on the next page.
    */
-  private cells(
-    cells: string[],
-    widths: number[],
-    columns: Column[],
-    st: Required<TextStyle>,
-    tag: ((i: number) => { role: string; options: ElementOptions }) | null,
-  ): void {
-    const top = this.doc.y + CELL_PAD;
-    let x = this.x;
-    cells.forEach((text, i) => {
-      const cellStyle = { ...st, align: columns[i]?.align ?? st.align };
-      const width = widths[i] - (i < widths.length - 1 ? CELL_GAP : 0);
-      const draw = () => {
-        this.apply(cellStyle);
-        if (text) this.doc.text(this.shown(text, cellStyle), x, top, { width, align: cellStyle.align, lineGap: st.lineGap });
-      };
-      if (tag) {
-        const { role, options } = tag(i);
-        const cell = this.child(role, st.upper && text ? { ...options, actual: text } : options);
-        this.marked(cell, role, draw);
-        cell.end();
-      } else {
-        draw();
+  private wrap(text: string, width: number): string[] {
+    const fits = (s: string) => this.doc.widthOfString(s) <= width;
+    const lines: string[] = [];
+    for (const paragraph of text.split("\n")) {
+      let line = "";
+      for (const word of paragraph.split(" ").filter(Boolean)) {
+        const next = line ? `${line} ${word}` : word;
+        if (fits(next)) {
+          line = next;
+          continue;
+        }
+        if (line) lines.push(line);
+        const pieces = this.breakWord(word, fits);
+        line = pieces.pop()!;
+        lines.push(...pieces);
       }
-      x += widths[i];
-    });
+      lines.push(line);
+    }
+    return lines;
+  }
+
+  /** A word cut into pieces that each fit the line (at least one character each); most words are one piece. */
+  private breakWord(word: string, fits: (s: string) => boolean): string[] {
+    const pieces: string[] = [];
+    let rest = [...word];
+    while (rest.length > 1 && !fits(rest.join(""))) {
+      let n = 1;
+      while (n < rest.length && fits(rest.slice(0, n + 1).join(""))) n++;
+      pieces.push(rest.slice(0, n).join(""));
+      rest = rest.slice(n);
+    }
+    pieces.push(rest.join(""));
+    return pieces;
+  }
+
+  /**
+   * One row of cells side by side, below the cursor. With `tag` each cell is a structure element of the role it gives
+   * (the caller has opened the TR); without it the row is decoration. A row taller than the space left is drawn as far
+   * as it fits, then breakPage() runs and every cell continues on the next page, in the same elements.
+   */
+  private drawRow(
+    row: RowLayout,
+    widths: number[],
+    aligns: Array<"left" | "right" | "center">,
+    tag: ((i: number) => Tag) | null,
+    rule: { width: number; color: string },
+    breakPage: () => void,
+  ): void {
+    const total = Math.max(1, ...row.lines.map((l) => l.length));
+    const cells = tag
+      ? row.texts.map((text, i) => {
+          const { role, options } = tag(i);
+          return { role, el: this.child(role, row.st.upper && text ? { ...options, actual: text } : options) };
+        })
+      : null;
+    for (let from = 0; from < total; ) {
+      const room = Math.floor((this.maxY() - this.doc.y - 2 * CELL_PAD) / row.lineHeight);
+      const take = Math.min(total - from, Math.max(1, room));
+      const top = this.doc.y;
+      let x = this.x;
+      row.lines.forEach((lines, i) => {
+        const cellX = x;
+        const draw = () => this.drawLines(lines.slice(from, from + take), cellX, top + CELL_PAD, cellWidth(widths, i), row, aligns[i]);
+        if (cells) this.marked(cells[i].el, cells[i].role, draw);
+        else draw();
+        x += widths[i];
+      });
+      const bottom = top + take * row.lineHeight + 2 * CELL_PAD;
+      this.rule(bottom, rule.width, rule.color);
+      this.doc.y = bottom;
+      from += take;
+      if (from < total) breakPage();
+    }
+    cells?.forEach((c) => c.el.end());
     this.doc.x = this.doc.page.margins.left;
+  }
+
+  /** Lines one below the other, each drawn as it is (no wrapping), aligned within the cell. */
+  private drawLines(lines: string[], x: number, top: number, width: number, row: RowLayout, align: "left" | "right" | "center"): void {
+    this.apply(row.st);
+    lines.forEach((line, k) => {
+      if (!line) return;
+      const space = width - this.doc.widthOfString(line);
+      const dx = { left: 0, center: space / 2, right: space }[align];
+      this.doc.text(line, x + dx, top + k * row.lineHeight, { lineBreak: false });
+    });
   }
 
   /** A horizontal rule across the column, as decoration. */

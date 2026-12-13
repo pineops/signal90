@@ -37,15 +37,52 @@ function headerScopes(pdf: Buffer): string[] {
     .map((obj) => /\/Scope \/(\w+)/.exec(obj)?.[1] ?? "none");
 }
 
+/** Each object's dictionary text by object number, read from the PDF as written (pdfkit leaves dictionaries uncompressed). */
+function objects(pdf: Buffer): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const chunk of pdf.toString("latin1").split("endobj")) {
+    const at = chunk.indexOf(" 0 obj\n");
+    if (at === -1) continue;
+    const id = Number(chunk.slice(chunk.lastIndexOf("\n", at) + 1, at));
+    const body = chunk.slice(at + " 0 obj\n".length);
+    const stream = body.indexOf("\nstream");
+    out.set(id, stream === -1 ? body : body.slice(0, stream));
+  }
+  return out;
+}
+
+/** The object numbers of the structure elements in each page's entry of the parent tree. */
+function parentTreePages(pdf: Buffer): number[][] {
+  const root = [...objects(pdf).values()].find((o) => o.includes("/Type /StructTreeRoot")) ?? "";
+  // Lines such as "0 [12 0 R 14 0 R]": a page's key, then the element for each marked-content id on it.
+  return root
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => /^\d+ \[/.test(line))
+    .map((line) => line.slice(line.indexOf("[") + 1, line.indexOf("]")).split(" R").map((ref) => ref.trim()).filter(Boolean).map((ref) => Number(ref.split(" ")[0])));
+}
+
+/** The elements of the given role whose content is on more than one page. */
+function elementsAcrossPages(pdf: Buffer, role: string): number[] {
+  const pages = parentTreePages(pdf);
+  return [...objects(pdf)]
+    .filter(([, o]) => new RegExp(`/S /${role}\\n`).test(o))
+    .map(([id]) => id)
+    .filter((id) => pages.filter((refs) => refs.includes(id)).length > 1);
+}
+
 test("a document states its title, language and PDF/UA, shows the title, and embeds every font", async () => {
   const pdf = sample();
   pdf.heading(1, "Sample");
   pdf.paragraph("Body text.");
   pdf.paragraph([{ text: "Bold ", font: "bold" }, { text: "mono", font: "mono" }]);
-  const c = await catalog(await pdf.toBuffer());
+  const buffer = await pdf.toBuffer();
+  const c = await catalog(buffer);
   expect(c).toMatchObject({ lang: "en-US", title: "Sample", displayDocTitle: true, pdfua: true });
   expect(c.fonts.length).toBeGreaterThan(0);
   expect(c.fonts.every((f) => f.embedded && !/Helvetica|Courier|Times/.test(f.name))).toBe(true);
+  // A CIDSet is optional, and pdfkit's lists fewer glyphs than the embedded font has, which PDF/UA checkers refuse.
+  expect([...objects(buffer).values()].some((o) => o.includes("/CIDSet"))).toBe(false);
 });
 
 test("headings, paragraphs, lists, tables with header cells, figures with alt text, and artifacts left out", async () => {
@@ -110,4 +147,78 @@ test("characters the font cannot draw become ? and the PDF still renders", async
   const pdf = sample();
   pdf.paragraph("Lakeside \u{1F600} 东京 Nguyễn");
   expect(flat(await readStructure(await pdf.toBuffer()))).toContain("P Lakeside ? ?? Nguyễn");
+});
+
+test("whitespace the font cannot draw becomes a plain space; line breaks stay", () => {
+  // Arimo has no tab; Cousine has neither a tab nor U+202F (narrow no-break space).
+  expect(drawable("9:30\u202FPM\tdue\nnext", "regular")).toBe("9:30\u202FPM due\nnext");
+  expect(drawable("9:30\u202FPM\tdue\nnext", "mono")).toBe("9:30 PM due\nnext");
+});
+
+test("a link is a Link element holding its annotation, and the annotation says where it goes", async () => {
+  const pdf = sample();
+  pdf.paragraph([{ text: "Read " }, { text: "the guide", link: "https://example.test/guide" }, { text: "." }]);
+  const buffer = await pdf.toBuffer();
+  expect(flat(await readStructure(buffer))).toContain("Link the guide");
+  const objs = [...objects(buffer).values()];
+  const link = objs.find((o) => /\/S \/Link\n/.test(o)) ?? "";
+  const annotId = Number(/\/Type \/OBJR\n\/Obj (\d+) 0 R/.exec(link)?.[1]);
+  const annot = objects(buffer).get(annotId) ?? "";
+  expect(annot).toContain("/Subtype /Link");
+  expect(annot).toMatch(/\/StructParent \d+/);
+  expect(annot).toContain("/Contents (the guide)");
+});
+
+test("a paragraph that runs onto the next page stays one element", async () => {
+  const pdf = sample();
+  pdf.y = 700;
+  pdf.paragraph("A long paragraph. ".repeat(60));
+  const buffer = await pdf.toBuffer();
+  expect(await pagesText(buffer)).toHaveLength(2);
+  expect(elementsAcrossPages(buffer, "P")).toHaveLength(1);
+});
+
+test("a short row gets empty cells so every row has one cell per column; a long row is refused", async () => {
+  const pdf = sample();
+  const columns = [{ label: "Invoice" }, { label: "Payee" }, { label: "Amount", align: "right" as const }];
+  pdf.table({ columns, rows: [["ED-1", "Dana Whitaker", "$1.00"], ["ED-2"]], totals: ["Total due", "$1.00"] });
+  const tree = await readStructure(await pdf.toBuffer());
+  const rows = (node: StructNode): StructNode[] => (node.role === "TR" ? [node] : node.children.flatMap(rows));
+  expect(rows(tree).map((r) => r.children.length)).toEqual([3, 3, 3, 3]);
+  expect(flat(find(tree, "TFoot")!)).toEqual(["TFoot", "TR", "TH Total due", "TD $1.00", "TD"]);
+  expect(() => sample().table({ columns, rows: [["a", "b", "c", "d"]] })).toThrow("4 cells for 3 columns");
+  expect(() => sample().table({ columns, rows: [], totals: ["a", "b", "c", "d"] })).toThrow("4 cells for 3 columns");
+});
+
+test("a row that does not fit the space left starts a new page", async () => {
+  const pdf = sample();
+  pdf.paragraph("Above the table.");
+  pdf.y = 700;
+  pdf.table({ columns: [{ label: "Name" }, { label: "Notes" }], headerRow: false, rows: [["Dana", "line one\nline two\nline three\nline four\nline five"]] });
+  const pages = await pagesText(await pdf.toBuffer());
+  expect(pages).toHaveLength(2);
+  expect(pages[0]).not.toContain("line one");
+  expect(pages[1]).toContain("line one");
+  expect(pages[1]).toContain("line five");
+});
+
+test("a row taller than a page continues on the next page in every cell, as one row", async () => {
+  const pdf = sample();
+  const words = Array.from({ length: 900 }, (_, i) => `word${i}`).join(" ");
+  pdf.table({ columns: [{ label: "Name" }, { label: "Notes", weight: 3 }], rows: [["Dana Whitaker", words], ["Sam Ortiz", "Short"]] });
+  const buffer = await pdf.toBuffer();
+  const pages = await pagesText(buffer);
+  expect(pages.length).toBeGreaterThan(1);
+  const text = pages.join(" ");
+  for (const w of ["word0", "word450", "word899", "Sam Ortiz"]) expect(text).toContain(w);
+  // Every word is drawn once, so the cell was split at a line break and not cut.
+  expect(text.match(/word\d+/g)).toHaveLength(900);
+  // Both cells of the tall row have content on both pages, and they share one TR.
+  const split = elementsAcrossPages(buffer, "TD");
+  expect(split).toHaveLength(2);
+  const parents = split.map((id) => /\/P (\d+) 0 R/.exec(objects(buffer).get(id) ?? "")?.[1]);
+  expect(parents[0]).toBe(parents[1]);
+  expect(objects(buffer).get(Number(parents[0]))).toMatch(/\/S \/TR\n/);
+  // The repeated header is decoration on the later pages.
+  expect(flat(await readStructure(buffer)).filter((l) => l === "TH Name")).toHaveLength(1);
 });
