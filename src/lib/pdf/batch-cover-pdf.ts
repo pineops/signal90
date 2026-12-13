@@ -1,4 +1,4 @@
-import { TaggedPdf } from "./tagged";
+import { TaggedPdf, fitted } from "./tagged";
 import { drawable } from "./tagged/fonts";
 import { agencyHeader, formatDate, formatMoney, invoiceMargins, titleRow, type AgencyHeaderData } from "./invoice-pdf";
 import { trainingMark } from "./training-mark";
@@ -29,14 +29,6 @@ const BODY = 9.5;
 const LATER_INSET = 29;
 /** Room kept below the total for the rule and the closing paragraph, so they close the last page with it. */
 const CLOSING_ROOM = 60;
-
-/** `text` cut and ended with "..." so it is no wider than `width` in the current font. */
-export function fitted(doc: PDFKit.PDFDocument, text: string, width: number): string {
-  if (doc.widthOfString(text) <= width) return text;
-  let cut = [...text];
-  while (cut.length > 1 && doc.widthOfString(`${cut.join("").trimEnd()}...`) > width) cut = cut.slice(0, -1);
-  return `${cut.join("").trimEnd()}...`;
-}
 
 /**
  * Server only. The cover (one page for most batches) listing every invoice in a vendor batch, with the grand total.

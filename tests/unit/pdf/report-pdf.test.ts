@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { PDFParse } from "pdf-parse";
 import { renderReportPdf, renderTaxSummaryPdf, type ReportPdfData, type TaxPdfData } from "@/lib/pdf/report-pdf";
-import { catalog, flat, readStructure } from "./structure";
+import { catalog, drawnText, flat, readStructure } from "./structure";
 
 const agency = { name: "Bayside County Sheriff's Office", sheriffName: "Pat Lane", address: "1 Courthouse Sq", phone: "", website: "", logo: null };
 
@@ -38,6 +38,20 @@ describe("report pdf", () => {
     expect(lines.filter((l) => l.startsWith("TD #"))).toHaveLength(5);
     expect(lines.some((l) => l.includes("Page 1 of"))).toBe(false);
     expect((await catalog(pdf)).title).toBe("Detail roster");
+  });
+
+  test("a 120-character name of wide letters is cut in the footer, so it ends before Page x of y", async () => {
+    const name = "WMW ".repeat(30).trim().padEnd(120, "W");
+    expect(name).toHaveLength(120);
+    const pdf = await renderReportPdf(report(3, { name }));
+    // The footer is the text drawn near the bottom of the page (pdfjs measures y up from the bottom).
+    const footer = (await drawnText(pdf, 1)).filter((t) => t.y < 40);
+    const label = footer.find((t) => t.str.startsWith("Page 1 of"));
+    const title = footer.filter((t) => t !== label);
+    expect(label).toBeDefined();
+    expect(title.length).toBeGreaterThan(0);
+    expect(title.map((t) => t.str).join("")).toMatch(/^WMW .*\.\.\.$/);
+    for (const t of title) expect(t.x + t.width).toBeLessThan(label!.x);
   });
 
   test("an empty report says No records in this period. and is tagged", async () => {

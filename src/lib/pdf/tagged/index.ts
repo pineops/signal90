@@ -92,6 +92,14 @@ const cellWidth = (widths: number[], i: number) => widths[i] - (i < widths.lengt
 
 const style = (s?: TextStyle): Required<TextStyle> => ({ ...BASE, ...s });
 
+/** `text` cut and ended with "..." so it is no wider than `width` in the document's current font: a title in a footer. */
+export function fitted(doc: Doc, text: string, width: number): string {
+  if (doc.widthOfString(text) <= width) return text;
+  let cut = [...text];
+  while (cut.length > 1 && doc.widthOfString(`${cut.join("").trimEnd()}...`) > width) cut = cut.slice(0, -1);
+  return `${cut.join("").trimEnd()}...`;
+}
+
 export class TaggedPdf {
   /** The document's own margins, for every page unless newPage() is given others. */
   readonly margins: Margins;

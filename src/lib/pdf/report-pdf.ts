@@ -1,4 +1,4 @@
-import { TaggedPdf, type Column, type TextStyle } from "./tagged";
+import { TaggedPdf, fitted, type Column, type TextStyle } from "./tagged";
 import { drawable } from "./tagged/fonts";
 import { agencyHeader, formatMoney, type AgencyHeaderData } from "./invoice-pdf";
 import { trainingMark, trainingReserve } from "./training-mark";
@@ -19,8 +19,10 @@ function reportPdf(title: string, agency: AgencyHeaderData): TaggedPdf {
     doc.font("regular").fontSize(8).fillColor("#666666");
     const y = doc.page.height - 24 - doc.currentLineHeight(true);
     const width = doc.page.width - 80;
-    doc.text(drawable(title, "regular"), 40, y, { width, lineBreak: false });
-    doc.text(`Page ${page} of ${pages}`, 40, y, { width, align: "right", lineBreak: false });
+    const label = `Page ${page} of ${pages}`;
+    // The title ends before the page label begins.
+    doc.text(fitted(doc, drawable(title, "regular"), width - doc.widthOfString(label) - 12), 40, y, { width, lineBreak: false });
+    doc.text(label, 40, y, { width, align: "right", lineBreak: false });
   });
   return pdf;
 }

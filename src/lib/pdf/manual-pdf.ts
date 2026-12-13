@@ -1,8 +1,7 @@
 import type { Block, Inline } from "@/domain/manuals/markdown";
 import { agencyHeader, type AgencyHeaderData } from "./invoice-pdf";
-import { TaggedPdf, type Run, type TextStyle } from "./tagged";
+import { TaggedPdf, fitted, type Run, type TextStyle } from "./tagged";
 import { drawable } from "./tagged/fonts";
-import { fitted } from "./batch-cover-pdf";
 
 /** A screenshot ready for the PDF: JPEG bytes and its pixel size, and whether it is a phone shot. */
 export type PdfImage = { data: Buffer; width: number; height: number; phone: boolean };
