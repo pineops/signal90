@@ -55,6 +55,14 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm run lint:sonar
+      # Caddy reads its config only when it starts, so a bad Caddyfile (or one an upgrade no longer accepts) would
+      # take the site down at the next restart. The placeholders get sample values here.
+      - name: Validate the Caddyfiles
+        run: |
+          for f in Caddyfile.https Caddyfile.lan; do
+            docker run --rm -v "$PWD/docker/caddy:/c:ro" -e SITE_DOMAIN=signal90.example.test -e CADDY_TRUSTED_PROXIES=private_ranges \
+              caddy:2.11-alpine caddy validate --adapter caddyfile --config "/c/$f"
+          done
 
   unit:
     name: Unit tests

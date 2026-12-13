@@ -112,3 +112,9 @@ describe("docker-compose.yml log limits and networks", () => {
     expect(Object.keys(compose.services.web.networks ?? {}).sort((a, b) => a.localeCompare(b))).toEqual(["backend", "edge"]);
   });
 });
+
+describe("docker-compose.yml images", () => {
+  test("Caddy is 2.11", () => {
+    expect(compose.services.caddy.image).toBe("caddy:2.11-alpine");
+  });
+});

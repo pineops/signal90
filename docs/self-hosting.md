@@ -363,6 +363,11 @@ and break the build. Then it restarts the app on the new version, in one of two 
   a tarball that does not match its checksum. With `UPDATE_FROM=image` it also refuses a release with no published
   image, or one that is not a ghcr.io image pinned by digest; run it with `--build` to build that release instead.
 - It never touches Docker volumes and never runs `docker compose down`, so the database and the files stay.
+- It also pulls the Postgres and Caddy images the Compose file names (`docker compose pull postgres caddy`), before
+  any file changes, so their patch releases arrive with the update (a failed pull changes nothing). Their containers
+  are recreated only at the final `docker compose up`, after the backup, and only when the pulled image is new. The
+  Postgres version stays at 17: a new Postgres major needs a dump and restore, so it is never taken by an update.
+  The shared Caddy in "Several apps on one server" is not part of this install: pull its image yourself.
 
 Do not unpack a release tarball over the folder with `tar`: that keeps files the new release removed.
 
@@ -521,6 +526,27 @@ disk. `docker compose logs` shows only what is kept.
 Answer Yes. It installs your distribution's security updates each day. It does not update Signal 90 (section 6).
 Some updates need a restart; when `/var/run/reboot-required` exists, restart the machine at a quiet time. The
 containers start again by themselves, and on AWS the systemd unit in "Running on AWS" puts the metadata block back.
+
+### Automatic Docker updates
+
+`unattended-upgrades` takes only your distribution's own security updates. Docker Engine comes from Docker's apt
+repository, which it leaves alone, so Docker's own patch releases need one more step, once, as an administrator
+(this is not part of `scripts/update.sh`). Check the repository's origin and label first:
+
+    apt-cache policy docker-ce
+
+The output lists the repository (`https://download.docker.com/linux/...`) with `o=Docker,a=<release name>,l=Docker CE`
+in its line. When those match, add Docker to the origins `unattended-upgrades` may update, in a file of its own
+(`sudo nano /etc/apt/apt.conf.d/52unattended-upgrades-docker`), the same on Debian and Ubuntu:
+
+    Unattended-Upgrade::Origins-Pattern {
+        "origin=Docker,codename=${distro_codename},label=Docker CE";
+    };
+
+Then check what it would do: `sudo unattended-upgrade --dry-run --debug` should say it allows the Docker origin.
+When Docker updates, the Docker service restarts for a few seconds, so the app is briefly down; the containers start
+again by themselves. A quiet hour is best, and `unattended-upgrades` can be told when to restart with
+`Unattended-Upgrade::Automatic-Reboot-Time`.
 
 **On AWS: an alarm when the instance fails its status checks.** EC2 checks each instance and its host every minute.
 Have CloudWatch email you when a check fails. Run these from a computer with your own AWS administrator access, not
@@ -861,7 +887,7 @@ as `signal90-north`. Unset, each keeps the single-install value.
 name: caddy-shared
 services:
   caddy:
-    image: caddy:2.10-alpine
+    image: caddy:2.11-alpine
     restart: unless-stopped
     ports:
       - "80:80"

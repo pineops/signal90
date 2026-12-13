@@ -2,10 +2,11 @@
 # One image for every role. ROLE=migrate runs the release step once per deploy; ROLE=web serves the app on PORT;
 # ROLE=worker runs email, alerts and the scheduled jobs. See docs/self-hosting.md.
 
-ARG NODE_IMAGE=node:24-bookworm-slim
+# The one place the Node image is named, in a FROM line so Dependabot can read it (it cannot read an ARG default).
+FROM node:24-bookworm-slim AS base
 
 # Dependencies, from the lockfile only (cached until package.json or package-lock.json changes).
-FROM ${NODE_IMAGE} AS deps
+FROM base AS deps
 WORKDIR /app
 ENV NODE_OPTIONS=--max-old-space-size=1536
 COPY package.json package-lock.json ./
@@ -17,7 +18,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY . .
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
-FROM ${NODE_IMAGE} AS runtime
+FROM base AS runtime
 WORKDIR /app
 # The release build passes the GitHub repository address it was built from; the app shows it as the source code link.
 ARG SOURCE_REPO_URL=""

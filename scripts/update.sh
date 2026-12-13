@@ -2,7 +2,9 @@
 # Updates a Signal 90 install in place: the new release replaces the app's files exactly, so a file the release no
 # longer has is removed instead of being left behind, while the install's own files stay. Then it restarts with
 # Docker Compose: building the image here, or, with UPDATE_FROM=image in .env (or --image), pulling the image the
-# release names in its release-image file, pinned by digest, before any file changes. It never touches Docker volumes
+# release names in its release-image file, pinned by digest, before any file changes. It also pulls the Postgres and
+# Caddy images before any file changes; they restart only at the final `docker compose up`, after the backup, and only
+# when their image changed. It never touches Docker volumes
 # and never runs `docker compose down`.
 #
 #   scripts/update.sh [--dry-run] [--yes] [--source <release tarball URL or file>] [--no-checksum] [--image | --build]
@@ -531,6 +533,7 @@ main() {
   for p in "${changed[@]}"; do echo "~ $p"; done
   echo "${#added[@]} added, ${#changed[@]} changed, ${#removed[@]} removed. Kept as they are: .env, app.env, docker-compose.override.yml, the files folder, backups and *.local files."
   [[ "$from" == image ]] && echo "Then pulls $image and runs it as $target, without building."
+  echo "Pulls the Postgres and Caddy images the compose file names (docker compose pull postgres caddy); they restart only if their image changed, after the backup."
   [[ $no_backup -eq 1 ]] || echo "Backs up the database and files first (scripts/backup.sh, into $backup_out)."
 
   if [[ $dry_run -eq 1 ]]; then
@@ -559,6 +562,10 @@ main() {
     echo "Pulling $image"
     docker pull "$image" || die "could not pull $image; nothing was changed. Check the server can reach ghcr.io, or run again with --build"
   fi
+  # Postgres and Caddy get their patch releases here too. Only the pull happens now: Compose recreates their
+  # containers at the `docker compose up` below, after the backup, and only when the pulled image differs.
+  echo "Pulling the Postgres and Caddy images"
+  (cd "$dir" && docker compose pull postgres caddy) || die "could not pull the Postgres and Caddy images; nothing was changed. Check the server can reach Docker Hub"
 
   # The backup and the old release's files come before any file changes, so scripts/revert.sh can undo the update.
   # After an update that did not finish, the install is part way to the new release (its database may be too), so the
