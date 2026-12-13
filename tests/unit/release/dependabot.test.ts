@@ -5,7 +5,7 @@ import { parse } from "yaml";
 type Update = {
   "package-ecosystem": string;
   schedule: { interval: string };
-  groups?: Record<string, { "update-types"?: string[] }>;
+  groups?: Record<string, { "update-types"?: string[]; patterns?: string[]; "exclude-patterns"?: string[] }>;
   ignore?: Array<{ "dependency-name": string; "update-types"?: string[] }>;
 };
 
@@ -25,6 +25,12 @@ describe("Dependabot", () => {
         expect(rule?.["update-types"], `${name} ${dep}`).toEqual(["version-update:semver-major"]);
       }
     }
+  });
+
+  test("pdfkit is left out of the npm group, so a bump is its own pull request, and Actions updates are grouped", () => {
+    const group = byEcosystem("npm")?.groups?.["minor-and-patch"];
+    expect(group?.["exclude-patterns"]).toContain("pdfkit");
+    expect(Object.keys(byEcosystem("github-actions")?.groups ?? {})).not.toEqual([]);
   });
 
   test("the Dockerfile names the Node image in a FROM line Dependabot can read", () => {

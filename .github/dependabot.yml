@@ -9,6 +9,8 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+        # A PDF library bump changes every PDF the app makes: its own pull request.
+        exclude-patterns: [pdfkit]
 
   - package-ecosystem: docker
     directory: /
@@ -38,3 +40,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

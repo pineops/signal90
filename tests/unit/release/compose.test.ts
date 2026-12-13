@@ -114,7 +114,10 @@ describe("docker-compose.yml log limits and networks", () => {
 });
 
 describe("docker-compose.yml images", () => {
-  test("Caddy is 2.11", () => {
-    expect(compose.services.caddy.image).toBe("caddy:2.11-alpine");
+  test("Caddy is a 2.x alpine tag, at least 2.11, and the shared-Caddy snippet in the docs uses the same tag", () => {
+    const tag = /^caddy:2\.(\d+)(?:\.\d+)?-alpine$/.exec(compose.services.caddy.image ?? "");
+    expect(tag, compose.services.caddy.image).not.toBeNull();
+    expect(Number(tag![1])).toBeGreaterThanOrEqual(11);
+    expect(readFileSync("docs/self-hosting.md", "utf8")).toContain(`    image: ${compose.services.caddy.image}\n    restart: unless-stopped\n    ports:\n      - "80:80"\n      - "443:443"\n      - "443:443/udp"`);
   });
 });

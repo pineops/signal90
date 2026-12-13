@@ -59,9 +59,14 @@ jobs:
       # take the site down at the next restart. The placeholders get sample values here.
       - name: Validate the Caddyfiles
         run: |
-          for f in Caddyfile.https Caddyfile.lan; do
-            docker run --rm -v "$PWD/docker/caddy:/c:ro" -e SITE_DOMAIN=signal90.example.test -e CADDY_TRUSTED_PROXIES=private_ranges \
-              caddy:2.11-alpine caddy validate --adapter caddyfile --config "/c/$f"
+          # The tag comes from docker-compose.yml, so a Dependabot bump of it is validated by the version it proposes.
+          image=$(grep -oE 'caddy:[0-9.]+-alpine' docker-compose.yml | head -n 1)
+          test -n "$image"
+          for trusted in private_ranges ""; do
+            for f in Caddyfile.https Caddyfile.lan; do
+              docker run --rm -v "$PWD/docker/caddy:/c:ro" -e SITE_DOMAIN=signal90.example.test -e CADDY_TRUSTED_PROXIES="$trusted" \
+                "$image" caddy validate --adapter caddyfile --config "/c/$f"
+            done
           done
 
   unit:

@@ -338,12 +338,20 @@ describe("scripts/revert.sh", () => {
     expect(read("src/app/kept/page.tsx")).toBe("old body\n");
   });
 
+  test("its own update passes --no-pull, so nothing is pulled from Docker Hub while the site is down", () => {
+    updated();
+    const r = revert(["--yes", "--key", key]);
+    expect(r.code, r.out).toBe(0);
+    expect(calls()).not.toContain("pull postgres caddy");
+  });
+
   test("a failure after the database is back says how to finish", () => {
     updated();
     const r = revert(["--yes", "--key", key], "", { FAKE_DOCKER_FAIL_ON: "compose up -d --build" });
     expect(r.code).not.toBe(0);
     expect(r.out).toContain("The database and files are back as they were before the update");
     expect(r.out).toContain("scripts/update.sh --yes --no-backup --source var/revert-release.tar.gz");
+    expect(r.out).toContain("--no-pull");
     expect(existsSync(join(install, "var/revert-release.tar.gz"))).toBe(true);
   });
 

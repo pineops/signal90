@@ -176,6 +176,8 @@ main() {
   else
     update_args+=(--build)
   fi
+  # No Postgres or Caddy pull: the site is down by then, and the database is mid-swap.
+  update_args+=(--no-pull)
   local resume
   resume=$(update_command "$dir" "${update_args[@]}")
   [[ -r "$key" ]] || die "cannot read the backup's secret key $key. Put it back from the password manager (chmod 600) and run this as root (sudo). Nothing was changed"

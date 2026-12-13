@@ -367,7 +367,8 @@ and break the build. Then it restarts the app on the new version, in one of two 
   any file changes, so their patch releases arrive with the update (a failed pull changes nothing). Their containers
   are recreated only at the final `docker compose up`, after the backup, and only when the pulled image is new. The
   Postgres version stays at 17: a new Postgres major needs a dump and restore, so it is never taken by an update.
-  The shared Caddy in "Several apps on one server" is not part of this install: pull its image yourself.
+  The shared Caddy in "Several apps on one server" is not part of this install: pull its image yourself (the install
+  still pulls its own, unused Caddy image, which is harmless).
 
 Do not unpack a release tarball over the folder with `tar`: that keeps files the new release removed.
 
@@ -545,8 +546,11 @@ in its line. When those match, add Docker to the origins `unattended-upgrades` m
 
 Then check what it would do: `sudo unattended-upgrade --dry-run --debug` should say it allows the Docker origin.
 When Docker updates, the Docker service restarts for a few seconds, so the app is briefly down; the containers start
-again by themselves. A quiet hour is best, and `unattended-upgrades` can be told when to restart with
-`Unattended-Upgrade::Automatic-Reboot-Time`.
+again by themselves. The restart happens when the package installs, which `apt-daily-upgrade.timer` times (by
+default early morning, around 06:00 plus a random delay). To pick a quiet hour, run
+`sudo systemctl edit apt-daily-upgrade.timer` and add an `OnCalendar=` override (first an empty `OnCalendar=` line to
+clear the default, then for example `OnCalendar=*-*-* 03:30`). `Unattended-Upgrade::Automatic-Reboot-Time` is
+different: it times only a reboot of the whole machine.
 
 **On AWS: an alarm when the instance fails its status checks.** EC2 checks each instance and its host every minute.
 Have CloudWatch email you when a check fails. Run these from a computer with your own AWS administrator access, not
@@ -963,7 +967,7 @@ networks:
     external: true
 ```
 
-The `profiles` line means the install's own Caddy is never started. Leave `SITE_DOMAIN` empty in the install's
+The `profiles` line means the install's own Caddy is never started (`scripts/update.sh` still pulls its image, which is harmless). Leave `SITE_DOMAIN` empty in the install's
 `.env`; the shared `Caddyfile` holds the names. Check the merged file with `docker compose config` before the first
 start. For backups, give each install's crontab line its own `--install`, `--out` and `BACKUP_S3_URI`.
 
