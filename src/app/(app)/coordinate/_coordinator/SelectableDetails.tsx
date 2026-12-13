@@ -71,7 +71,8 @@ export function SelectableDetails({ items, types, defaultTypeId }: Readonly<{ it
             <li key={j.key ?? j.id} className="flex gap-3 px-4 py-3.25">
               {!j.blocked && j.selectable !== false ? (
                 <label className="-my-2.5 -ml-3 flex size-11 shrink-0 cursor-pointer items-center justify-center">
-                  <input type="checkbox" className="size-4.5 accent-accent" checked={picked.has(j.id)} onChange={() => toggle(j.id)} aria-label={`Select ${j.sub}`} />
+                  <input type="checkbox" className="size-4.5 accent-accent" checked={picked.has(j.id)} onChange={() => toggle(j.id)} />
+                  <span className="sr-only">Select {j.sub}</span>
                 </label>
               ) : (
                 <span className="-my-2.5 -ml-3 size-11 shrink-0" aria-hidden />

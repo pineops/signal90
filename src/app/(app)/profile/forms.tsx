@@ -512,8 +512,11 @@ export function AlertPrefs({
                           disabled={off || saving !== null}
                           onChange={() => void toggle(t.type, k)}
                           className="size-4.5 accent-accent"
-                          aria-label={`${k === "email" ? "Email" : "Push"}: ${t.label}${off ? ". Turned off by your agency" : ""}`}
                         />
+                        <span className="sr-only">
+                          {k === "email" ? "Email" : "Push"}: {t.label}
+                          {off ? ". Turned off by your agency" : ""}
+                        </span>
                       </label>
                     </td>
                   );

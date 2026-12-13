@@ -16,7 +16,8 @@ export function MessageList({ rows, selectable }: Readonly<{ rows: MessageRowVie
   return (
     <div className="flex flex-col gap-2.5">
       {selectable ? (
-        <fieldset className="min-w-0 flex flex-wrap items-center gap-2" aria-label="Chosen messages">
+        <fieldset className="min-w-0 flex flex-wrap items-center gap-2">
+          <legend className="sr-only">Chosen messages</legend>
           <span className="text-sm text-muted">{chosen.length ? `${chosen.length} chosen` : "Choose messages to mark or delete them"}</span>
           {chosen.length ? (
             <>
@@ -39,7 +40,8 @@ export function MessageList({ rows, selectable }: Readonly<{ rows: MessageRowVie
           <li key={r.id} className="flex items-start gap-3 px-4 py-3">
             {selectable ? (
               <label className="-m-2.5 flex size-11 shrink-0 items-center justify-center">
-                <input type="checkbox" checked={chosen.includes(r.id)} onChange={() => toggle(r.id)} className="size-4.5 accent-accent" aria-label={`Choose message: ${r.subject}`} />
+                <input type="checkbox" checked={chosen.includes(r.id)} onChange={() => toggle(r.id)} className="size-4.5 accent-accent" />
+                <span className="sr-only">Choose message: {r.subject}</span>
               </label>
             ) : null}
             <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-bold text-link">

@@ -134,8 +134,8 @@ export function ReviewList({ rows, allIds, today }: Readonly<{ rows: ReviewRow[]
                         return n;
                       })
                     }
-                    aria-label={`Select ${r.name}`}
                   />
+                  <span className="sr-only">Select {r.name}</span>
                 </label>
                 <div className="flex min-w-0 flex-1 flex-col gap-2 md:flex-row md:items-start md:justify-between">
                   <div className="flex min-w-0 flex-col gap-1">

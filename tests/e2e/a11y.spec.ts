@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { controlsWithoutText } from "./a11y-checks";
 import { one } from "./fixtures";
 import { FIXTURE } from "./personnel-fixtures";
 import { VENDOR } from "./vendor-fixtures";
@@ -135,6 +136,25 @@ test("controls are named with the words they show", async ({ page, context }) =>
   }
   await page.goto("/home");
   await expect(page.getByRole("link", { name: /^QO\b.*Profile/ })).toBeVisible();
+});
+
+test("every tick box has its name inside its label, and every group of controls has a legend", async ({ page, context }) => {
+  const visits: Array<[E2EUser, string]> = [
+    ["coordinator", "/jobs"],
+    ["coordinator", "/coordinate/reports"],
+    ["admin", "/admin/users"],
+    ["deputy", "/messages"],
+    ["deputy", "/profile"],
+  ];
+  await page.setViewportSize({ width: 1280, height: 900 });
+  for (const [who, path] of visits) {
+    await context.clearCookies();
+    await signInAs(context, who);
+    await page.goto(path);
+    await expect(page.locator("main")).toBeVisible();
+    expect(await page.locator("main input[type=checkbox], main fieldset").count(), `${path} has tick boxes or groups to check`).toBeGreaterThan(0);
+    expect(await controlsWithoutText(page), path).toEqual([]);
+  }
 });
 
 test("a rank that still has members says so on the page", async ({ page, context }) => {

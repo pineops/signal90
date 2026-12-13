@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { createServer, type Server, type Socket } from "node:net";
 import { Client } from "pg";
+import { controlsWithoutText } from "./a11y-checks";
 import { ADMIN } from "./admin-fixtures";
 import { E2E, E2E_USERS } from "./env";
 import { signInAs } from "./session";
@@ -380,6 +381,8 @@ test("an access review starts, takes decisions and reports them", async ({ page,
     await page.getByRole("button", { name: "Start access review" }).click();
     await expect(page.getByRole("status")).toContainText("Access review started.");
     const item = page.getByRole("listitem").filter({ hasText: ADMIN.reviewee.name });
+    await expect(item.getByRole("checkbox")).toBeVisible();
+    expect(await controlsWithoutText(page)).toEqual([]);
     await item.getByRole("button", { name: "Keep" }).click();
     await expect(page.getByRole("status")).toContainText("Recorded.");
     await page.getByRole("link", { name: "Report", exact: true }).click();
