@@ -169,7 +169,10 @@ export function HoldByDate() {
       },
       { refresh: false },
     );
-  const apply = (ids: string[]) => run(() => applyHoldByDateAction({ action: c.action, ids, openNow: c.openNow === true, from: c.from, to: c.to }), closeList);
+  const apply = (ids: string[]) => {
+    const versions = Object.fromEntries((rows ?? []).map((r) => [r.id, r.version]));
+    run(() => applyHoldByDateAction({ action: c.action, ids, versions, openNow: c.openNow === true, from: c.from, to: c.to }), closeList);
+  };
 
   return (
     <Card className="max-w-240">

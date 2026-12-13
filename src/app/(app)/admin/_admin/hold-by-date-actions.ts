@@ -7,8 +7,11 @@ import { dateLabel, plural, timeRange } from "../../_personnel/format";
 import type { ActionResult } from "../../_personnel/result";
 import { agencyAct } from "./session";
 
-/** One row of the confirm list: "#1234 Stadium security" with the vendor and "Dec 14, 2035, 7:45 to 11:45 AM". */
-export type HoldByDateRow = { id: string; title: string; vendorName: string; when: string };
+/**
+ * One row of the confirm list: "#1234 Stadium security" with the vendor and "Dec 14, 2035, 7:45 to 11:45 AM", and the
+ * detail's row version when listed, sent back with Hold or Release.
+ */
+export type HoldByDateRow = { id: string; title: string; vendorName: string; when: string; version: string };
 
 function actionOf(value: unknown): BulkHoldAction {
   if (value === "hold" || value === "release") return value;
@@ -21,7 +24,7 @@ const dateOf = (value: unknown): string | null => (typeof value === "string" && 
 export async function previewHoldByDateAction(input: { action: string; from: string; to: string }): Promise<ActionResult> {
   return agencyAct(async (actor, tx) => {
     const rows = await bulkHoldCandidates(actor, tx, { action: actionOf(input.action), from: dateOf(input.from), to: dateOf(input.to) });
-    const out: HoldByDateRow[] = rows.map((r) => ({ id: r.id, title: detailTitle(r), vendorName: r.vendorName, when: `${dateLabel(r.startAt)}, ${timeRange(r.startAt, r.endAt)}` }));
+    const out: HoldByDateRow[] = rows.map((r) => ({ id: r.id, title: detailTitle(r), vendorName: r.vendorName, when: `${dateLabel(r.startAt)}, ${timeRange(r.startAt, r.endAt)}`, version: r.version }));
     // The status line says how many were listed (an empty list says so on the card itself).
     return { ok: true, value: JSON.stringify(out), message: out.length ? `${plural(out.length, "detail")} listed. Untick any to leave as they are.` : undefined };
   });
@@ -40,13 +43,14 @@ function doneText(action: BulkHoldAction, openNow: boolean, changed: number, ski
   return `${n} released. ${openNow ? "Open for sign-up now." : "They open at the normal release time."}${skippedText(skipped)}`;
 }
 
-/** Holds or releases the ticked details from the list shown for the `from` and `to` dates. */
-export async function applyHoldByDateAction(input: { action: string; ids: string[]; openNow: boolean; from: string; to: string }): Promise<ActionResult> {
+/** Holds or releases the ticked details from the list shown for the `from` and `to` dates, each at its listed version. */
+export async function applyHoldByDateAction(input: { action: string; ids: string[]; versions: Record<string, string>; openNow: boolean; from: string; to: string }): Promise<ActionResult> {
   return agencyAct(async (actor, tx) => {
     const action = actionOf(input.action);
     const ids = Array.isArray(input.ids) ? input.ids.filter((id): id is string => typeof id === "string") : [];
     const openNow = action === "release" && input.openNow === true;
-    const { changed, skipped } = await applyBulkHold(actor, tx, { action, ids, openNow, from: dateOf(input.from), to: dateOf(input.to) });
+    const versions = Object.fromEntries(Object.entries(input.versions ?? {}).filter((e): e is [string, string] => typeof e[1] === "string"));
+    const { changed, skipped } = await applyBulkHold(actor, tx, { action, ids, versions, openNow, from: dateOf(input.from), to: dateOf(input.to) });
     return { ok: true, message: doneText(action, openNow, changed, skipped) };
   });
 }

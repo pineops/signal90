@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, inArray, lte, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { jobs, vendors } from "@/db/schema";
 import type { Actor } from "../actor";
@@ -15,8 +15,14 @@ import { holdJob, releaseJob, type Job } from "./jobs";
 
 export type BulkHoldAction = "hold" | "release";
 
-/** One detail the action would change, for the confirm list. */
-export type BulkHoldRow = { id: string; number: number; vendorName: string; title: string; startAt: Date; endAt: Date };
+/**
+ * One detail the action would change, for the confirm list. `version` is the row's version when listed (Postgres
+ * xmin, new on every save), so applying can tell that a detail changed after it was shown.
+ */
+export type BulkHoldRow = { id: string; number: number; vendorName: string; title: string; startAt: Date; endAt: Date; version: string };
+
+/** The row version of a job, as text. */
+const rowVersion = sql<string>`${jobs}.xmin::text`;
 
 /**
  * The most details one run lists or changes. A month holds a few hundred. Every ticked detail stays locked until the run
@@ -68,7 +74,7 @@ export async function bulkHoldCandidates(actor: Actor, tx: Tx, input: { action: 
   const { from, to } = dateRange(input);
   const where = [eligibleWhere(input.action, now), gte(jobs.startAt, from), lte(jobs.startAt, to)];
   const rows = await tx
-    .select({ id: jobs.id, number: jobs.number, vendorName: vendors.name, title: jobs.title, startAt: jobs.startAt, endAt: jobs.endAt })
+    .select({ id: jobs.id, number: jobs.number, vendorName: vendors.name, title: jobs.title, startAt: jobs.startAt, endAt: jobs.endAt, version: rowVersion })
     .from(jobs)
     .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
     .where(and(...where))
@@ -79,15 +85,15 @@ export async function bulkHoldCandidates(actor: Actor, tx: Tx, input: { action: 
 }
 
 /**
- * Holds or releases each ticked detail from the list shown for the `from` and `to` dates. A detail that no longer
- * qualifies (it started, was canceled, was held or released, or was moved off those dates meanwhile) is left as it is
- * and counted in `skipped`. `openNow` (release only) opens a detail whose normal release time has not come, as Release
+ * Holds or releases each ticked detail from the list shown for the `from` and `to` dates. A detail saved by anyone
+ * since it was listed (its row version is not the one in `versions`), or that no longer qualifies (it started, was
+ * canceled, held or released, or moved off those dates), is left as it is and counted in `skipped`. `openNow` (release only) opens a detail whose normal release time has not come, as Release
  * now does. `clock` is read once the details are locked, so a long wait for a lock cannot let a started detail through.
  */
 export async function applyBulkHold(
   actor: Actor,
   tx: Tx,
-  input: { action: BulkHoldAction; ids: string[]; openNow: boolean; from: string | null; to: string | null },
+  input: { action: BulkHoldAction; ids: string[]; versions: Record<string, string>; openNow: boolean; from: string | null; to: string | null },
   clock: () => Date = () => new Date(),
 ): Promise<{ changed: number; skipped: number }> {
   assertAgencyStaff(actor);
@@ -96,10 +102,11 @@ export async function applyBulkHold(
   if (!ids.length) throw new ValidationError("Tick at least one detail.");
   if (ids.length > BULK_HOLD_MAX) throw new ValidationError(`Choose at most ${BULK_HOLD_MAX} details at once.`);
   // Read under row locks in one order, so a cancel or edit landing at the same moment waits and this sees its result.
-  const rows = await tx.select().from(jobs).where(inArray(jobs.id, ids)).orderBy(asc(jobs.startAt), asc(jobs.id)).for("update");
+  const rows = await tx.select({ job: jobs, version: rowVersion }).from(jobs).where(inArray(jobs.id, ids)).orderBy(asc(jobs.startAt), asc(jobs.id)).for("update");
   let changed = 0;
   // Sequential: each detail is saved and audited in order in this transaction.
-  for (const job of rows) {
+  for (const { job, version } of rows) {
+    if (input.versions[job.id] !== version) continue;
     const now = clock();
     if (job.startAt.getTime() < from.getTime() || job.startAt.getTime() > to.getTime()) continue;
     if (!bulkHoldEligible(input.action, job, now)) continue;
