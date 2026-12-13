@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { asc } from "drizzle-orm";
 import { withTx } from "@/ui/shell/request";
 import { users, vendors } from "@/db/schema";
-import { LARGE_PRINT, whoText } from "@/domain/audit/records";
+import { LARGE_PRINT, MAX_PRINT, whoText } from "@/domain/audit/records";
 import { auditQueryParams, parseAuditQuery, searchAudit, type AuditQuery } from "@/domain/audit/search";
 import { ActionLink } from "@/ui/components/Button";
 import { PageTitle } from "../../_personnel/TabLinks";
@@ -93,6 +93,7 @@ export default async function AuditPage({ searchParams }: Readonly<Props>) {
           pageCount={result.pageCount}
           filtered={filtered}
           largePrint={LARGE_PRINT}
+          maxPrint={MAX_PRINT}
         />
       </div>
     </div>

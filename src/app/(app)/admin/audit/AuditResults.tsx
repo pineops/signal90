@@ -38,6 +38,8 @@ type Props = {
   filtered: boolean;
   /** Over this many entries a print asks first. */
   largePrint: number;
+  /** Over this many entries a print is refused: the filters must be narrowed. */
+  maxPrint: number;
 };
 
 type Status = { ok: boolean; text: string } | null;
@@ -148,7 +150,8 @@ function StatusLine({ status }: Readonly<{ status: Status }>) {
 
 /**
  * The matching entries with checkboxes. "Select all N matching" covers every entry the filters match, not only this
- * page. Export CSV and Print PDF work on the selection; a print of more than `largePrint` entries asks first.
+ * page. Export CSV and Print PDF work on the selection; a print of more than `largePrint` entries asks first, and one of
+ * more than `maxPrint` says to narrow the filters, as the server would.
  */
 export function AuditResults(p: Readonly<Props>) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -224,13 +227,21 @@ export function AuditResults(p: Readonly<Props>) {
 
       {confirming ? (
         <Card tone="warning" as="div" data-testid="audit-large">
-          <p className="m-0 text-sm text-warning-ink">
-            This record would have {n(count)} entries, about {n(Math.ceil(count / 6))} pages. Narrow the filters to print fewer, or print all of them.
-          </p>
+          {count > p.maxPrint ? (
+            <p role="status" className="m-0 text-sm text-warning-ink">
+              This record would have {n(count)} entries. Narrow the filters to {n(p.maxPrint)} or fewer to print it.
+            </p>
+          ) : (
+            <p className="m-0 text-sm text-warning-ink">
+              This record would have {n(count)} entries, about {n(Math.ceil(count / 6))} pages. Narrow the filters to print fewer, or print all of them.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => run("pdf", true)}>
-              Print all {n(count)}
-            </Button>
+            {count > p.maxPrint ? null : (
+              <Button size="sm" onClick={() => run("pdf", true)}>
+                Print all {n(count)}
+              </Button>
+            )}
             <Button size="sm" variant="secondary" onClick={() => setConfirming(false)}>
               Narrow the filters
             </Button>
