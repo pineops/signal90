@@ -1,6 +1,6 @@
 import { TaggedPdf, type TextStyle } from "./tagged";
 import { trainingMark, trainingReserve } from "./training-mark";
-import { agencyHeader, amountRows, formatDate, formatMoney, formatSpan, invoiceMargins, invoicePage, QUOTE_NOTE, type InvoicePdfData } from "./invoice-pdf";
+import { agencyHeader, formatDate, formatMoney, formatSpan, invoiceMargins, invoicePage, QUOTE_NOTE, titleRow, type InvoicePdfData } from "./invoice-pdf";
 import { pdfPageImages, type PageImage } from "./pdf-pages";
 
 /** One deputy's page in a quote: their invoice as it would be sent, and the W-9 asked for, if any. */
@@ -23,14 +23,10 @@ const LABEL: TextStyle = { font: "regular", size: 8, color: "#666666", upper: tr
 function coverPage(pdf: TaggedPdf, d: QuotePdfData): void {
   const first = d.deputies[0].page;
   agencyHeader(pdf, first.agency);
-  const top = pdf.y;
-  pdf.heading(1, "Quote");
-  pdf.paragraph(`Billed to ${first.vendor.name}`, { color: MUTED, spaceBefore: 2 });
-  const left = pdf.y;
-  pdf.y = top;
-  pdf.paragraph(`Detail #${first.job.number}`, { font: "bold", align: "right" });
-  pdf.paragraph(`Quote, prepared ${formatDate(d.preparedAt)}`, { color: MUTED, spaceBefore: 2, align: "right" });
-  pdf.y = Math.max(left, pdf.y) + 18;
+  titleRow(pdf, 1, "Quote", first.vendor.name, [
+    [`Detail #${first.job.number}`, { font: "bold" }],
+    [`Quote, prepared ${formatDate(d.preparedAt)}`, { color: MUTED, spaceBefore: 2 }],
+  ]);
 
   pdf.heading(2, "Job", LABEL);
   pdf.paragraph(`#${first.job.number} ${first.job.title}`, { font: "bold" });
@@ -40,10 +36,10 @@ function coverPage(pdf: TaggedPdf, d: QuotePdfData): void {
   pdf.table({
     columns: [{ label: "Deputy" }, { label: "Amount", align: "right" }],
     rows: d.deputies.map(({ page }) => [page.payee.name, formatMoney(page.totalCents)]),
+    totals: ["Total", formatMoney(d.totalCents)],
+    totalsStyle: { size: 13 },
     headStyle: { size: 8, upper: true },
   });
-  pdf.y += 4;
-  amountRows(pdf, [["Total", formatMoney(d.totalCents)]], { font: "bold", size: 13 });
   pdf.y += 4;
   pdf.paragraph(QUOTE_NOTE, { font: "bold" });
   pdf.keepWithNext(50);

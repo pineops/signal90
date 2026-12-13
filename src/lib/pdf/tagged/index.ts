@@ -34,6 +34,8 @@ export type TableSpec = {
   headerRow?: boolean;
   /** A closing row (for example a total). Its first cell is a header for the row. */
   totals?: string[];
+  /** The closing row's style: bold like the body by default. */
+  totalsStyle?: TextStyle;
   style?: TextStyle;
   headStyle?: TextStyle;
 };
@@ -77,6 +79,8 @@ export class TaggedPdf {
   private readonly footers: Array<(doc: Doc, page: number, total: number) => void> = [];
   /** Left indent of the flow: list bodies are drawn beside their labels. */
   private indent = 0;
+  /** Right inset of the flow, for a column that must stay clear of something drawn at its right. */
+  private rightInset = 0;
   private inArtifact = false;
 
   private constructor(o: Parameters<typeof TaggedPdf.create>[0]) {
@@ -127,7 +131,7 @@ export class TaggedPdf {
 
   /** The usable column width at the current indent. */
   get width(): number {
-    return this.doc.page.width - this.doc.page.margins.left - this.doc.page.margins.right - this.indent;
+    return this.doc.page.width - this.doc.page.margins.left - this.doc.page.margins.right - this.indent - this.rightInset;
   }
 
   private get x(): number {
@@ -222,7 +226,7 @@ export class TaggedPdf {
         this.within("THead", {}, () => this.within("TR", {}, () => this.drawRow(header, widths, aligns, () => ({ role: "TH", options: { scope: "Column" } }), headRule, () => this.newPage())));
       }
       if (laidOut.length) this.within("TBody", {}, () => laidOut.forEach((r) => row(r, spec.rowHeaders ?? false)));
-      if (totals) this.within("TFoot", {}, () => row(this.layoutRow(totals, widths, { ...body, font: "bold" }), true));
+      if (totals) this.within("TFoot", {}, () => row(this.layoutRow(totals, widths, style({ ...body, font: "bold", ...spec.totalsStyle })), true));
     });
   }
 
@@ -275,13 +279,15 @@ export class TaggedPdf {
     }
   }
 
-  /** What body draws, `points` further in from the left margin: text beside a picture placed with figure(). */
-  indented(points: number, body: () => void): void {
-    this.indent += points;
+  /** What body draws, `left` further in from the left margin and `right` from the right: text beside a picture or inside a box. */
+  indented(left: number, body: () => void, right = 0): void {
+    this.indent += left;
+    this.rightInset += right;
     try {
       body();
     } finally {
-      this.indent -= points;
+      this.indent -= left;
+      this.rightInset -= right;
     }
   }
 

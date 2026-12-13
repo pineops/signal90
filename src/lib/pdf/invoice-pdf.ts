@@ -146,9 +146,36 @@ function paragraphs(pdf: TaggedPdf, items: Array<[string, TextStyle?]>, after: n
   items.forEach(([text, s], i) => pdf.paragraph(text, { ...s, ...(i === items.length - 1 ? { spaceAfter: after } : {}) }));
 }
 
-/** Two columns, label and amount: each label heads its row and each amount is right aligned. */
-export function amountRows(pdf: TaggedPdf, rows: Array<[string, string]>, style?: TextStyle): void {
-  pdf.table({ columns: [{ label: "", weight: 3 }, { label: "", weight: 1, align: "right" }], rows, rowHeaders: true, headerRow: false, style });
+/** Two columns, label and amount: each label heads its row and each amount is right aligned. A closing row is the table's total. */
+export function amountRows(pdf: TaggedPdf, rows: Array<[string, string]>, total?: [string, string], style?: TextStyle): void {
+  pdf.table({
+    columns: [{ label: "", weight: 3 }, { label: "", weight: 1, align: "right" }],
+    rows,
+    rowHeaders: true,
+    headerRow: false,
+    ...(total ? { totals: total, totalsStyle: { size: 13 } } : {}),
+    style,
+  });
+}
+
+/**
+ * A title with "Billed to" under it on the left and lines on the right, level with each other. The left column stops
+ * short of the widest right-hand line so the two never overprint.
+ */
+export function titleRow(pdf: TaggedPdf, level: 1 | 2, title: string, vendor: string, right: Array<[string, TextStyle?]>): void {
+  let widest = 0;
+  pdf.artifact((doc) => {
+    for (const [text, s] of right) widest = Math.max(widest, doc.font(s?.font ?? "regular").fontSize(10).widthOfString(drawable(text, s?.font ?? "regular")));
+  });
+  const top = pdf.y;
+  pdf.indented(0, () => {
+    pdf.heading(level, title, { size: 20 });
+    pdf.paragraph(`Billed to ${vendor}`, { color: MUTED, spaceBefore: 2 });
+  }, widest + 12);
+  const left = pdf.y;
+  pdf.y = top;
+  paragraphs(pdf, right.map(([t, s]) => [t, { ...s, align: "right" as const }]), 0);
+  pdf.y = Math.max(left, pdf.y) + 18;
 }
 
 /**
@@ -161,17 +188,10 @@ export function invoicePage(pdf: TaggedPdf, d: InvoicePdfData, quote?: QuotePage
   const questions = d.replyTo || "contact the agency";
   agencyHeader(pdf, d.agency);
 
-  // Title on the left, number and dates on the right, level with each other.
-  const top = pdf.y;
-  pdf.heading(level, quote ? "Quote" : "Invoice");
-  pdf.paragraph(`Billed to ${d.vendor.name}`, { color: MUTED, spaceBefore: 2 });
-  const left = pdf.y;
-  pdf.y = top;
   const right: Array<[string, TextStyle?]> = [[d.number, { font: "bold" }]];
   if (d.revision > 0) right.push(["Revised"], [`Revision ${d.revision}`]);
   right.push([`${quote ? "Prepared" : "Issued"} ${formatDate(d.issuedAt)}`, { color: MUTED, spaceBefore: 2 }]);
-  paragraphs(pdf, right.map(([t, s]) => [t, { ...s, align: "right" as const }]), 0);
-  pdf.y = Math.max(left, pdf.y) + 18;
+  titleRow(pdf, level, quote ? "Quote" : "Invoice", d.vendor.name, right);
 
   const addressLines = d.payee.mailingAddress.split("\n").filter((l) => l.trim());
   pdf.heading(sub, "Pay to", LABEL);
@@ -192,13 +212,15 @@ export function invoicePage(pdf: TaggedPdf, d: InvoicePdfData, quote?: QuotePage
   // The bill: hours, minimum, rate, then the total and, once paid, what is still due.
   if (lateCancel) pdf.paragraph("Late cancellation by the vendor", { font: "bold" });
   const billed = !lateCancel && d.minimumApplied ? `Hours billed\n${formatHours(d.minimumMinutes)}-hour minimum applied` : "Hours billed";
-  amountRows(pdf, [
-    ...(lateCancel ? [] : [[quote ? "Hours scheduled" : "Hours worked", formatHours(d.workedMinutes)] as [string, string]]),
-    [billed, formatHours(d.minutes)],
-    ["Rate", `${formatMoney(d.rateCents)}/hr`],
-  ]);
-  pdf.y += 4;
-  amountRows(pdf, [[totalLabel(d, quote), formatMoney(d.totalCents)]], { font: "bold", size: 13 });
+  amountRows(
+    pdf,
+    [
+      ...(lateCancel ? [] : [[quote ? "Hours scheduled" : "Hours worked", formatHours(d.workedMinutes)] as [string, string]]),
+      [billed, formatHours(d.minutes)],
+      ["Rate", `${formatMoney(d.rateCents)}/hr`],
+    ],
+    [totalLabel(d, quote), formatMoney(d.totalCents)],
+  );
   if (d.paid) amountRows(pdf, [["Amount due", formatMoney(0)]]);
   pdf.y += 16;
 
@@ -208,7 +230,7 @@ export function invoicePage(pdf: TaggedPdf, d: InvoicePdfData, quote?: QuotePage
     pdf.y += 12;
     const boxTop = pdf.y;
     pdf.y += 9.5;
-    pdf.indented(9.5, () => pdf.paragraph(paidLine, { font: "bold", size: 14, color: "#1a7f37" }));
+    pdf.indented(9.5, () => pdf.paragraph(paidLine, { font: "bold", size: 14, color: "#1a7f37" }), 9.5);
     const bottom = pdf.y + 9.5;
     const x = pdf.margins.left;
     const w = pdf.width;

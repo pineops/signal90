@@ -3,7 +3,7 @@ import { PDFParse } from "pdf-parse";
 import { createCanvas } from "@napi-rs/canvas";
 import { TaggedPdf } from "@/lib/pdf/tagged";
 import { drawable } from "@/lib/pdf/tagged/fonts";
-import { catalog, flat, readStructure, type StructNode } from "./structure";
+import { catalog, drawnText, flat, readStructure, type StructNode } from "./structure";
 
 const MARGINS = { top: 48, right: 48, bottom: 48, left: 48 };
 const AGENCY = "Bayside County Sheriff's Office";
@@ -223,13 +223,26 @@ test("a row taller than a page continues on the next page in every cell, as one 
   expect(flat(await readStructure(buffer)).filter((l) => l === "TH Name")).toHaveLength(1);
 });
 
-test("indented text is drawn further in from the left margin, then the flow goes back", async () => {
+test("indented text is drawn further in from the left margin and clear of the right inset, then the flow goes back", async () => {
   const pdf = sample();
-  pdf.indented(100, () => pdf.paragraph("Beside the logo"));
-  pdf.paragraph("Back at the margin");
-  const text = await pagesText(await pdf.toBuffer());
-  expect(text[0]).toContain("Beside the logo");
-  expect(text[0]).toContain("Back at the margin");
-  // The indent is undone: the width is the full column again.
+  pdf.indented(100, () => pdf.paragraph("Beside"), 50);
+  pdf.indented(0, () => pdf.paragraph("word ".repeat(80)), 200);
+  pdf.paragraph("Back");
   expect(pdf.width).toBe(612 - 96);
+  const items = await drawnText(await pdf.toBuffer(), 1);
+  expect(items.find((t) => t.str.startsWith("Beside"))!.x).toBeCloseTo(148, 0);
+  expect(items.find((t) => t.str.startsWith("Back"))!.x).toBeCloseTo(48, 0);
+  const wrapped = items.filter((t) => t.str.startsWith("word"));
+  expect(wrapped.length).toBeGreaterThan(1);
+  for (const t of wrapped) expect(t.x + t.width).toBeLessThanOrEqual(612 - 48 - 200 + 1);
+});
+
+test("a totals row takes its own style and keeps its row header", async () => {
+  const pdf = sample();
+  pdf.table({ columns: [{ label: "Item" }, { label: "Amount", align: "right" }], rows: [["Fee", "$1.00"]], totals: ["Total", "$1.00"], totalsStyle: { size: 13 } });
+  const out = await pdf.toBuffer();
+  expect(flat(find(await readStructure(out), "TFoot")!)).toEqual(["TFoot", "TR", "TH Total", "TD $1.00"]);
+  const items = await drawnText(out, 1);
+  expect(items.find((t) => t.str === "Total")!.height).toBeCloseTo(13, 0);
+  expect(items.find((t) => t.str === "Fee")!.height).toBeCloseTo(10, 0);
 });

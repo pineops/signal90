@@ -6,7 +6,7 @@ import { pdfPageImages } from "@/lib/pdf/pdf-pages";
 import { renderQuotePdf, type QuoteDeputy } from "@/lib/pdf/quote-pdf";
 import { agencyInstant } from "@/domain/time/agency-time";
 import { runInMode } from "@/db/client";
-import { catalog, figures, flat, readStructure } from "./structure";
+import { catalog, drawnText, figures, flat, readStructure, type StructNode } from "./structure";
 
 function page(over: Partial<InvoicePdfData> = {}): InvoicePdfData {
   return {
@@ -103,6 +103,29 @@ describe("renderQuotePdf", () => {
     expect(await catalog(pdf)).toMatchObject({ lang: "en-US", title: "Quote for detail #17", pdfua: true });
   });
 
+  test("a deputy page's Quote title is as big as an invoice's title, and the cover's total is in the deputy table", async () => {
+    const pdf = await renderQuotePdf({ preparedAt: new Date(), deputies: [deputy()], totalCents: 30000 });
+    const title = async (file: Buffer, n: number, word: string) => (await drawnText(file, n)).find((t) => t.str === word)!.height;
+    const invoiceTitle = await title(await renderInvoicePdf(page()), 1, "Invoice");
+    expect(invoiceTitle).toBeGreaterThan(15);
+    expect(await title(pdf, 1, "Quote")).toBeCloseTo(invoiceTitle, 1);
+    expect(await title(pdf, 2, "Quote")).toBeCloseTo(invoiceTitle, 1);
+    const tables: StructNode[] = [];
+    const walk = (n: StructNode) => (n.role === "Table" ? tables.push(n) : n.children.forEach(walk));
+    walk(await readStructure(pdf));
+    expect(tables.some((t) => flat(t).includes("TH Deputy") && flat(t).includes("TH Total"))).toBe(true);
+  });
+
+  test("a long vendor name wraps clear of the number and dates on the right", async () => {
+    const vendor = "Alpha ".repeat(20).trim();
+    const pdf = await renderQuotePdf({ preparedAt: new Date(), deputies: [deputy({ page: page({ vendor: { name: vendor, billingEmails: [] } }) })], totalCents: 30000 });
+    const items = await drawnText(pdf, 1);
+    const rightEdge = Math.min(...items.filter((t) => t.str.startsWith("Detail #") || t.str.startsWith("Quote, prepared")).map((t) => t.x));
+    const left = items.filter((t) => t.str.includes("Alpha") || t.str.startsWith("Billed to"));
+    expect(left.length).toBeGreaterThan(1);
+    for (const t of left) expect(t.x + t.width).toBeLessThanOrEqual(rightEdge);
+  });
+
   test("in training the band is on every page of a quote and read once", async () => {
     const pdf = await runInMode("training", async () => renderQuotePdf({ preparedAt: new Date(), deputies: [deputy({ w9: await w9Pdf(1) }), deputy({ page: lee() })], totalCents: 67500 }));
     const parser = new PDFParse({ data: new Uint8Array(pdf) });
@@ -110,8 +133,7 @@ describe("renderQuotePdf", () => {
       const { pages } = await parser.getText();
       // Cover, Dana's page, her W-9, Lee's page.
       expect(pages).toHaveLength(4);
-      for (const p of pages.slice(0, 2).concat(pages.slice(3))) expect(p.text).toContain("TRAINING");
-      expect(pages[2].text).toContain("TRAINING");
+      for (const p of pages) expect(p.text).toContain("TRAINING");
     } finally {
       await parser.destroy();
     }

@@ -4,7 +4,7 @@ import { PDFParse } from "pdf-parse";
 import { pdfLogoBox, renderInvoicePdf, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
 import { agencyInstant } from "@/domain/time/agency-time";
 import { runInMode } from "@/db/client";
-import { catalog, figures, flat, readStructure } from "./structure";
+import { catalog, drawnText, figures, flat, readStructure, type StructNode } from "./structure";
 
 function crc32(buf: Buffer): number {
   let c = ~0;
@@ -229,5 +229,33 @@ describe("renderInvoicePdf", () => {
       await parser.destroy();
     }
     expect(flat(await readStructure(pdf))).toEqual(expect.arrayContaining(["TH Total", "TH Amount due", "TD $0.00"]));
+  });
+
+  test("the total is the closing row of the bill table, under the hours and the rate", async () => {
+    const tables: StructNode[] = [];
+    const walk = (n: StructNode) => (n.role === "Table" ? tables.push(n) : n.children.forEach(walk));
+    walk(await readStructure(await renderInvoicePdf(data())));
+    const bill = tables.find((t) => flat(t).includes("TH Hours worked"))!;
+    expect(flat(bill).slice(-4)).toEqual(["TFoot", "TR", "TH Total due", "TD $450.00"]);
+    const total = (await drawnText(await renderInvoicePdf(data()), 1)).find((t) => t.str === "Total due")!;
+    expect(total.height).toBeCloseTo(13, 0);
+  });
+
+  test("a long payment reference stays inside the PAID box", async () => {
+    const reference = "R".repeat(20) + " " + "ref".repeat(30);
+    const pdf = await renderInvoicePdf(data({ paid: { method: "Check", reference, paidAt: agencyInstant(2026, 12, 20, 10, 0) } }));
+    const items = (await drawnText(pdf, 1)).filter((t) => t.str.includes("ref") || t.str.includes("RRR") || t.str.startsWith("PAID"));
+    expect(items.length).toBeGreaterThan(1);
+    // The box's right edge is the page's right margin (612 - 48), less its 9.5 pt inset.
+    for (const t of items) expect(t.x + t.width).toBeLessThanOrEqual(612 - 48 - 9.5 + 0.5);
+  });
+
+  test("a long vendor name wraps clear of Revised and the revision number on the right", async () => {
+    const pdf = await renderInvoicePdf(data({ revision: 2, vendor: { name: "Alpha ".repeat(20).trim(), billingEmails: [] } }));
+    const items = await drawnText(pdf, 1);
+    const rightEdge = Math.min(...items.filter((t) => ["Revised", "Revision 2", "ED-000042"].includes(t.str) || t.str.startsWith("Issued")).map((t) => t.x));
+    const left = items.filter((t) => t.str.includes("Alpha") || t.str.startsWith("Billed to"));
+    expect(left.length).toBeGreaterThan(1);
+    for (const t of left) expect(t.x + t.width).toBeLessThanOrEqual(rightEdge);
   });
 });

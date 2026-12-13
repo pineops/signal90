@@ -122,3 +122,18 @@ export async function catalog(pdf: Buffer): Promise<{
 export function figures(lines: string[]): string[] {
   return lines.filter((l) => l.startsWith("Figure ")).map((l) => l.slice("Figure ".length));
 }
+
+/** A text item as drawn: its text, left edge, baseline, width and font height, in points from the page's bottom left. */
+export type DrawnText = { str: string; x: number; y: number; width: number; height: number };
+
+/** The text drawn on a page (1-based), decoration included, as pdfjs places it. */
+export async function drawnText(pdf: Buffer, pageNumber: number): Promise<DrawnText[]> {
+  const doc = await open(pdf);
+  try {
+    const page = await doc.getPage(pageNumber);
+    const items = (await page.getTextContent()).items as TextItem[];
+    return items.filter((i) => i.str.trim()).map((i) => ({ str: i.str, x: i.transform[4], y: i.transform[5], width: i.width, height: i.height }));
+  } finally {
+    await doc.destroy();
+  }
+}
