@@ -142,6 +142,37 @@ test("Hold and Release now on the detail page, at phone size", async ({ page, co
   expect(audit.map((a) => a.action)).toEqual(["job.hold", "job.release_hold", "job.release_now"]);
 });
 
+test("Hold or release by date on Management, Sign-up: untick one, hold the rest, then release them", async ({ page, context }) => {
+  // Far out, so no other test's details fall on these dates.
+  const first = await makeJob("Bulk hold first", 700);
+  const second = await makeJob("Bulk hold second", 701);
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/admin/settings/signup");
+  const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Hold or release by date" }) });
+  await card.getByLabel("From").fill(dayKey(700));
+  await card.getByLabel("To").fill(dayKey(701));
+  await card.getByRole("button", { name: "Show details" }).click();
+  const list = card.getByRole("form", { name: "Details to hold" });
+  await expect(list.getByText("Bulk hold first", { exact: false })).toBeVisible();
+  await list.getByRole("checkbox", { name: /Bulk hold second/ }).uncheck();
+  await list.getByRole("button", { name: "Hold 1 detail" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "1 detail held." })).toBeVisible();
+  expect((await one<{ held: boolean }>("select held from jobs where id = $1", [first])).held).toBe(true);
+  expect((await one<{ held: boolean }>("select held from jobs where id = $1", [second])).held).toBe(false);
+  await shot(page, "hold-by-date-desktop");
+  await expectNoSeriousA11yIssues(page);
+
+  await card.getByRole("radio", { name: "Release" }).check();
+  await card.getByRole("radio", { name: "At the normal release time" }).check();
+  await card.getByRole("button", { name: "Show details" }).click();
+  const back = card.getByRole("form", { name: "Details to release" });
+  await expect(back.getByRole("checkbox")).toHaveCount(1);
+  await back.getByRole("button", { name: "Release 1 detail" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "1 detail released. They open at the normal release time." })).toBeVisible();
+  expect((await one<{ held: boolean }>("select held from jobs where id = $1", [first])).held).toBe(false);
+});
+
 test("the new detail summary prices each date on its own times and adds positions without duplicates", async ({ page, context }) => {
   const year = agencyDateParts(new Date()).month === 12 ? agencyDateParts(new Date()).year + 1 : agencyDateParts(new Date()).year;
   await signInAs(context, "coordinator");

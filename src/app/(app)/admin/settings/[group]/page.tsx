@@ -13,6 +13,7 @@ import { agencySettingsActor } from "../../_admin/session";
 import { GROUPS, PAGE_GROUPS, groupValues } from "../../_admin/settings-groups";
 import { ROLE_LABEL } from "../../_admin/labels";
 import { EmailMessages } from "../../_admin/EmailMessages";
+import { HoldByDate } from "../../_admin/HoldByDate";
 import { listMessages } from "@/domain/email-messages/store";
 import { resolveMapProvider } from "@/domain/settings/map-provider";
 import { googleKeyProblem } from "@/domain/vendors/geocode";
@@ -95,6 +96,8 @@ export default async function SettingsGroupPage({ params }: Readonly<Props>) {
       </p>
       <PageTitle sub={group.intro}>{group.title}</PageTitle>
       {group.slug === "map" ? <MapProviderCard settings={settings} admin={actor.role === "admin"} /> : null}
+      {/* Hold or release by date sits above the Sign-up rules (owner, 2026-12-12); it acts at once, apart from Save. */}
+      {group.slug === "signup" ? <HoldByDate /> : null}
       <Card className="max-w-240">
         <SettingsForm
           slug={group.slug}
