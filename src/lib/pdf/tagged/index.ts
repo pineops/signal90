@@ -620,20 +620,27 @@ export class TaggedPdf {
     return lines;
   }
 
-  /** A word cut into pieces that each fit the line (at least one character each), after a hyphen when it has one; most words are one piece. */
+  /**
+   * A word cut into pieces that each fit the line (at least one character each), after a hyphen when it has one; most
+   * words are one piece. Only the next line's worth of characters is measured each time, never the whole rest, so a
+   * very long word costs time in proportion to its length.
+   */
   private breakWord(word: string, fits: (s: string) => boolean): string[] {
+    const chars = [...word];
     const pieces: string[] = [];
-    let rest = [...word];
-    while (rest.length > 1 && !fits(rest.join(""))) {
+    let start = 0;
+    while (chars.length - start > 1) {
+      // The longest piece from `start` that fits; all the rest fits when it reaches the end.
       let n = 1;
-      while (n < rest.length && fits(rest.slice(0, n + 1).join(""))) n++;
+      while (start + n < chars.length && fits(chars.slice(start, start + n + 1).join(""))) n++;
+      if (start + n === chars.length) break;
       // A hyphenated word breaks after its last hyphen that fits.
-      const hyphen = rest.slice(0, n).lastIndexOf("-") + 1;
+      const hyphen = chars.slice(start, start + n).lastIndexOf("-") + 1;
       if (hyphen > 1) n = hyphen;
-      pieces.push(rest.slice(0, n).join(""));
-      rest = rest.slice(n);
+      pieces.push(chars.slice(start, start + n).join(""));
+      start += n;
     }
-    pieces.push(rest.join(""));
+    pieces.push(chars.slice(start).join(""));
     return pieces;
   }
 

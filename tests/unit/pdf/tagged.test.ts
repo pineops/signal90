@@ -344,6 +344,23 @@ test("repeated spaces inside a cell are drawn as they are, so two values that di
   expect(before.width - after.width).toBeCloseTo(10 * 0.278, 0);
 });
 
+test("a 10,000-character word with no break point is cut into lines in well under a second", async () => {
+  const word = "A1b2C3d4E5".repeat(1000);
+  const pdf = sample();
+  const started = performance.now();
+  pdf.table({ columns: [{ label: "Field", weight: 1 }, { label: "Value", weight: 3 }], rows: [["Notes", word]] });
+  const elapsed = performance.now() - started;
+  expect(elapsed).toBeLessThan(1000);
+  // Every character is drawn, in order, across the lines of the cell and the pages it runs onto.
+  const buffer = await pdf.toBuffer();
+  const pieces: string[] = [];
+  for (let page = 1; page <= (await pagesText(buffer)).length; page++) {
+    for (const t of await drawnText(buffer, page)) if (!["Field", "Value", "Notes"].includes(t.str)) pieces.push(t.str);
+  }
+  expect(pieces.length).toBeGreaterThan(1);
+  expect(pieces.join("")).toBe(word);
+});
+
 test("a table with a header row and no rows still has a TBody, as PDF/UA requires after a THead", async () => {
   const pdf = sample();
   pdf.table({ columns: [{ label: "Item" }], rows: [] });
