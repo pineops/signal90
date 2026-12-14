@@ -363,12 +363,13 @@ and break the build. Then it restarts the app on the new version, in one of two 
   a tarball that does not match its checksum. With `UPDATE_FROM=image` it also refuses a release with no published
   image, or one that is not a ghcr.io image pinned by digest; run it with `--build` to build that release instead.
 - It never touches Docker volumes and never runs `docker compose down`, so the database and the files stay.
-- It also pulls the Postgres and Caddy images the Compose file names (`docker compose pull postgres caddy`), before
-  any file changes, so their patch releases arrive with the update (a failed pull changes nothing). Their containers
-  are recreated only at the final `docker compose up`, after the backup, and only when the pulled image is new. The
-  Postgres version stays at 17: a new Postgres major needs a dump and restore, so it is never taken by an update.
-  The shared Caddy in "Several apps on one server" is not part of this install: pull its image yourself (an install
-  whose own Caddy is in the `own-caddy` profile pulls only Postgres).
+- It also pulls the Postgres and Caddy images the Compose file names (those the install runs, with
+  `docker compose pull postgres caddy`), before any file changes, so their patch releases arrive with the update (a
+  failed pull changes nothing). Their containers are recreated only at the final `docker compose up`, after the
+  backup, and only when the pulled image is new. The Postgres version stays at 17: a new Postgres major needs a dump
+  and restore, so it is never taken by an update. The shared Caddy in "Several apps on one server" is not part of
+  this install: pull its image yourself (an install whose own Caddy is in the `own-caddy` profile pulls only
+  Postgres).
 
 Do not unpack a release tarball over the folder with `tar`: that keeps files the new release removed.
 
@@ -538,8 +539,8 @@ the output shows each repository's release line):
     apt-cache policy
 
 The output lists the repository (`https://download.docker.com/linux/...`) with `o=Docker,a=<release name>,l=Docker CE`
-in the `release` line under it. When those match, add Docker to the origins `unattended-upgrades` may update, in a file of its own
-(`sudo nano /etc/apt/apt.conf.d/52unattended-upgrades-docker`), the same on Debian and Ubuntu:
+in the `release` line under it. When those match, add Docker to the origins `unattended-upgrades` may update, in a
+file of its own (`sudo nano /etc/apt/apt.conf.d/52unattended-upgrades-docker`), the same on Debian and Ubuntu:
 
     Unattended-Upgrade::Origins-Pattern {
         "origin=Docker,codename=${distro_codename},label=Docker CE";
@@ -969,9 +970,10 @@ networks:
     external: true
 ```
 
-The `profiles` line means the install's own Caddy is never started, and `scripts/update.sh` does not pull its image. Leave `SITE_DOMAIN` empty in the install's
-`.env`; the shared `Caddyfile` holds the names. Check the merged file with `docker compose config` before the first
-start. For backups, give each install's crontab line its own `--install`, `--out` and `BACKUP_S3_URI`.
+The `profiles` line means the install's own Caddy is never started, and `scripts/update.sh` does not pull its image.
+Leave `SITE_DOMAIN` empty in the install's `.env`; the shared `Caddyfile` holds the names. Check the merged file with
+`docker compose config` before the first start. For backups, give each install's crontab line its own `--install`,
+`--out` and `BACKUP_S3_URI`.
 
 When an update changes `docker/caddy/Caddyfile.https`, make the same change in the shared `Caddyfile` and restart
 the shared Caddy (`docker compose restart` in its folder); the install's own Caddy files are not used.
