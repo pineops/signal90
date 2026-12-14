@@ -94,6 +94,16 @@ describe("shift teams and times in Management", () => {
     expect(await flexibleTime()).toEqual(flex);
   });
 
+  test("a shift time cannot be added or renamed as Flexible", async () => {
+    const refused = new ValidationError('A shift time named "Flexible" is built in. Choose another name.');
+    await expect(run((tx) => saveShiftTime(coord, tx, { label: "Flexible", startTime: "05:00", endTime: "13:00" }))).rejects.toThrow(refused);
+    await expect(run((tx) => saveShiftTime(coord, tx, { label: " flexible ", startTime: "05:00", endTime: "13:00" }))).rejects.toThrow(refused);
+    await expect(run((tx) => saveShiftTime(coord, tx, { id: dayId, label: "FLEXIBLE", startTime: "06:00", endTime: "18:00" }))).rejects.toThrow(refused);
+    const [day] = await get().db.select().from(shiftTimes).where(eq(shiftTimes.id, dayId));
+    expect(day.label).toBe("6 AM to 6 PM");
+    expect(await get().db.select().from(shiftTimes).where(eq(shiftTimes.label, "Flexible"))).toHaveLength(1);
+  });
+
   test("listShiftSetup puts Flexible last", async () => {
     // A name after "Flexible", and a later sort order, would each put Flexible first without the flexible order.
     await run((tx) => saveShiftTeam(coord, tx, { name: "Zulu", cycle: "1100", anchorDate: "2027-01-01" }));

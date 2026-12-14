@@ -129,6 +129,8 @@ export async function saveShiftTime(actor: Actor, tx: Tx, input: { id?: string; 
   const generated = before?.startTime && before.endTime && typed === shiftTimeLabel(before.startTime, before.endTime);
   const label = (!generated && typed) || shiftTimeLabel(input.startTime, input.endTime);
   if (label.length > MAX_NAME) throw new ValidationError(`The label must be ${MAX_NAME} characters or fewer.`);
+  // A second "Flexible" would read as the built-in one in the lists and in shift texts.
+  if (label.trim().toLowerCase() === "flexible") throw new ValidationError('A shift time named "Flexible" is built in. Choose another name.');
   const v = { label, startTime: input.startTime, endTime: input.endTime };
   if (!before) {
     const [row] = await tx.insert(shiftTimes).values(v).returning();
