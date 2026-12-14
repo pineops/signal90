@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { PDFParse } from "pdf-parse";
 import { Client } from "pg";
 import { agencyDateParts } from "@/domain/time/agency-time";
 import { COORD } from "./coordinator-fixtures";
@@ -384,6 +386,30 @@ test("a coordinator sends a vendor's due batch with W-9s for all, holding nothin
   await expect(page.getByRole("status").filter({ hasText: "1 invoice sent in one email." })).toBeVisible();
   expect((await one<{ status: string; sent: boolean }>("select status, sent_at is not null as sent from invoices where id = $1", [await invoiceId(COORD.batchJob)]))).toEqual({ status: "sent", sent: true });
   expect((await one<{ status: string }>("select status from invoices where id = $1", [await invoiceId(COORD.waitingJob)])).status).toBe("ready_to_send");
+});
+
+test("a quote with Include W-9s downloads with the deputy's W-9 drawn as a page after theirs", async ({ page, context }) => {
+  // The e2e server is a production build (next build, next start): its bundler once moved the path pdfjs found its
+  // fonts by, and every quote lost its W-9 pages. Only a build like this one catches that.
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto(`/jobs/${await jobId(COORD.quoteJob)}?tab=manage`);
+  await page.getByRole("checkbox", { name: "Include W-9s" }).check();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Print quote" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe(`Quote - Detail ${await jobNumber(COORD.quoteJob)}.pdf`);
+  const body = readFileSync(await file.path());
+  const parsed = new PDFParse({ data: new Uint8Array(body) });
+  try {
+    const { text } = await parsed.getText();
+    expect(text).toContain(COORD.quoteDeputy.name);
+    expect(text).not.toContain("could not be added");
+  } finally {
+    await parsed.destroy();
+  }
+  // The W-9 page is a picture of the form: its text is the figure's alt text, in the structure tree.
+  expect(body.toString("latin1")).toContain(`/Alt (Form W-9 for ${COORD.quoteDeputy.name}, page 1 of 1)`);
 });
 
 test("a coordinator sends a held invoice back from the invoice page", async ({ page, context }) => {
