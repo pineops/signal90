@@ -116,6 +116,8 @@ beforeEach(() => {
     [
       "#!/bin/sh",
       'if [ "$1 $2" = "compose config" ]; then cat "$FAKE_COMPOSE_CONFIG"; exit; fi',
+      // The services the update would pull from: both, as an install with its own Caddy has.
+      'case "$*" in *" config --services") printf "postgres\\ncaddy\\n"; exit ;; esac',
       'echo "$*" >> "$FAKE_DOCKER_LOG"',
       'case " $* " in *" -T "*) sed "s/^/| /" >> "$FAKE_DOCKER_LOG" ;; esac',
       'if [ -n "$FAKE_DOCKER_FAIL_ON" ]; then case "$*" in *"$FAKE_DOCKER_FAIL_ON"*) exit 1 ;; esac; fi',
