@@ -86,7 +86,7 @@ describe("bill page: overlapping times go to review", () => {
   }
 
   async function form(assignmentId: string) {
-    const tree = await BillPage({ params: Promise.resolve({ id: assignmentId }) });
+    const tree = await BillPage({ params: Promise.resolve({ id: assignmentId }), searchParams: Promise.resolve({}) });
     const el = findForm(tree);
     if (!el) throw new Error("The bill page has no form.");
     return { props: el.props, text: text(renderToStaticMarkup(createElement(BillForm, el.props))) };

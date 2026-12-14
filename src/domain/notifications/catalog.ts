@@ -128,6 +128,7 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
   "billing.lock_overridden": { category: "Billing and invoices", label: "Billing lock lifted", description: "A coordinator lifts a person's billing lock for a time.", groups: P },
   "invoice.edited": { category: "Billing and invoices", label: "Invoice edited", description: "A coordinator edits the person's invoice.", groups: P },
   "invoice.returned": { category: "Billing and invoices", label: "Invoice sent back", description: "A coordinator sends the person's invoice back to fix and bill again.", groups: P },
+  "invoice.billed_for_you": { category: "Billing and invoices", label: "Billed for you", description: "A coordinator bills a detail the person worked, for them.", groups: P },
   "invoice.review_waiting": { category: "Billing and invoices", label: "Invoice waiting for review", description: "A billed invoice is held for a coordinator's review.", groups: STAFF },
   "invoice.batch_due": { category: "Billing and invoices", label: "Invoice batch due", description: "Batched invoices for a vendor are due to send today.", groups: STAFF },
   "invoice.email_failed": { category: "Billing and invoices", label: "Invoice email failed", description: "An invoice could not be emailed to the vendor.", groups: PS },

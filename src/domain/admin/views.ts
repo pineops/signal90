@@ -98,8 +98,9 @@ export type UserRecord = {
   canChange: boolean;
   /** Someone who left: when, by whom, why and their last day; null while the account is on. */
   departure: { at: Date; byName: string | null; reason: string | null; lastDay: string | null } | null;
-  /** Someone who left: work not billed yet and invoices vendors still owe them. Empty while the account is on. */
+  /** Work not billed yet, which staff may bill for them, whether or not they left. */
   unbilled: DepartureUnbilled[];
+  /** Someone who left: invoices vendors still owe them. Empty while the account is on. */
   unpaid: DepartureInvoice[];
 };
 
@@ -131,7 +132,7 @@ export async function userRecord(actor: Actor, tx: Tx, id: string, now: Date = n
     invite: invite ?? null,
     canChange: mayTouchRole(actor, row.u.role),
     departure: departureOf(row.u, by?.name ?? null),
-    unbilled: row.u.active ? [] : await unbilledWork(tx, id, now),
+    unbilled: await unbilledWork(tx, id, now),
     unpaid: row.u.active ? [] : await unpaidInvoices(tx, id),
   };
 }

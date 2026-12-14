@@ -264,6 +264,36 @@ function reviewBody(reasons: string[], changed: boolean): string {
   return changed ? "The hours changed from the plan." : "The agency holds invoices for review before they go to the vendor.";
 }
 
+/**
+ * Staff billed someone else's detail: the timeline says who billed it for whom (staff and the payee only), and the
+ * payee is told with a link to the invoice.
+ */
+async function tellBilledFor(actor: Actor, tx: Tx, billed: { invoice: Invoice; payeeUserId: string; jobNumber: number }, now: Date): Promise<void> {
+  const { invoice, payeeUserId, jobNumber } = billed;
+  const [staff] = await tx.select({ name: users.name }).from(users).where(eq(users.id, actor.userId));
+  const staffName = staff?.name ?? "A coordinator";
+  await tx.insert(invoiceEvents).values({
+    invoiceId: invoice.id,
+    actorUserId: actor.userId,
+    event: "billed_for",
+    note: `${staffName} for ${await payeeName(tx, payeeUserId)}`,
+    vendorVisible: false,
+    at: now,
+  });
+  const { invoiceNumberPrefix } = await getSettings(tx);
+  await emit(
+    tx,
+    {
+      type: "invoice.billed_for_you",
+      recipients: [payeeUserId],
+      title: `A coordinator billed #${jobNumber} for you`,
+      body: `${staffName} billed invoice ${formatInvoiceNumber(invoiceNumberPrefix, invoice.number)} for you, ${amountText(invoice.totalCents)}.`,
+      link: await invoiceHrefById(tx, invoice.id),
+    },
+    now,
+  );
+}
+
 /** After billing: sends, queues, approves or holds the invoice for review, and returns it as it now stands. */
 async function deliverBill(
   actor: Actor,
@@ -394,6 +424,7 @@ export async function billAssignment(
   if (prior) {
     await tx.insert(invoiceEvents).values({ invoiceId: invoice.id, actorUserId: actor.userId, event: "rebilled", note: reason, at: now });
   }
+  if (actor.userId !== a.userId) await tellBilledFor(actor, tx, { invoice, payeeUserId: a.userId, jobNumber: job.number }, now);
   const final = await deliverBill(
     actor,
     tx,

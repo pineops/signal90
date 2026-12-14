@@ -812,3 +812,40 @@ test("the built-in Flexible team and time are listed as built in, and a coordina
     await rows("delete from shift_times where id = $1", [time.id]);
   }
 });
+
+test("a coordinator bills for an active deputy from their Users page and from a detail's Manage tab, and goes back there", async ({ page, context }) => {
+  const deputy = COORD.billForDeputy;
+  const id = await userId(deputy.email);
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+
+  // From the person's Users page.
+  await page.goto(`/admin/users/${id}`);
+  const unbilled = page.getByRole("region", { name: "Not billed yet" });
+  await expect(unbilled.getByRole("listitem")).toHaveCount(2);
+  await unbilled.getByRole("listitem").filter({ hasText: `#${await jobNumber(COORD.billForUsersJob)}` }).getByRole("link", { name: "Bill for them" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Bill for ${deputy.name}` })).toBeVisible();
+  await page.getByRole("button", { name: /^(Send invoice|Submit for review)$/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Invoice/ })).toBeVisible();
+  await page.getByRole("link", { name: `Back to ${deputy.name}` }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/admin/users/${id}$`));
+  await expect(page.getByRole("region", { name: "Not billed yet" }).getByRole("listitem")).toHaveCount(1);
+
+  // From the other detail's Manage tab.
+  const number = await jobNumber(COORD.billForManageJob);
+  await page.goto(`/jobs/${number}?tab=manage`);
+  await page.getByRole("link", { name: `Bill for them, ${deputy.name}` }).click();
+  await expect(page).toHaveURL(new RegExp(`/billing/bill/[^/?]+\\?from=job$`));
+  await expect(page.getByRole("link", { name: `Back to #${number}` }).first()).toBeVisible();
+  await page.getByRole("button", { name: /^(Send invoice|Submit for review)$/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Invoice/ })).toBeVisible();
+  await page.getByRole("link", { name: `Back to #${number}` }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${number}\\?tab=manage$`));
+  await expect(page.getByRole("link", { name: `Bill for them, ${deputy.name}` })).toHaveCount(0);
+
+  // Both timelines say who billed them, and the deputy has an alert for each.
+  const told = await rows<{ title: string }>("select title from notifications where user_id = $1 and type = 'invoice.billed_for_you'", [id]);
+  const numbers = [await jobNumber(COORD.billForUsersJob), number];
+  expect(told.map((t) => t.title).sort()).toEqual(numbers.map((n) => `A coordinator billed #${n} for you`).sort());
+  expect(await rows("select 1 from invoice_events e join invoices i on i.id = e.invoice_id where i.payee_user_id = $1 and e.event = 'billed_for' and not e.vendor_visible", [id])).toHaveLength(2);
+});

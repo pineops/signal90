@@ -1,4 +1,6 @@
+import { eq } from "drizzle-orm";
 import { withTx } from "@/ui/shell/request";
+import { assignments } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { detailFormOptions, jobAdmin, rateOverrideOf, staffDirectory } from "@/domain/coordinator/views";
 import { deputyNotesForJob } from "@/domain/deputy-notes/deputy-notes";
@@ -13,6 +15,7 @@ import { w9Mode } from "@/domain/w9/in-use";
 import { outsideRange } from "@/domain/jobs/rate";
 import { openSignupRequests } from "@/domain/shifts/requests";
 import { actsAsDeputyOnOwnRecord, isStaff } from "@/domain/auth/roles";
+import { loadUnbilledWhere } from "@/domain/billing/lock";
 
 /** Everything the coordinator's detail page shows, in one transaction; null when there is no such detail. */
 export async function loadDetail(actor: Actor, id: string, now: Date) {
@@ -54,6 +57,8 @@ export async function loadDetail(actor: Actor, id: string, now: Date) {
       signupRequests: isStaff(actor.role) ? await openSignupRequests(tx, job.id) : [],
       // An assistant coordinator never decides their own sign-up request (owner decision 10).
       ownId: actsAsDeputyOnOwnRecord(actor.role) ? actor.userId : null,
+      // Staff bill for someone else the assignments here waiting to be billed (Bill for them); their own they bill from Billing.
+      billable: isStaff(actor.role) ? (await loadUnbilledWhere(tx, eq(assignments.jobId, id), now)).filter((u) => u.userId !== actor.userId).map((u) => u.assignmentId) : [],
     };
   });
 }

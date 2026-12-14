@@ -8,6 +8,7 @@ const INVOICE_EVENT: Record<string, string> = {
   revised: "Revised invoice sent",
   resent: "Invoice resent",
   rebilled: "Billed again",
+  billed_for: "Billed by a coordinator",
   review_required: "Held for review",
   edited: "Edited",
   returned: "Sent back to the deputy",

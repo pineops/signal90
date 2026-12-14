@@ -60,6 +60,10 @@ export const COORD = {
   /** A coming detail whose one deputy has a W-9 a PDF reader can draw, for a quote with W-9s (none of the seeded W-9s can be drawn). */
   quoteJob: "Stadium lot, quote with W-9",
   quoteDeputy: { email: "jordan.quote@e2e.test", name: "Jordan Quote" },
+  /** An active deputy with two details worked yesterday and not billed: staff bill one from Users, one from Manage. */
+  billForDeputy: { email: "morgan.billfor@e2e.test", name: "Morgan Billfor" },
+  billForUsersJob: "Boardwalk patrol, bill for them",
+  billForManageJob: "Pier lot, bill for them",
 } as const;
 
 const HOUR = 3_600_000;
@@ -193,6 +197,13 @@ export async function seedCoordinator(db: Db): Promise<void> {
   const [jordan] = await db.insert(users).values({ ...COORD.quoteDeputy, emailVerified: true, role: "personnel", rankId: rank.id }).returning();
   await db.insert(assignments).values({ jobId: quoted.job.id, jobPositionId: quoted.positionId, userId: jordan.id, status: "signed_up", plannedStartAt: quoted.job.startAt, plannedEndAt: quoted.job.endAt });
   await seedApprovedW9(db, jordan.id, undefined, await drawableW9(COORD.quoteDeputy.name));
+
+  // An active deputy who worked two details yesterday and billed neither.
+  const [morgan] = await db.insert(users).values({ ...COORD.billForDeputy, emailVerified: true, role: "personnel", rankId: rank.id, mailingAddress: "8 Dune Rd, Pine Harbor, FL 32401" }).returning();
+  for (const [i, title] of [COORD.billForUsersJob, COORD.billForManageJob].entries()) {
+    const worked = await job({ vendorId: school.id, locationId: gym.id, title, startAt: at(-1, 8 + 5 * i), endAt: at(-1, 12 + 5 * i), rateCents: 6500 });
+    await db.insert(assignments).values({ jobId: worked.job.id, jobPositionId: worked.positionId, userId: morgan.id, status: "signed_up", plannedStartAt: worked.job.startAt, plannedEndAt: worked.job.endAt });
+  }
 
   // A deputy note and a flag request to review.
   await db.insert(deputyNotes).values({ vendorId: school.id, body: COORD.note, status: "pending", submittedBy: riley.id, submittedFromJobId: issued.job.id, submittedAt: at(-1, 8) });
