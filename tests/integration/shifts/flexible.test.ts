@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
-import { eq } from "drizzle-orm";
+import { asc, eq, like, sql } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
@@ -8,9 +10,12 @@ import type { Actor } from "@/domain/actor";
 import { eligibilityByPosition, signUp } from "@/domain/assignments/signup";
 import { getSettings, updateSettings } from "@/domain/settings/settings";
 import { shiftClashesFor } from "@/domain/shifts/clashes";
-import { personShift } from "@/domain/shifts/shifts";
+import { shiftChoices } from "@/domain/shifts/manage";
+import { personShift, shiftOptions } from "@/domain/shifts/shifts";
 
 const NOW = new Date("2035-01-02T15:00:00Z");
+/** A failed query refused by the named constraint (the database error is the query error's cause). */
+const refusedBy = (constraint: string) => ({ cause: expect.objectContaining({ constraint }) });
 
 describe("the built-in Flexible shift team and time", () => {
   const get = useTestDb();
@@ -45,14 +50,46 @@ describe("the built-in Flexible shift team and time", () => {
     expect(times).toEqual([expect.objectContaining({ label: "Flexible", startTime: null, endTime: null })]);
   });
 
+  test("the migration renames a team or time already named Flexible", async () => {
+    // Its data statements (the renames, then the two built-in rows), where an agency had its own "Flexible" of each,
+    // in a transaction undone afterwards.
+    const file = readFileSync(join(process.cwd(), "src/db/migrations/0071_flexible_shift.sql"), "utf8");
+    const undo = new Error("undo");
+    let teams: Array<{ name: string; flexible: boolean }> = [];
+    let times: Array<{ label: string; flexible: boolean }> = [];
+    await get()
+      .db.transaction(async (tx) => {
+        await tx.delete(shiftTeams).where(eq(shiftTeams.flexible, true));
+        await tx.delete(shiftTimes).where(eq(shiftTimes.flexible, true));
+        await tx.insert(shiftTeams).values({ name: "Flexible", cycle: "1", anchorDate: "2035-01-01" });
+        await tx.insert(shiftTimes).values({ label: "Flexible", startTime: "06:00", endTime: "18:00" });
+        const data = file.split("--> statement-breakpoint").filter((s) => /^(UPDATE|INSERT) /m.test(s));
+        for (const statement of data) await tx.execute(sql.raw(statement));
+        teams = await tx.select({ name: shiftTeams.name, flexible: shiftTeams.flexible }).from(shiftTeams).where(like(shiftTeams.name, "Flexible%")).orderBy(asc(shiftTeams.name));
+        times = await tx.select({ label: shiftTimes.label, flexible: shiftTimes.flexible }).from(shiftTimes).where(like(shiftTimes.label, "Flexible%")).orderBy(asc(shiftTimes.label));
+        throw undo;
+      })
+      .catch((e: unknown) => {
+        if (e !== undo) throw e;
+      });
+    expect(teams).toEqual([
+      { name: "Flexible", flexible: true },
+      { name: "Flexible (earlier)", flexible: false },
+    ]);
+    expect(times).toEqual([
+      { label: "Flexible", flexible: true },
+      { label: "Flexible (earlier)", flexible: false },
+    ]);
+  });
+
   test("a second flexible row is refused", async () => {
-    await expect(get().db.insert(shiftTeams).values({ name: "Flexible 2", cycle: null, anchorDate: null, flexible: true })).rejects.toThrow();
-    await expect(get().db.insert(shiftTimes).values({ label: "Flexible 2", startTime: null, endTime: null, flexible: true })).rejects.toThrow();
+    await expect(get().db.insert(shiftTeams).values({ name: "Flexible 2", cycle: null, anchorDate: null, flexible: true })).rejects.toMatchObject(refusedBy("shift_teams_one_flexible"));
+    await expect(get().db.insert(shiftTimes).values({ label: "Flexible 2", startTime: null, endTime: null, flexible: true })).rejects.toMatchObject(refusedBy("shift_times_one_flexible"));
   });
 
   test("a flexible row with a cycle is refused", async () => {
-    await expect(get().db.update(shiftTeams).set({ cycle: "1", anchorDate: "2035-01-01" }).where(eq(shiftTeams.id, flexTeam))).rejects.toThrow();
-    await expect(get().db.update(shiftTimes).set({ startTime: "06:00", endTime: "18:00" }).where(eq(shiftTimes.id, flexTime))).rejects.toThrow();
+    await expect(get().db.update(shiftTeams).set({ cycle: "1", anchorDate: "2035-01-01" }).where(eq(shiftTeams.id, flexTeam))).rejects.toMatchObject(refusedBy("shift_teams_cycle_check"));
+    await expect(get().db.update(shiftTimes).set({ startTime: "06:00", endTime: "18:00" }).where(eq(shiftTimes.id, flexTime))).rejects.toMatchObject(refusedBy("shift_times_flexible_check"));
   });
 
   test("personShift on flexible team and real time", async () => {
@@ -104,5 +141,29 @@ describe("the built-in Flexible shift team and time", () => {
     );
     expect(got.get(real.userId)).toHaveLength(1);
     expect(got.has(flexible.userId)).toBe(false);
+  });
+});
+
+describe("shift choices on an install with only the built-in Flexible rows", () => {
+  const get = useTestDb();
+
+  test("none are offered until the agency has a team and a shift time of its own, then Flexible comes last", async () => {
+    const { db } = get();
+    const none = { teams: [], times: [] };
+    expect(await db.transaction((tx) => shiftChoices(tx))).toEqual(none);
+    expect(await db.transaction((tx) => shiftOptions(tx))).toEqual(none);
+    await db.insert(shiftTeams).values({ name: "Alpha", cycle: "1", anchorDate: "2035-01-01" });
+    expect(await db.transaction((tx) => shiftOptions(tx))).toEqual(none);
+    await db.insert(shiftTimes).values({ label: "Days", startTime: "06:00", endTime: "18:00" });
+    const choices = await db.transaction((tx) => shiftChoices(tx));
+    expect([choices.teams.map((t) => t.name), choices.times.map((t) => t.label)]).toEqual([
+      ["Alpha", "Flexible"],
+      ["Days", "Flexible"],
+    ]);
+    const options = await db.transaction((tx) => shiftOptions(tx));
+    expect([options.teams.map((t) => t.name), options.times.map((t) => t.name)]).toEqual([
+      ["Alpha", "Flexible"],
+      ["Days", "Flexible"],
+    ]);
   });
 });

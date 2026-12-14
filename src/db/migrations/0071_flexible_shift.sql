@@ -14,8 +14,10 @@ ALTER TABLE "shift_times" ADD CONSTRAINT "shift_times_flexible_check" CHECK (("s
 ALTER TABLE "shift_times" ADD CONSTRAINT "shift_times_start_check" CHECK ("shift_times"."flexible" or "shift_times"."start_time" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');--> statement-breakpoint
 ALTER TABLE "shift_times" ADD CONSTRAINT "shift_times_end_check" CHECK ("shift_times"."flexible" or "shift_times"."end_time" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
 --> statement-breakpoint
--- The built-in Flexible team and time. A team already named exactly "Flexible" keeps its people under a new name.
+-- The built-in Flexible team and time. A team or time already named exactly "Flexible" keeps its people under a new name.
 UPDATE "shift_teams" SET "name" = 'Flexible (earlier)' WHERE "name" = 'Flexible';
+--> statement-breakpoint
+UPDATE "shift_times" SET "label" = 'Flexible (earlier)' WHERE "label" = 'Flexible';
 --> statement-breakpoint
 INSERT INTO "shift_teams" ("id", "name", "cycle", "anchor_date", "sort_order", "flexible") VALUES (gen_random_uuid()::text, 'Flexible', NULL, NULL, 0, true);
 --> statement-breakpoint
