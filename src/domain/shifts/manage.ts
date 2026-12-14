@@ -9,7 +9,7 @@ import { NotFoundError, ValidationError } from "../errors";
 import { agencyDateOnly } from "../time/agency-time";
 import { assertCanTouchRole } from "../users/users";
 import { endOpenShiftRequests } from "./shift-request-end";
-import { clockLabel, type TeamPattern } from "./shifts";
+import { clockLabel, shiftLabel, type TeamPattern } from "./shifts";
 
 /**
  * Management, Shift teams (coordinators and admins): the agency's shift teams and shift times, and which one each
@@ -105,7 +105,7 @@ export async function saveShiftTime(actor: Actor, tx: Tx, input: { id?: string; 
   if (input.id && !before) throw new NotFoundError("Shift time not found.");
   // A label left as the one made from the old hours is renewed from the new hours.
   const typed = input.label?.trim();
-  const generated = before && typed === shiftTimeLabel(before.startTime, before.endTime);
+  const generated = before?.startTime && before.endTime && typed === shiftTimeLabel(before.startTime, before.endTime);
   const label = (!generated && typed) || shiftTimeLabel(input.startTime, input.endTime);
   if (label.length > MAX_NAME) throw new ValidationError(`The label must be ${MAX_NAME} characters or fewer.`);
   const v = { label, startTime: input.startTime, endTime: input.endTime };
@@ -157,15 +157,15 @@ export async function shiftChoiceText(tx: Tx, s: ShiftChoice): Promise<string> {
   const [team] = await tx.select().from(shiftTeams).where(eq(shiftTeams.id, s.shiftTeamId!)).for("share");
   const [time] = await tx.select().from(shiftTimes).where(eq(shiftTimes.id, s.shiftTimeId!)).for("share");
   if (!team || !time) throw new ValidationError("Choose a team and a shift time from the lists.");
-  return `${team.name} ${time.label}`;
+  return shiftLabel(team, time);
 }
 
 /** The person's current shift as text, for a confirm step ("No shift" when on none). */
 export async function currentShiftText(tx: Tx, u: { shiftTeamId: string | null; shiftTimeId: string | null }): Promise<string> {
   if (!u.shiftTeamId || !u.shiftTimeId) return "No shift";
-  const [team] = await tx.select({ name: shiftTeams.name }).from(shiftTeams).where(eq(shiftTeams.id, u.shiftTeamId));
-  const [time] = await tx.select({ label: shiftTimes.label }).from(shiftTimes).where(eq(shiftTimes.id, u.shiftTimeId));
-  return team && time ? `${team.name} ${time.label}` : "No shift";
+  const [team] = await tx.select({ name: shiftTeams.name, flexible: shiftTeams.flexible }).from(shiftTeams).where(eq(shiftTeams.id, u.shiftTeamId));
+  const [time] = await tx.select({ label: shiftTimes.label, flexible: shiftTimes.flexible }).from(shiftTimes).where(eq(shiftTimes.id, u.shiftTimeId));
+  return team && time ? shiftLabel(team, time) : "No shift";
 }
 
 /** currentShiftText for many people at once (two queries whatever their number), by user id. */
@@ -173,13 +173,15 @@ export async function currentShiftTexts(tx: Tx, people: Array<{ id: string; shif
   const on = people.filter((p) => p.shiftTeamId && p.shiftTimeId);
   const teamIds = [...new Set(on.map((p) => p.shiftTeamId!))];
   const timeIds = [...new Set(on.map((p) => p.shiftTimeId!))];
-  const teams = new Map<string, string>(teamIds.length ? (await tx.select({ id: shiftTeams.id, name: shiftTeams.name }).from(shiftTeams).where(inArray(shiftTeams.id, teamIds))).map((t) => [t.id, t.name]) : []);
-  const times = new Map<string, string>(timeIds.length ? (await tx.select({ id: shiftTimes.id, label: shiftTimes.label }).from(shiftTimes).where(inArray(shiftTimes.id, timeIds))).map((t) => [t.id, t.label]) : []);
+  type Team = { name: string; flexible: boolean };
+  type Time = { label: string; flexible: boolean };
+  const teams = new Map<string, Team>(teamIds.length ? (await tx.select({ id: shiftTeams.id, name: shiftTeams.name, flexible: shiftTeams.flexible }).from(shiftTeams).where(inArray(shiftTeams.id, teamIds))).map((t) => [t.id, t]) : []);
+  const times = new Map<string, Time>(timeIds.length ? (await tx.select({ id: shiftTimes.id, label: shiftTimes.label, flexible: shiftTimes.flexible }).from(shiftTimes).where(inArray(shiftTimes.id, timeIds))).map((t) => [t.id, t]) : []);
   return new Map(
     people.map((p) => {
       const team = p.shiftTeamId ? teams.get(p.shiftTeamId) : undefined;
       const time = p.shiftTimeId ? times.get(p.shiftTimeId) : undefined;
-      return [p.id, team !== undefined && time !== undefined ? `${team} ${time}` : "No shift"];
+      return [p.id, team !== undefined && time !== undefined ? shiftLabel(team, time) : "No shift"];
     }),
   );
 }

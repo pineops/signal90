@@ -63,8 +63,8 @@ describe("shift teams and times in Management", () => {
     await expect(run((tx) => saveShiftTeam(coord, tx, { name: "Echo", cycle: "11a0", anchorDate: "2027-01-01" }))).rejects.toBeInstanceOf(ValidationError);
     await expect(run((tx) => saveShiftTeam(coord, tx, { name: "Echo", cycle: "0000", anchorDate: "2027-01-01" }))).rejects.toBeInstanceOf(ValidationError);
     const setup = await run((tx) => listShiftSetup(coord, tx));
-    expect(setup.teams.map((t) => t.name)).toEqual(["Alpha", "Charlie"]);
-    expect(setup.times.map((t) => t.label)).toEqual(["6 AM to 6 PM"]);
+    expect(setup.teams.filter((t) => !t.flexible).map((t) => t.name)).toEqual(["Alpha", "Charlie"]);
+    expect(setup.times.filter((t) => !t.flexible).map((t) => t.label)).toEqual(["6 AM to 6 PM"]);
   });
 
   test("the opposite team works exactly the first team's days off", () => {

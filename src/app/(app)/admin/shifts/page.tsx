@@ -23,8 +23,10 @@ export default async function ShiftTeamsPage() {
     const setup = await listShiftSetup(actor, tx);
     const byTeam = await tx.select({ id: users.shiftTeamId, n: count() }).from(users).groupBy(users.shiftTeamId);
     const byTime = await tx.select({ id: users.shiftTimeId, n: count() }).from(users).groupBy(users.shiftTimeId);
+    // The built-in Flexible team and time have no rotation or hours to edit; they are left out of these lists.
     return {
-      ...setup,
+      teams: setup.teams.flatMap((t) => (t.cycle && t.anchorDate ? [{ ...t, cycle: t.cycle, anchorDate: t.anchorDate }] : [])),
+      times: setup.times.flatMap((t) => (t.startTime && t.endTime ? [{ ...t, startTime: t.startTime, endTime: t.endTime }] : [])),
       rest: (await getSettings(tx)).shiftRestHours,
       onTeam: new Map(byTeam.map((r) => [r.id, r.n])),
       onTime: new Map(byTime.map((r) => [r.id, r.n])),

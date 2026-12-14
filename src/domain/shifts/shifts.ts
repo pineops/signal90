@@ -12,12 +12,13 @@ export const SHIFT_REQUEST_WAITING = "Your shift request is waiting for a coordi
 
 /**
  * The required-shift rule for a person (Sign-up, Require a shift to sign up): undefined when it does not apply (the
- * switch is off, or the agency has no shift team or no shift time), null when the person has a shift, else why not.
+ * switch is off, or the agency has no shift team or no shift time of its own; the built-in Flexible rows do not
+ * count), null when the person has a shift (Flexible included), else why not.
  */
 export async function missingShiftMessage(tx: Tx, userId: string, required: boolean, onShift: boolean, staff = false): Promise<string | null | undefined> {
   if (!required) return undefined;
-  const [team] = await tx.select({ id: shiftTeams.id }).from(shiftTeams).limit(1);
-  const [time] = await tx.select({ id: shiftTimes.id }).from(shiftTimes).limit(1);
+  const [team] = await tx.select({ id: shiftTeams.id }).from(shiftTeams).where(eq(shiftTeams.flexible, false)).limit(1);
+  const [time] = await tx.select({ id: shiftTimes.id }).from(shiftTimes).where(eq(shiftTimes.flexible, false)).limit(1);
   if (!team || !time) return undefined;
   if (onShift) return null;
   if (staff) return STAFF_SET_SHIFT_FIRST;
@@ -29,10 +30,16 @@ export async function missingShiftMessage(tx: Tx, userId: string, required: bool
 }
 export type ShiftClock = { startTime: string; endTime: string };
 
-/** The agency's teams and shift times as choices, for a deputy's shift request (names only). */
+/** The agency's teams and shift times as choices, for a deputy's shift request (names only), Flexible last. */
 export async function shiftOptions(tx: Tx): Promise<{ teams: Array<{ id: string; name: string }>; times: Array<{ id: string; name: string }> }> {
-  const teams = await tx.select({ id: shiftTeams.id, name: shiftTeams.name }).from(shiftTeams).orderBy(asc(shiftTeams.sortOrder), asc(shiftTeams.name));
-  const times = await tx.select({ id: shiftTimes.id, name: shiftTimes.label }).from(shiftTimes).orderBy(asc(shiftTimes.sortOrder), asc(shiftTimes.startTime), asc(shiftTimes.endTime));
+  const teams = await tx
+    .select({ id: shiftTeams.id, name: shiftTeams.name })
+    .from(shiftTeams)
+    .orderBy(asc(shiftTeams.flexible), asc(shiftTeams.sortOrder), asc(shiftTeams.name));
+  const times = await tx
+    .select({ id: shiftTimes.id, name: shiftTimes.label })
+    .from(shiftTimes)
+    .orderBy(asc(shiftTimes.flexible), asc(shiftTimes.sortOrder), asc(shiftTimes.startTime), asc(shiftTimes.endTime));
   return { teams, times };
 }
 
@@ -62,7 +69,24 @@ export function clockLabel(hhmm: string): string {
   return m === 0 ? `${hour} ${half}` : `${hour}:${String(m).padStart(2, "0")} ${half}`;
 }
 
-export type PersonShift = { label: string; teamName: string; timeLabel: string; team: TeamPattern; time: ShiftClock };
+/**
+ * A shift as text: "Alpha 6 AM to 6 PM"; with one half Flexible, the other half with it ("Alpha, Flexible",
+ * "Flexible, 6 AM to 6 PM"); both Flexible, "Flexible".
+ */
+export function shiftLabel(team: { name: string; flexible: boolean }, time: { label: string; flexible: boolean }): string {
+  if (team.flexible && time.flexible) return team.name;
+  if (team.flexible || time.flexible) return `${team.name}, ${time.label}`;
+  return `${team.name} ${time.label}`;
+}
+
+/**
+ * The person's agency shift. `flexible` when the team or the time is the built-in Flexible one: Signal 90 cannot tell
+ * when they are on duty, so there is no pattern or clock (and no shift or rest check).
+ */
+export type PersonShift = { label: string; teamName: string; timeLabel: string } & (
+  | { flexible: true; team: null; time: null }
+  | { flexible: false; team: TeamPattern; time: ShiftClock }
+);
 
 /** The agency shift a coordinator put the person on ("Alpha 6 AM to 6 PM"), or null when they are on none. */
 export async function personShift(tx: Tx, userId: string): Promise<PersonShift | null> {
@@ -73,11 +97,16 @@ export async function personShift(tx: Tx, userId: string): Promise<PersonShift |
     .innerJoin(shiftTimes, eq(users.shiftTimeId, shiftTimes.id))
     .where(eq(users.id, userId));
   if (!row) return null;
+  const { team, time } = row;
+  const named = { label: shiftLabel(team, time), teamName: team.name, timeLabel: time.label };
+  // The check constraints keep the rotation and hours set on every row that is not flexible.
+  if (team.flexible || time.flexible || !team.cycle || !team.anchorDate || !time.startTime || !time.endTime) {
+    return { ...named, flexible: true, team: null, time: null };
+  }
   return {
-    label: `${row.team.name} ${row.time.label}`,
-    teamName: row.team.name,
-    timeLabel: row.time.label,
-    team: { cycle: row.team.cycle, anchorDate: row.team.anchorDate },
-    time: { startTime: row.time.startTime, endTime: row.time.endTime },
+    ...named,
+    flexible: false,
+    team: { cycle: team.cycle, anchorDate: team.anchorDate },
+    time: { startTime: time.startTime, endTime: time.endTime },
   };
 }

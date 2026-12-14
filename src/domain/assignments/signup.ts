@@ -306,9 +306,10 @@ export async function buildContext(tx: Tx, a: ContextArgs): Promise<EligibilityC
   if (settings.capHoursMode === "details_plus_schedule") existing.push(...(await scheduleShiftsForCaps(tx, a.userId, lo, hi)));
   const seasonRows = await tx.select().from(seasons);
   // The agency shift a coordinator set, with its shifts from a day before the detail to a day after it plus the rest.
+  // A Flexible shift has no hours, so it has no shift or rest check.
   const assigned = await personShift(tx, a.userId);
   const restHours = settings.shiftRestHours;
-  const shift = assigned
+  const shift = assigned && !assigned.flexible
     ? {
         label: assigned.label,
         intervals: shiftIntervals(
