@@ -46,8 +46,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -75,8 +75,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -96,8 +96,8 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -114,8 +114,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -133,7 +133,7 @@ jobs:
           echo "veraPDF exit status $status: $passed of $total PDFs pass PDF/UA-1."
           [ "$total" -gt 0 ] && [ "$passed" -eq "$total" ]
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pdf-samples
           path: |
@@ -164,7 +164,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -239,8 +239,8 @@ jobs:
       matrix:
         shard: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.specs != '' && '[1]' || '[1, 2, 3]') }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -260,14 +260,14 @@ jobs:
           cat .local-preview/e2e-all/*/summary.txt 2>/dev/null | sed -n 's/^Failed ([0-9]*): //p' | tail -n 1 > .local-preview/e2e-shard/failed.txt
           exit $code
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-failed-${{ matrix.shard }}
           path: .local-preview/e2e-shard/failed.txt
           retention-days: 1
           overwrite: true
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-results-${{ matrix.shard }}
           path: .local-preview/e2e-all
@@ -284,7 +284,7 @@ jobs:
       failed: ${{ steps.failed.outputs.failed }}
     steps:
       # A shard that stopped before its specs ran has no list; the nightly issue then points to the run.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: e2e-failed-*
@@ -350,8 +350,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -366,7 +366,7 @@ jobs:
           if [ -n "$CHAPTERS" ]; then scripts/capture-local.sh --only $CHAPTERS; else scripts/capture-local.sh; fi
       - name: Build the PDFs
         run: npx tsx --tsconfig tsconfig.node.json scripts/build-manuals.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: manuals
           path: |
