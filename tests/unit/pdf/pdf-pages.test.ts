@@ -1,4 +1,7 @@
-import { expect, test } from "vitest";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, vi } from "vitest";
 import PDFDocument from "pdfkit";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { pdfPageImages } from "@/lib/pdf/pdf-pages";
@@ -45,3 +48,36 @@ test("an embedded image too large to decode safely is left out of the page", asy
   const [r, g, b] = check.getImageData(Math.floor(drawn.width / 2), Math.floor(drawn.height / 2), 1, 1).data;
   expect([r, g, b]).toEqual([255, 255, 255]);
 }, 60_000);
+
+test("pdfjs's standard fonts are found from the working folder at the time of the call, not when the module loaded", async () => {
+  const home = process.cwd();
+  const elsewhere = mkdtempSync(join(tmpdir(), "s90-cwd-"));
+  const fontFolders: string[] = [];
+  vi.resetModules();
+  vi.doMock("pdfjs-dist/legacy/build/pdf.mjs", async (original) => {
+    const pdfjs = await original<typeof import("pdfjs-dist/legacy/build/pdf.mjs")>();
+    return {
+      ...pdfjs,
+      getDocument: (o: Parameters<typeof pdfjs.getDocument>[0]) => {
+        fontFolders.push(String((o as { standardFontDataUrl?: string }).standardFontDataUrl));
+        return pdfjs.getDocument(o);
+      },
+    };
+  });
+  try {
+    // Loaded from another folder, then called from the app's own.
+    process.chdir(elsewhere);
+    const { pdfPageImages: fresh } = await import("@/lib/pdf/pdf-pages");
+    process.chdir(home);
+    const pdf = await pdfOf("LETTER", (doc) => doc.font("Helvetica").text("Standard font", 72, 72));
+    expect(await fresh(pdf)).toHaveLength(1);
+    expect(fontFolders).toHaveLength(1);
+    expect(fontFolders[0].startsWith(home)).toBe(true);
+    expect(existsSync(join(fontFolders[0], "LiberationSans-Regular.ttf"))).toBe(true);
+  } finally {
+    process.chdir(home);
+    vi.doUnmock("pdfjs-dist/legacy/build/pdf.mjs");
+    vi.resetModules();
+    rmSync(elsewhere, { recursive: true, force: true });
+  }
+}, 30_000);
