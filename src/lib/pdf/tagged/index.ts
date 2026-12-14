@@ -617,15 +617,16 @@ export class TaggedPdf {
     const lines: string[] = [];
     for (const paragraph of text.split("\n")) {
       let line = "";
-      // The run of spaces before a word is kept inside a line ("A  B" stays two spaces), and dropped where it breaks.
+      // The run of spaces before a word is kept inside a line ("A  B" stays two spaces). Where a line breaks in it, one
+      // space is the break and the rest start the next line, so "A  B" and "A B" still differ there.
       for (const { gap, word } of spacedWords(paragraph)) {
         const next = line ? `${line}${gap}${word}` : word;
         if (fits(next)) {
           line = next;
           continue;
         }
+        const pieces = this.breakWord(line ? `${gap.slice(1)}${word}` : word, fits);
         if (line) lines.push(line);
-        const pieces = this.breakWord(word, fits);
         line = pieces.pop()!;
         lines.push(...pieces);
       }

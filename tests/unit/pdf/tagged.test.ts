@@ -344,6 +344,18 @@ test("repeated spaces inside a cell are drawn as they are, so two values that di
   expect(before.width - after.width).toBeCloseTo(10 * 0.278, 0);
 });
 
+test("a line that breaks inside a run of spaces drops only one, so two values that differ by them still differ", async () => {
+  const pdf = sample();
+  // A column narrow enough that each value breaks at its gap: "Dana" on one line, "Whitaker" on the next.
+  pdf.table({ columns: [{ label: "Field", weight: 10 }, { label: "Value", weight: 1 }], rows: [["Before", "Dana  Whitaker"], ["After", "Dana Whitaker"]] });
+  const items = (await drawnText(await pdf.toBuffer(), 1)).filter((t) => t.str.includes("Whitaker")).sort((a, b) => b.y - a.y);
+  expect(items).toHaveLength(2);
+  expect(items.every((t) => !t.str.includes("Dana"))).toBe(true);
+  // The second space starts the next line, so "Whitaker" ends one space further right; a single space adds nothing.
+  const [before, after] = items;
+  expect(before.x + before.width - (after.x + after.width)).toBeCloseTo(10 * 0.278, 0);
+});
+
 test("a 10,000-character word with no break point is cut into lines in well under a second", async () => {
   const word = "A1b2C3d4E5".repeat(1000);
   const pdf = sample();
