@@ -229,6 +229,22 @@ describe("renderInvoicePdf", () => {
     expect(lines.indexOf("P ED-000042")).toBeGreaterThan(lines.findIndex((l) => l.startsWith("P Billed to Line 1")));
   });
 
+  test("an agency header tall enough to push the title to page 2 takes the number and date with it", async () => {
+    // 52 address lines end the header just above the bottom margin, with no room left for the title.
+    const address = Array.from({ length: 52 }, (_, i) => `Floor ${i + 1}`).join("\n");
+    const pdf = await renderInvoicePdf(data({ agency: { ...data().agency, sheriffName: "", phone: "", website: "", address } }));
+    const first = await drawnText(pdf, 1);
+    const second = await drawnText(pdf, 2);
+    expect(first.some((t) => t.str === "Floor 52")).toBe(true);
+    const title = second.find((t) => t.str === "Invoice");
+    expect(title).toBeDefined();
+    const number = second.find((t) => t.str === "ED-000042");
+    expect(number).toBeDefined();
+    expect(Math.abs(number!.y + number!.height - (title!.y + title!.height))).toBeLessThan(12);
+    expect(second.some((t) => t.str.startsWith("Issued "))).toBe(true);
+    expect(first.some((t) => t.str === "ED-000042" || t.str.startsWith("Issued "))).toBe(false);
+  });
+
   test("in training the band's line is drawn once on the first page, so copying or extracting it gives it once", async () => {
     const pdf = await runInMode("training", () => renderInvoicePdf(data()));
     expect((await text(pdf)).match(/TRAINING: practice data only\. This is not a real record\./g)).toHaveLength(1);

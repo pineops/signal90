@@ -167,6 +167,8 @@ export function titleRow(pdf: TaggedPdf, level: 1 | 2, title: string, vendor: st
   pdf.artifact((doc) => {
     for (const [text, s] of right) widest = Math.max(widest, doc.font(s?.font ?? "regular").fontSize(10).widthOfString(drawable(text, s?.font ?? "regular")));
   });
+  // A tall header can leave no room for the title: move to the next page first, so the right column goes with it.
+  pdf.indented(0, () => pdf.keepHeading(level, title, { size: 20 }), widest + 12);
   const top = pdf.y;
   const page = pdf.page;
   pdf.indented(0, () => {

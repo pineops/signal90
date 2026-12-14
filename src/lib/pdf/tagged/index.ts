@@ -437,6 +437,15 @@ export class TaggedPdf {
     this.within(role, {}, body);
   }
 
+  /**
+   * Starts a new page now if heading() would, so a caller can note the page and y the heading will be drawn at. After
+   * it, heading() with the same arguments and width does not break.
+   */
+  keepHeading(level: 1 | 2 | 3 | 4, text: string, s?: TextStyle): void {
+    const st = style({ font: "bold", size: HEADING_SIZE[level], ...s });
+    this.keepWithNext(st.spaceBefore + this.measure(this.shown(text, st), st, this.width) + AFTER_HEADING);
+  }
+
   /** Starts a new page when less than `height` points remain on this one. */
   keepWithNext(height: number): void {
     if (this.doc.y + height > this.maxY() && this.doc.y > this.doc.page.margins.top + this.laterTop) this.newPage();
