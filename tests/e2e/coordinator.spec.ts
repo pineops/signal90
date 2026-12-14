@@ -849,3 +849,25 @@ test("a coordinator bills for an active deputy from their Users page and from a 
   expect(told.map((t) => t.title).sort()).toEqual(numbers.map((n) => `A coordinator billed #${n} for you`).sort());
   expect(await rows("select 1 from invoice_events e join invoices i on i.id = e.invoice_id where i.payee_user_id = $1 and e.event = 'billed_for' and not e.vendor_visible", [id])).toHaveLength(2);
 });
+
+test("a coordinator changes a deputy's sign-in email from their Users page, and a new invite goes to it", async ({ page, context }) => {
+  const tag = Date.now();
+  const [deputy] = await rows<{ id: string }>("insert into users (id, name, email, role) values (gen_random_uuid()::text, $1, $2, 'personnel') returning id", [`Avery Misspelt ${tag}`, `avery.misspelt.${tag}@e2e.test`]);
+  const fixed = `avery.${tag}@e2e.test`;
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto(`/admin/users/${deputy.id}`);
+
+  await page.getByRole("button", { name: "Change email" }).click();
+  const form = page.getByRole("form", { name: "Change email" });
+  await form.getByLabel("New email").fill(` Avery.${tag}@E2E.test `);
+  await expect(form.getByRole("checkbox", { name: /Send a new invite/ })).toBeChecked();
+  await form.getByRole("button", { name: "Continue" }).click();
+  const confirm = page.getByRole("group", { name: "Confirm the new email" });
+  await expect(confirm).toContainText(`from avery.misspelt.${tag}@e2e.test to ${fixed}?`);
+  await confirm.getByRole("button", { name: "Change email" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Invite sent" })).toContainText(`Invite sent to ${fixed}.`);
+  await expect(page.getByRole("link", { name: fixed })).toBeVisible();
+  expect(await rows("select 1 from invites where user_id = $1 and used_at is null and expires_at > now()", [deputy.id])).toHaveLength(1);
+});

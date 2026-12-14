@@ -625,6 +625,14 @@ export const routes = define({
     description: "The standard reset email. Refused for a turned-off account; admins only for an admin account; limited per account like Forgot password. Audited.",
     response: ok,
   },
+  "POST /users/{id}/email": {
+    tag: "Users",
+    summary: "Change someone's sign-in email",
+    description:
+      "Coordinators and admins; only admins change an admin's, and nobody their own: otherwise 403. The address is trimmed and lowercased, and one another account has is 400. Every invite and password reset link already sent stops working. Someone who never set a password gets a new invite at the new address unless `sendInvite` is false; someone with a password is told at the old and the new address. Every sign-in of the account ends. Audited.",
+    body: z.object({ email: text, sendInvite: z.boolean().default(true) }),
+    response: record("The user."),
+  },
   "POST /users/{id}/sign-out": {
     tag: "Users",
     summary: "Sign someone out everywhere",

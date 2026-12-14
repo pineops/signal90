@@ -46,6 +46,8 @@ export const PLACEHOLDERS = {
   "invite.link": { label: "Account setup link", sample: "https://signal90.example.org/accept-invite?token=sample", link: true },
   "reset.link": { label: "Password reset link", sample: "https://signal90.example.org/reset-password?token=sample", link: true },
   "email.route": { label: "How email goes out", sample: "the email server mail.example.org" },
+  "email.old": { label: "Old sign-in email", sample: "jordan.old@example.org" },
+  "email.new": { label: "New sign-in email", sample: "jordan@example.org" },
 } as const satisfies Record<string, { label: string; sample: string; link?: true }>;
 
 export type PlaceholderKey = keyof typeof PLACEHOLDERS;

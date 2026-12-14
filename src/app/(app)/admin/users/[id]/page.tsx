@@ -38,6 +38,9 @@ import type { Role } from "@/domain/actor";
 import { actsAsDeputyOnOwnRecord, isAgencyStaff } from "@/domain/auth/roles";
 import { ASSISTANT_ACCOUNTS } from "@/domain/users/users";
 import { HireDateCard, ShiftCard } from "./ShiftHireDateCards";
+import { EmailChangeForm } from "./EmailChangeForm";
+import { hasPassword } from "@/domain/auth/invites";
+import { mayChangeEmail } from "@/domain/users/email-change";
 
 
 /** "Deactivated on Nov 25, 2026 by Pat Lee: Moved away. Last day Nov 20, 2026." */
@@ -155,8 +158,9 @@ function LeftOpenWork({ rec }: Readonly<{ rec: UserRec }>) {
 /**
  * The account's facts and status, with the edit form for those who may change it. `own`: no Rank (owner decision 10).
  * `addressLocked`: their own address while the agency keeps addresses to coordinators and admins, as on Profile.
+ * `emailChange`: set when the viewer may change the sign-in email (mayChangeEmail), with whether they set a password.
  */
-function AccountCard({ rec, ranks, roleChoices, own, addressLocked }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; roleChoices: Role[]; own: boolean; addressLocked: boolean }>) {
+function AccountCard({ rec, ranks, roleChoices, own, addressLocked, emailChange }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; roleChoices: Role[]; own: boolean; addressLocked: boolean; emailChange: { hasPassword: boolean } | null }>) {
   const u = rec.user;
   const status = accountStatus(rec);
   return (
@@ -188,6 +192,7 @@ function AccountCard({ rec, ranks, roleChoices, own, addressLocked }: Readonly<{
       />
       {rec.canChange && u.active && !addressLocked ? <EditMailingAddress userId={u.id} mailingAddress={u.mailingAddress ?? ""} /> : null}
       {addressLocked ? <OwnRequestNote text="Your coordinator manages your mailing address. It prints on your invoices." /> : null}
+      {emailChange && u.active ? <EmailChangeForm userId={u.id} name={u.name} email={u.email} hasPassword={emailChange.hasPassword} /> : null}
       {rec.canChange && u.active ? (
         <EditAccount
           userId={u.id}
@@ -304,14 +309,15 @@ export default async function UserPage({ params }: Readonly<Props>) {
         request: await ownOpenShiftRequest(tx, id),
       };
       const hireRequest = await ownOpenHireDateRequest(tx, id);
-      return { rec, apiKeys, w9, w9mode, addressSelfEdit: settings.staffAddressSelfEdit, vendorList, managed, shift, hireRequest, ranks: (await listRanks(tx)).filter((r) => r.active), flags: (await listQualifications(actor, tx)).filter((f) => f.active) };
+      const emailChange = mayChangeEmail(actor, rec.user) ? { hasPassword: await hasPassword(tx, id) } : null;
+      return { rec, apiKeys, emailChange, w9, w9mode, addressSelfEdit: settings.staffAddressSelfEdit, vendorList, managed, shift, hireRequest, ranks: (await listRanks(tx)).filter((r) => r.active), flags: (await listQualifications(actor, tx)).filter((f) => f.active) };
     } catch (e) {
       if (e instanceof NotFoundError) return null;
       throw e;
     }
   });
   if (!data || data.rec.user.role === "vendor") notFound();
-  const { rec, apiKeys, ranks, flags, w9, w9mode, addressSelfEdit, vendorList, managed, shift, hireRequest } = data;
+  const { rec, apiKeys, emailChange, ranks, flags, w9, w9mode, addressSelfEdit, vendorList, managed, shift, hireRequest } = data;
   const u = rec.user;
   // An assistant coordinator's own shift, date of hire, rank, flags and W-9 are someone else's to change (owner decision 10).
   const own = actsAsDeputyOnOwnRecord(actor.role) && u.id === actor.userId;
@@ -328,7 +334,7 @@ export default async function UserPage({ params }: Readonly<Props>) {
       {u.id === actor.userId ? null : <ActiveUnbilled rec={rec} />}
       <div className="grid items-start gap-4.5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-4.5">
-          <AccountCard rec={rec} ranks={ranks} roleChoices={roleChoices(actor.role)} own={own} addressLocked={own && !addressSelfEdit} />
+          <AccountCard rec={rec} ranks={ranks} roleChoices={roleChoices(actor.role)} own={own} addressLocked={own && !addressSelfEdit} emailChange={emailChange} />
           <FlagsCard rec={rec} flags={flags} own={own} />
           <ShiftCard rec={rec} shift={shift} own={own} setsShifts={isAgencyStaff(actor.role)} />
           <HireDateCard rec={rec} request={hireRequest} today={agencyDayKey(now)} now={now} own={own} />

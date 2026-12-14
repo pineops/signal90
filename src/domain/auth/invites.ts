@@ -24,7 +24,7 @@ function hashToken(token: string): string {
 }
 
 /** Whether the account has set a password (by an invite or a reset link). An invite never replaces one. */
-async function hasPassword(tx: Tx, userId: string): Promise<boolean> {
+export async function hasPassword(tx: Tx, userId: string): Promise<boolean> {
   const [acct] = await tx
     .select({ password: accounts.password })
     .from(accounts)

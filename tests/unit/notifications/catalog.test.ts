@@ -28,6 +28,8 @@ const SEND_SITES: Array<{ file: string; call: string; key: CatalogKey | "notify"
   { file: "src/domain/auth/invites.ts", call: "queueEmail(", key: "auth.invite" },
   // Reset password on a person's page (staff): the standard reset email.
   { file: "src/domain/users/staff-access.ts", call: "queueEmail(", key: "auth.password_reset" },
+  // A staff change of someone's sign-in email: the notice to the old and the new address.
+  { file: "src/domain/users/email-change.ts", call: "queueEmail(", key: "auth.email_changed" },
   { file: "src/domain/invoices/batch.ts", call: "queueInvoiceBatchJob(", key: "invoice.delivery" },
   { file: "src/domain/invoices/batch.ts", call: "getEmailSender().send(", key: "invoice.delivery" },
   { file: "src/domain/invoices/email.ts", call: "queueInvoiceJob(", key: "invoice.delivery" },
@@ -108,7 +110,7 @@ describe("notification catalog", () => {
       .filter(([, e]) => e.locked)
       .map(([k]) => k)
       .sort(byText);
-    expect(locked).toEqual(["auth.invite", "auth.password_reset", "auth.sign_in_code", "invoice.delivery", "server.backup_overdue", "server.disk_low", "settings.email_replaced", "settings.test_email"]);
+    expect(locked).toEqual(["auth.email_changed", "auth.invite", "auth.password_reset", "auth.sign_in_code", "invoice.delivery", "server.backup_overdue", "server.disk_low", "settings.email_replaced", "settings.test_email"]);
     expect(agencyChannelsProblem({ "auth.sign_in_code": { personnel: { email: false } } })).toMatch(/cannot be turned off/);
     expect(agencyChannelsProblem({ "invoice.delivery": { vendor: { email: false } } })).toMatch(/This email is the invoice/);
     // Even a stored off is ignored for a locked type.

@@ -33,6 +33,7 @@ type EmailOnlyKey =
   | "auth.sign_in_code"
   | "auth.invite"
   | "auth.password_reset"
+  | "auth.email_changed"
   | "settings.test_email"
   | "invoice.delivery"
   | "invoice.vendor_payment_reminder"
@@ -202,6 +203,14 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
   "auth.sign_in_code": { category: "Account", label: "Sign-in code", description: "The 6-digit code emailed at each sign-in.", groups: ALL, emailOnly: true, locked: "Needed to sign in." },
   "auth.invite": { category: "Account", label: "Invitation", description: "The link to set up a new account.", groups: ALL, emailOnly: true, locked: "Needed to set up an account." },
   "auth.password_reset": { category: "Account", label: "Password reset", description: "The link to choose a new password, sent when someone asks for it.", groups: ALL, emailOnly: true, locked: "Needed to get back into an account." },
+  "auth.email_changed": {
+    category: "Account",
+    label: "Sign-in email changed",
+    description: "A coordinator or admin changes the person's sign-in email. Goes to the old and the new address, once they have set a password.",
+    groups: ALL,
+    emailOnly: true,
+    locked: "Tells the person their sign-in changed.",
+  },
   "settings.email_replaced": {
     category: "Account",
     label: "Email server replaced",

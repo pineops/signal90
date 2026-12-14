@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { qualifications, ranks as ranksTable } from "@/db/schema";
 import type { Role } from "@/domain/actor";
-import { createInvite } from "@/domain/auth/invites";
+import { createInvite, hasPassword } from "@/domain/auth/invites";
 import { assertCan } from "@/domain/auth/policy";
 import { createSeason, deleteSeason, updateSeason } from "@/domain/caps/seasons";
 import { ValidationError } from "@/domain/errors";
@@ -49,6 +49,7 @@ import { changeThroughReview, decideAccessReviewItem, keepAccessReviewItems, pla
 import { liftSuspension, suspendUser } from "@/domain/users/suspension";
 import { writeOffDetail, type DepartureChecklist } from "@/domain/users/departure";
 import { createUser, deactivateUser, departureChecklist, getUserOrThrow, reactivateUser, updateUser } from "@/domain/users/users";
+import { changeUserEmail } from "@/domain/users/email-change";
 import { reviewW9 } from "@/domain/w9/w9";
 import { setManagedVendors } from "@/domain/vendors/managers";
 import { createW9Request } from "@/domain/w9/requests";
@@ -105,6 +106,15 @@ export async function updateUserAction(input: Omit<UserFields, "email" | "rankId
     const rankId = input.rankId === undefined ? undefined : blank(input.rankId);
     await updateUser(actor, tx, input.id, { name: input.name, phone: blank(input.phone), role: input.role, rankId, badgeNumber: blank(input.badgeNumber) });
     return { ok: true, message: "Account saved." };
+  });
+}
+
+/** Changes someone's sign-in email; `sendInvite` counts only for someone who never set a password. */
+export async function changeEmailAction(input: { id: string; email: string; sendInvite: boolean }): Promise<ActionResult> {
+  return agencyAct(async (actor, tx) => {
+    const u = await changeUserEmail(actor, tx, input.id, { email: input.email, sendInvite: input.sendInvite });
+    if (await hasPassword(tx, u.id)) return { ok: true, message: "Sign-in email changed and they were signed out everywhere. The old and the new address were both told." };
+    return { ok: true, message: input.sendInvite ? `Sign-in email changed. Invite sent to ${u.email}.` : "Sign-in email changed. No invite was sent." };
   });
 }
 

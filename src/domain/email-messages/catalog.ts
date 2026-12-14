@@ -96,6 +96,16 @@ const SPECIAL = {
     required: [{ key: "reset.link", message: "The password reset link must stay in this message." }],
     adminOnly: true,
   },
+  "auth.email_changed": {
+    group: "Sign-in and account",
+    label: "Sign-in email changed",
+    who: "The account holder, at the old and the new address",
+    when: CATALOG["auth.email_changed"].description,
+    subject: "Your Signal 90 sign-in email changed",
+    body: "Staff at {{agency.name}} changed the email address you use to sign in to Signal 90 from {{email.old}} to {{email.new}}.\n\nYou have been signed out. Sign in again with the new address and your password. Sign-in codes now go to the new address.\n\nIf you did not expect this change, tell a coordinator at {{agency.name}} right away.",
+    placeholders: ["agency.name", "email.old", "email.new"],
+    adminOnly: true,
+  },
   "settings.test_email": {
     group: "Sign-in and account",
     label: "Test email",
