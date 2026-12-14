@@ -25,19 +25,18 @@ export function fontBytes(name: FontName): Buffer {
 }
 
 /**
- * A document used only to open the fonts, made on first use. The glyph check reads each font through pdfkit, as pdfkit
- * draws it: loading pdfkit's fontkit by path (createRequire) breaks under the production bundler, which rewrites the
- * path into a module id.
+ * Each font opened once, for the glyph check, in a document made only for that and ended at once. The glyph check reads
+ * each font through pdfkit, as pdfkit draws it: loading pdfkit's fontkit by path (createRequire) breaks under the
+ * production bundler, which rewrites the path into a module id.
  */
-let opener: PDFKit.PDFDocument | null = null;
-
 function glyphs(name: FontName): Font {
   let f = parsed.get(name);
   if (!f) {
-    opener ??= new PDFDocument({ font: null as unknown as string });
+    const opener = new PDFDocument({ font: null as unknown as string });
     opener.font(fontBytes(name));
     // pdfkit is pinned at exactly 0.20.1: its current font (_font, an EmbeddedFont) holds the fontkit Font it opened in .font.
     f = (opener as unknown as { _font: { font: Font } })._font.font;
+    opener.end();
     parsed.set(name, f);
   }
   return f;
