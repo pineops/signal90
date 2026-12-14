@@ -74,6 +74,7 @@ type ElementOptions = { alt?: string; actual?: string; bbox?: [number, number, n
 
 const BASE: Required<TextStyle> = { font: "regular", size: 10, color: "#111111", align: "left", lineGap: 0, spaceBefore: 0, spaceAfter: 0, upper: false };
 const HEADING_SIZE = { 1: 20, 2: 13, 3: 11, 4: 10 } as const;
+type HeadingLevel = keyof typeof HEADING_SIZE;
 /** Room kept below a heading so it is never the last thing on a page. */
 const AFTER_HEADING = 40;
 /** Table cells: space between columns and above and below the text. */
@@ -219,7 +220,7 @@ export class TaggedPdf {
     return this.doc.page.margins.left + this.indent;
   }
 
-  heading(level: 1 | 2 | 3 | 4, text: string, s?: TextStyle): void {
+  heading(level: HeadingLevel, text: string, s?: TextStyle): void {
     const st = style({ font: "bold", size: HEADING_SIZE[level], ...s });
     this.doc.y += st.spaceBefore;
     this.keepWithNext(this.measure(this.shown(text, st), st, this.width) + AFTER_HEADING);
@@ -231,7 +232,7 @@ export class TaggedPdf {
    * A heading with a second text at the right end of the same line (a date beside a title). Both are drawn in the one
    * heading element, so a reader of headings hears both. The aside is regular unless `asideStyle` says otherwise.
    */
-  headingWithAside(level: 1 | 2 | 3 | 4, text: string, aside: string, s?: TextStyle, asideStyle?: TextStyle): void {
+  headingWithAside(level: HeadingLevel, text: string, aside: string, s?: TextStyle, asideStyle?: TextStyle): void {
     const st = style({ font: "bold", size: HEADING_SIZE[level], ...s });
     const as = style({ ...st, font: "regular", ...asideStyle });
     this.apply(as);
@@ -441,7 +442,7 @@ export class TaggedPdf {
    * Starts a new page now if heading() would, so a caller can note the page and y the heading will be drawn at. After
    * it, heading() with the same arguments and width does not break.
    */
-  keepHeading(level: 1 | 2 | 3 | 4, text: string, s?: TextStyle): void {
+  keepHeading(level: HeadingLevel, text: string, s?: TextStyle): void {
     const st = style({ font: "bold", size: HEADING_SIZE[level], ...s });
     this.keepWithNext(st.spaceBefore + this.measure(this.shown(text, st), st, this.width) + AFTER_HEADING);
   }
