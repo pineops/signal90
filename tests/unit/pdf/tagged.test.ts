@@ -188,7 +188,7 @@ test("text drawn with ? where the font has no glyph is read as the original, in 
   const buffer = await pdf.toBuffer();
   const tree = await readStructure(buffer);
   const lines = flat(tree);
-  for (const line of [`H2 ${vendor}`, `P Billed to ${vendor}`, `P Vendor: ${vendor}`, `H3 ${vendor} Dec 4, 2026`, `TD ${vendor}`]) expect(lines).toContain(line);
+  for (const line of [`H2 ${vendor}`, `P Billed to ${vendor}`, "P Vendor:", `Span ${vendor}`, `H3 ${vendor} Dec 4, 2026`, `TD ${vendor}`]) expect(lines).toContain(line);
   // What the font can draw carries no ActualText: it is read from the page as it is.
   const plain = (node: StructNode): StructNode[] => [node, ...node.children.flatMap(plain)];
   expect(plain(tree).find((n) => n.text === "Drawn as written.")?.alt).toBeUndefined();
@@ -483,4 +483,31 @@ test("a callout is one paragraph in a filled box, and the text after it starts j
   const [last, before] = [...inBox].sort((a, b) => a.y - b.y);
   const pitch = before.y - last.y;
   expect(items.find((t) => t.str === "After")!.y).toBeCloseTo(last.y - pitch - (8 + 6), 0);
+});
+
+test("in a paragraph of runs only a run drawn with ? carries ActualText, so a link beside it is still read as a link", async () => {
+  const vendor = "湖畔イベント株式会社";
+  const pdf = sample();
+  pdf.paragraph([{ text: "Billed to " }, { text: vendor }, { text: ", see " }, { text: "the guide", link: "https://example.test/guide" }, { text: "." }]);
+  pdf.paragraph([{ text: "Map: " }, { text: `${vendor} map`, link: "https://example.test/map" }]);
+  const buffer = await pdf.toBuffer();
+  const objs = [...objects(buffer).values()];
+  // A P's ActualText would stand for everything in it, its Link included.
+  expect(objs.filter((o) => /\/S \/P\n/.test(o))).toHaveLength(2);
+  expect(objs.filter((o) => /\/S \/P\n/.test(o) && o.includes("/ActualText"))).toEqual([]);
+  expect(objs.filter((o) => /\/S \/Link\n/.test(o) && o.includes("/ActualText"))).toHaveLength(1);
+  const tree = await readStructure(buffer);
+  const [first, second] = tree.children.filter((n) => n.role === "P");
+  expect(flat(first)).toEqual(["P Billed to, see.", `Span ${vendor}`, "Link the guide"]);
+  expect(flat(second)).toEqual(["P Map:", `Link ${vendor} map`]);
+  expect((await pagesText(buffer))[0]).toContain(`Billed to ${"?".repeat([...vendor].length)}, see the guide.`);
+});
+
+test("a heading with an aside drawn in capitals is read in the case given", async () => {
+  const pdf = sample();
+  pdf.headingWithAside(3, "Pay to", "Dec 4, 2026", { upper: true });
+  const buffer = await pdf.toBuffer();
+  expect((await pagesText(buffer))[0]).toContain("PAY TO");
+  expect((await pagesText(buffer))[0]).toContain("DEC 4, 2026");
+  expect(flat(await readStructure(buffer)).filter((l) => l.startsWith("H3"))).toEqual(["H3 Pay to Dec 4, 2026"]);
 });

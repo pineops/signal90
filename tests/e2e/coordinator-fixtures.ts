@@ -25,6 +25,7 @@ import {
 } from "@/db/schema";
 import { updateSettings } from "@/domain/settings/settings";
 import { agencyDateParts, agencyInstant } from "@/domain/time/agency-time";
+import { drawableW9, seedApprovedW9 } from "./w9-seed";
 
 export const COORD = {
   vendor: "Bayside County School Board",
@@ -56,6 +57,9 @@ export const COORD = {
     { email: "taylor.backon@e2e.test", name: "Taylor Brooks" },
     { email: "sam.backon@e2e.test", name: "Sam Okafor" },
   ],
+  /** A coming detail whose one deputy has a W-9 a PDF reader can draw, for a quote with W-9s (none of the seeded W-9s can be drawn). */
+  quoteJob: "Stadium lot, quote with W-9",
+  quoteDeputy: { email: "jordan.quote@e2e.test", name: "Jordan Quote" },
 } as const;
 
 const HOUR = 3_600_000;
@@ -183,6 +187,12 @@ export async function seedCoordinator(db: Db): Promise<void> {
     const [u] = await db.insert(users).values({ ...d, emailVerified: true, role: "personnel", rankId: rank.id }).returning();
     await db.insert(assignments).values({ jobId: backOn.job.id, jobPositionId: backOn.positionId, userId: u.id, status: "signed_up", requestedAt: new Date(Date.now() - (3 - i) * DAY), plannedStartAt: backOn.job.startAt, plannedEndAt: backOn.job.endAt });
   }
+
+  // A deputy with a W-9 that can be drawn, on a coming detail: not given the seeded W-9 (tests/e2e/server.ts).
+  const quoted = await job({ vendorId: school.id, locationId: gym.id, title: COORD.quoteJob, startAt: at(5, 9), endAt: at(5, 13), rateCents: 6500 });
+  const [jordan] = await db.insert(users).values({ ...COORD.quoteDeputy, emailVerified: true, role: "personnel", rankId: rank.id }).returning();
+  await db.insert(assignments).values({ jobId: quoted.job.id, jobPositionId: quoted.positionId, userId: jordan.id, status: "signed_up", plannedStartAt: quoted.job.startAt, plannedEndAt: quoted.job.endAt });
+  await seedApprovedW9(db, jordan.id, undefined, await drawableW9(COORD.quoteDeputy.name));
 
   // A deputy note and a flag request to review.
   await db.insert(deputyNotes).values({ vendorId: school.id, body: COORD.note, status: "pending", submittedBy: riley.id, submittedFromJobId: issued.job.id, submittedAt: at(-1, 8) });

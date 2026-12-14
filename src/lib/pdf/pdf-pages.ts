@@ -17,9 +17,10 @@ type CanvasFactory = { create(width: number, height: number): { canvas: NodeCanv
 
 /**
  * pdfjs's standard fonts, found from process.cwd() as the PDF fonts are (src/lib/pdf/tagged/fonts.ts): the production
- * bundler rewrites a resolved module path into a module id. pdfjs wants a trailing forward slash, on Windows too.
+ * bundler rewrites a resolved module path into a module id. Read at each call, not when the module loads, so the
+ * working folder is the app's own then. pdfjs wants a trailing forward slash, on Windows too.
  */
-const STANDARD_FONTS = join(process.cwd(), "node_modules/pdfjs-dist/standard_fonts") + "/";
+const standardFonts = () => join(process.cwd(), "node_modules/pdfjs-dist/standard_fonts") + "/";
 
 /**
  * Server only. Each page of a stored PDF (a W-9) drawn as an image, so it can be added to a PDF this app makes: no PDF
@@ -28,7 +29,7 @@ const STANDARD_FONTS = join(process.cwd(), "node_modules/pdfjs-dist/standard_fon
  */
 export async function pdfPageImages(body: Buffer): Promise<PageImage[]> {
   const { getDocument, AnnotationMode } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const doc = await getDocument({ data: new Uint8Array(body), isEvalSupported: false, maxImageSize: MAX_IMAGE_PIXELS, standardFontDataUrl: STANDARD_FONTS, verbosity: 0 }).promise;
+  const doc = await getDocument({ data: new Uint8Array(body), isEvalSupported: false, maxImageSize: MAX_IMAGE_PIXELS, standardFontDataUrl: standardFonts(), verbosity: 0 }).promise;
   try {
     const out: PageImage[] = [];
     // Sequential: one page's canvas at a time keeps memory flat.

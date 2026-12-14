@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   agencyDateParts,
@@ -69,5 +71,15 @@ describe("agency time", () => {
     expect(localInputAmbiguous("2026-11-01T01:30")).toBe(true);
     expect(localInputAmbiguous("2026-11-01T02:30")).toBe(false);
     expect(localInputAmbiguous("not a time")).toBe(false);
+  });
+});
+
+describe("date-fns imports", () => {
+  it("no code imports the whole date-fns package, only the functions it uses", () => {
+    // The package root loads all of its 250 modules. Every test file that reaches agency time paid for that again, and
+    // under a full test run that alone took a test past its 5 s timeout.
+    const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
+    const whole = files.filter((f) => /from "date-fns"/.test(readFileSync(join("src", f), "utf8")));
+    expect(whole).toEqual([]);
   });
 });
