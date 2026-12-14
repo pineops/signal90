@@ -195,9 +195,9 @@ function CalendarLinkCard({ feed, origin }: Readonly<{ feed: Awaited<ReturnType<
 
 /** Profile: contact, W-9, schedule and its preview, calendar link, goal, hidden vendors, alerts, theme. */
 type ShiftData = {
-  shift: { teamName: string; timeLabel: string } | null;
+  shift: { label: string } | null;
   options: { teams: Array<{ id: string; name: string }>; times: Array<{ id: string; name: string }> };
-  request: ShiftRequest | null;
+  request: (ShiftRequest & { label: string }) | null;
 };
 
 /**
@@ -210,7 +210,7 @@ function ShiftSection({ data, required, deputy, today, userId }: Readonly<{ data
   if (!lists && !shift) return null;
   return (
     <div id="shift" className="flex scroll-mt-24 flex-col gap-2.5 border-b border-divider pb-3.5">
-      <p className="m-0">{shift ? `Your shift: ${shift.teamName}, ${shift.timeLabel}.` : "No shift set."}</p>
+      <p className="m-0">{shift ? `Your shift: ${shift.label}.` : "No shift set."}</p>
       {required && !shift && lists ? <p className="m-0 font-semibold">You need a shift to sign up.</p> : null}
       {deputy || shift || !lists ? null : (
         <p className="m-0 text-sm">
@@ -220,7 +220,7 @@ function ShiftSection({ data, required, deputy, today, userId }: Readonly<{ data
       {request ? (
         <>
           <p className="m-0 text-sm">
-            Requested: {request.teamName}, {request.timeLabel}, starting {dayText(request.wantedOn)}. Waiting for a coordinator.
+            Requested: {request.label}, starting {dayText(request.wantedOn)}. Waiting for a coordinator.
           </p>
           <WithdrawShiftRequest requestId={request.id} />
         </>

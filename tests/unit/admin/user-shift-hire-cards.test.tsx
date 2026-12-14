@@ -12,7 +12,7 @@ const shift = {
   teams: [{ id: "t1", name: "Alpha" }],
   times: [{ id: "s1", name: "6 AM to 6 PM" }],
   current: "No shift",
-  request: { teamName: "Alpha", timeLabel: "6 AM to 6 PM", wantedOn: "2035-01-04", note: null },
+  request: { label: "Flexible", wantedOn: "2035-01-04", note: null },
 };
 const NOW = new Date("2035-01-02T15:00:00Z");
 
@@ -25,6 +25,7 @@ test("on someone else's page staff get the shift picker and the date of hire edi
   );
   expect(html).toContain("shift-picker");
   expect(html).toContain("edit-hire-date");
+  expect(html).toContain("Requested: Flexible, starting");
   expect(html).toContain("Answer it on To-do");
 });
 

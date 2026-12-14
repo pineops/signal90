@@ -13,7 +13,7 @@ type ShiftSetup = {
   times: Array<{ id: string; name: string }>;
   current: string;
   /** The person's open shift request, answered on To-do. */
-  request: { teamName: string; timeLabel: string; wantedOn: string; note: string | null } | null;
+  request: { label: string; wantedOn: string; note: string | null } | null;
 };
 
 /** "Requested: Bravo 6 PM to 6 AM, starting Jan 4, 2027. Note: ..." with a link to answer it on To-do (not on one's own). */
@@ -21,7 +21,7 @@ function OpenShiftRequest({ request, own }: Readonly<{ request: ShiftSetup["requ
   if (!request) return null;
   return (
     <p className="m-0 text-sm">
-      Requested: {request.teamName} {request.timeLabel}, starting {dayText(request.wantedOn)}.{request.note ? ` Note: ${request.note}` : ""}
+      Requested: {request.label}, starting {dayText(request.wantedOn)}.{request.note ? ` Note: ${request.note}` : ""}
       {own ? null : (
         <>
           {" "}

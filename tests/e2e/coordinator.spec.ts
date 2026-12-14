@@ -781,3 +781,34 @@ test.describe("staff capabilities on the shared Details pages", () => {
     await expect(page.getByTestId("home-todo")).toHaveCount(0);
   });
 });
+
+test("the built-in Flexible team and time are listed as built in, and a coordinator puts someone on Flexible for both", async ({ page, context }) => {
+  // A team and time of the agency's own, so the user page offers shift choices.
+  const tag = Date.now();
+  const [team] = await rows<{ id: string }>("insert into shift_teams (id, name, cycle, anchor_date) values (gen_random_uuid()::text, $1, '1', '2030-01-01') returning id", [`Alpha ${tag}`]);
+  const [time] = await rows<{ id: string }>("insert into shift_times (id, label, start_time, end_time) values (gen_random_uuid()::text, $1, '06:00', '18:00') returning id", [`Days ${tag}`]);
+  const drew = await userId("devices@e2e.test");
+  try {
+    await signInAs(context, "coordinator");
+    await page.goto("/admin/shifts");
+    for (const [list, none] of [["Teams", "Pattern: None"], ["Shift times", "Hours: None"]] as const) {
+      const row = page.getByRole("region", { name: list }).getByRole("listitem").filter({ has: page.getByText("Flexible", { exact: true }) });
+      await expect(row).toContainText("Built in. For people with no fixed days or hours.");
+      await expect(row).toContainText(none);
+      await expect(row.getByRole("button")).toHaveCount(0);
+    }
+
+    await page.goto(`/admin/users/${drew}#shift`);
+    const form = page.getByRole("form", { name: "Shift" });
+    await expect(form.getByLabel("Team").locator("option").last()).toHaveText("Flexible");
+    await expect(form.getByLabel("Shift time").locator("option").last()).toHaveText("Flexible");
+    await form.getByLabel("Team").selectOption({ label: "Flexible" });
+    await form.getByLabel("Shift time").selectOption({ label: "Flexible" });
+    await form.getByRole("button", { name: "Save shift" }).click();
+    await expect(page.locator("#shift > p").first()).toHaveText("Flexible");
+  } finally {
+    await rows("update users set shift_team_id = null, shift_time_id = null where id = $1", [drew]);
+    await rows("delete from shift_teams where id = $1", [team.id]);
+    await rows("delete from shift_times where id = $1", [time.id]);
+  }
+});

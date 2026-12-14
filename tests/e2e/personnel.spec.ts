@@ -395,3 +395,27 @@ test("Enter on a schedule chip picks it and never saves the half-edited schedule
     await query("update work_schedules set active = false where user_id = (select id from users where email = $1)", [E2E_EXTRA_USERS.capped.email]);
   }
 });
+
+test("a deputy on Flexible for both sees Flexible on Profile and can ask for Flexible", async ({ page, context }) => {
+  // A team and time of the agency's own, so Profile offers the Request a shift choices.
+  const tag = Date.now();
+  const team = await query<{ id: string }>("insert into shift_teams (id, name, cycle, anchor_date) values (gen_random_uuid()::text, $1, '1', '2030-01-01') returning id", [`Alpha ${tag}`]);
+  const time = await query<{ id: string }>("insert into shift_times (id, label, start_time, end_time) values (gen_random_uuid()::text, $1, '06:00', '18:00') returning id", [`Days ${tag}`]);
+  const sam = await query<{ id: string; team: string | null; time: string | null }>("select id, shift_team_id as team, shift_time_id as time from users where email = $1", ["deputy@e2e.test"]);
+  try {
+    await query(
+      "update users set shift_team_id = (select id from shift_teams where flexible), shift_time_id = (select id from shift_times where flexible) where id = $1",
+      [sam.id],
+    );
+    await signInAs(context, "deputy");
+    await page.goto("/profile#shift");
+    await expect(page.getByText("Your shift: Flexible.")).toBeVisible();
+    const form = page.getByRole("form", { name: "Request a shift" });
+    await expect(form.getByLabel("Team").locator("option", { hasText: /^Flexible$/ })).toHaveCount(1);
+    await expect(form.getByLabel("Shift time").locator("option", { hasText: /^Flexible$/ })).toHaveCount(1);
+  } finally {
+    await query("update users set shift_team_id = $2, shift_time_id = $3 where id = $1", [sam.id, sam.team, sam.time]);
+    await query("delete from shift_teams where id = $1", [team.id]);
+    await query("delete from shift_times where id = $1", [time.id]);
+  }
+});

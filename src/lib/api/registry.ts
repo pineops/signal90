@@ -194,7 +194,7 @@ export const routes = define({
     tag: "Data",
     summary: "Read every record of a table",
     description:
-      "Admins and API keys with read scope. Rows are ordered by id. Use `limit` (1 to 500, default 100) and pass `nextCursor` back as `cursor` for the next page. `updatedSince` keeps rows changed at or after that instant (a date-only value is agency midnight). Any other query parameter is an equality filter on a column (camelCase name). Secret columns (key and token hashes, encrypted links, push keys, storage keys) are never returned.",
+      "Admins and API keys with read scope. Rows are ordered by id. Use `limit` (1 to 500, default 100) and pass `nextCursor` back as `cursor` for the next page. `updatedSince` keeps rows changed at or after that instant (a date-only value is agency midnight). Any other query parameter is an equality filter on a column (camelCase name). Secret columns (key and token hashes, encrypted links, push keys, storage keys) are never returned. In shift_teams and shift_times, `flexible: true` is the built-in Flexible row; its cycle, anchorDate, startTime and endTime are null.",
     query: z
       .object({
         updatedSince: agencyDate("start").optional(),

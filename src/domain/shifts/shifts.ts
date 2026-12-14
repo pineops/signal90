@@ -30,17 +30,25 @@ export async function missingShiftMessage(tx: Tx, userId: string, required: bool
 }
 export type ShiftClock = { startTime: string; endTime: string };
 
-/** The agency's teams and shift times as choices, for a deputy's shift request (names only), Flexible last. */
-export async function shiftOptions(tx: Tx): Promise<{ teams: Array<{ id: string; name: string }>; times: Array<{ id: string; name: string }> }> {
+/**
+ * Shift lists to choose from: as they are, or none when the agency has no team or no shift time of its own (the
+ * built-in Flexible rows alone are no shift setup, so the choices stay hidden as before they existed).
+ */
+export function offeredShifts<Team extends { flexible: boolean }, Time extends { flexible: boolean }>(lists: { teams: Team[]; times: Time[] }): { teams: Team[]; times: Time[] } {
+  return lists.teams.some((t) => !t.flexible) && lists.times.some((t) => !t.flexible) ? lists : { teams: [], times: [] };
+}
+
+/** The agency's teams and shift times as choices, for a deputy's shift request (names), Flexible last (offeredShifts). */
+export async function shiftOptions(tx: Tx): Promise<{ teams: Array<{ id: string; name: string; flexible: boolean }>; times: Array<{ id: string; name: string; flexible: boolean }> }> {
   const teams = await tx
-    .select({ id: shiftTeams.id, name: shiftTeams.name })
+    .select({ id: shiftTeams.id, name: shiftTeams.name, flexible: shiftTeams.flexible })
     .from(shiftTeams)
     .orderBy(asc(shiftTeams.flexible), asc(shiftTeams.sortOrder), asc(shiftTeams.name));
   const times = await tx
-    .select({ id: shiftTimes.id, name: shiftTimes.label })
+    .select({ id: shiftTimes.id, name: shiftTimes.label, flexible: shiftTimes.flexible })
     .from(shiftTimes)
     .orderBy(asc(shiftTimes.flexible), asc(shiftTimes.sortOrder), asc(shiftTimes.startTime), asc(shiftTimes.endTime));
-  return { teams, times };
+  return offeredShifts({ teams, times });
 }
 
 /**
