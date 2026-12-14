@@ -28,7 +28,7 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage: scripts/update.sh [--dry-run] [--yes] [--source <release tarball URL or file>] [--no-checksum] [--image | --build] [--no-pull]
-  --dry-run      Show what would change, change nothing.
+  --dry-run      Show what would change, change nothing. Runs where Docker is not installed too.
   --yes          Do not ask before applying.
   --source       The release tarball (a https:// address or a file). Default: UPDATE_SOURCE in .env, such as
                  the latest release's address. Needed with neither, unless the install is a git clone.
@@ -99,17 +99,19 @@ links_on_path() {
 # The host folder Compose mounts for the files (FILES_PATH), relative to the install, when it is inside it; else
 # nothing. One record per line: "tree <path>" (kept with all it holds) or "exact <path>" (kept as itself). Compose
 # itself reads .env, so spacing, quotes and ${...} values count as Compose counts them. Fails when Compose cannot
-# read the settings.
+# read the settings. Given a second argument, the host folder from files_path_from_env, Compose is not asked.
 files_path_inside() {
-  local dir=$1 config kind source
-  config=$(cd "$dir" && docker compose config 2>/dev/null) || return 1
-  # Only the web service's mount: Compose prints the services by name, and caddy mounts a volume of its own at /data.
-  read -r kind source < <(awk '
-    /^  [^ ]/ { service = $1 }
-    service == "web:" && $1 == "-" && $2 == "type:" { kind = $3; source = "" }
-    service == "web:" && $1 == "source:" { source = $0; sub(/^[[:space:]]*source:[[:space:]]*/, "", source); gsub(/^"|"$/, "", source) }
-    service == "web:" && $1 == "target:" && $2 == "/data" { print kind, source; exit }
-  ' <<< "$config") || true
+  local dir=$1 config kind=bind source=${2-}
+  if [[ $# -lt 2 ]]; then
+    config=$(cd "$dir" && docker compose config 2>/dev/null) || return 1
+    # Only the web service's mount: Compose prints the services by name, and caddy mounts a volume of its own at /data.
+    read -r kind source < <(awk '
+      /^  [^ ]/ { service = $1 }
+      service == "web:" && $1 == "-" && $2 == "type:" { kind = $3; source = "" }
+      service == "web:" && $1 == "source:" { source = $0; sub(/^[[:space:]]*source:[[:space:]]*/, "", source); gsub(/^"|"$/, "", source) }
+      service == "web:" && $1 == "target:" && $2 == "/data" { print kind, source; exit }
+    ' <<< "$config") || true
+  fi
   [[ "$kind" == "bind" && -n "$source" ]] || return 0
   # Both the path as given and, when it is a link, the folder it points to: files under either name stay.
   local named physical real_dir
@@ -135,6 +137,18 @@ files_path_inside() {
     *) ;;
   esac
   return 0
+}
+
+# FILES_PATH as .env writes it, made absolute from the install folder as Compose makes it, for a dry run where Docker
+# is not installed. Nothing when it is unset or names a volume (a path starts with / or .); a ${...} is not filled in.
+files_path_from_env() {
+  local dir=$1 value
+  value=$(env_setting "$dir" FILES_PATH)
+  case "$value" in
+    /*) echo "$value" ;;
+    .*) echo "$dir/$value" ;;
+    *) ;;
+  esac
 }
 
 # Whether a path (relative to the install) belongs to the install, not to the release. KEEP_DIRS are kept with all
@@ -413,8 +427,19 @@ main() {
   fi
   [[ -n "$from" ]] || from=$(update_from_setting "$dir")
   [[ "$from" == image || "$from" == build ]] || die "UPDATE_FROM in .env is \"$from\"; use image or build. Nothing was changed"
+  # A dry run changes nothing, so it also runs where Docker is not installed (to look before installing it). Compose
+  # then cannot say where the files are or which services run, so .env and the release's compose file stand in.
+  local compose=1
+  if [[ $dry_run -eq 1 ]] && ! command -v docker >/dev/null 2>&1; then
+    compose=0
+    echo "Docker is not installed here: this dry run takes the files folder from FILES_PATH in .env as written."
+  fi
   local inside kept
-  inside=$(files_path_inside "$dir") || die "could not read the files folder with docker compose config (check .env and docker-compose.yml); nothing was changed"
+  if [[ $compose -eq 1 ]]; then
+    inside=$(files_path_inside "$dir") || die "could not read the files folder with docker compose config (check .env and docker-compose.yml); nothing was changed"
+  else
+    inside=$(files_path_inside "$dir" "$(files_path_from_env "$dir")") || die "could not read the files folder from FILES_PATH in .env; nothing was changed"
+  fi
   while IFS= read -r kept; do
     # Each record is its kind, a space, then the whole path, so any folder name reads back as itself.
     case "$kept" in
@@ -476,8 +501,12 @@ main() {
       fi
       die "this release has no published image. Run again with --build to build it here. Nothing was changed"
     fi
-    target=$(app_image "$dir")
-    [[ -n "$target" ]] || die "could not read the web service's image name with docker compose config; nothing was changed"
+    if [[ $compose -eq 1 ]]; then
+      target=$(app_image "$dir")
+      [[ -n "$target" ]] || die "could not read the web service's image name with docker compose config; nothing was changed"
+    else
+      target="the web service's image"
+    fi
   fi
 
   local -a added=() changed=() removed=()
@@ -542,7 +571,9 @@ main() {
   local -a compose_files=(-f "$RELEASE/docker-compose.yml") pull_services=()
   [[ ! -f "$dir/docker-compose.override.yml" ]] || compose_files+=(-f "$dir/docker-compose.override.yml")
   local pull_label=""
-  if [[ $no_pull -ne 1 ]]; then
+  if [[ $no_pull -ne 1 && $compose -eq 0 ]]; then
+    echo "Pulls the Postgres and Caddy images the release's compose file names, only those the install runs (Docker, not installed here, says which); they restart only if their image changed, after the backup."
+  elif [[ $no_pull -ne 1 ]]; then
     local services s
     services=$(docker compose --project-directory "$dir" "${compose_files[@]}" config --services) \
       || die "could not read the services with docker compose config (check .env and docker-compose.override.yml); nothing was changed"
