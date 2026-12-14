@@ -151,7 +151,7 @@ function StatusLine({ status }: Readonly<{ status: Status }>) {
 /**
  * The matching entries with checkboxes. "Select all N matching" covers every entry the filters match, not only this
  * page. Export CSV and Print PDF work on the selection; a print of more than `largePrint` entries asks first, and one of
- * more than `maxPrint` says to narrow the filters, as the server would.
+ * more than `maxPrint` says in the status line to narrow the filters, as the server would.
  */
 export function AuditResults(p: Readonly<Props>) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -174,7 +174,15 @@ export function AuditResults(p: Readonly<Props>) {
     setBusy(null);
     setStatus(r);
   };
-  const print = () => (count > p.largePrint ? setConfirming(true) : run("pdf"));
+  const print = () => {
+    // Over the limit the server would refuse, so its answer goes straight to the status line (always on the page, so a
+    // screen reader announces it). Over largePrint it asks first.
+    if (count > p.maxPrint) {
+      setConfirming(false);
+      setStatus({ ok: false, text: `This record would have ${n(count)} entries. Narrow the filters to ${n(p.maxPrint)} or fewer to print it.` });
+    } else if (count > p.largePrint) setConfirming(true);
+    else void run("pdf");
+  };
   const toggle = (id: string, on: boolean) => {
     // Leaving "all matching" keeps this page's entries picked, less the one cleared.
     const from = all ? new Set(pageIds) : picked;
@@ -227,21 +235,13 @@ export function AuditResults(p: Readonly<Props>) {
 
       {confirming ? (
         <Card tone="warning" as="div" data-testid="audit-large">
-          {count > p.maxPrint ? (
-            <output aria-live="polite" className="m-0 block text-sm text-warning-ink">
-              This record would have {n(count)} entries. Narrow the filters to {n(p.maxPrint)} or fewer to print it.
-            </output>
-          ) : (
-            <p className="m-0 text-sm text-warning-ink">
-              This record would have {n(count)} entries, about {n(Math.ceil(count / 6))} pages. Narrow the filters to print fewer, or print all of them.
-            </p>
-          )}
+          <p className="m-0 text-sm text-warning-ink">
+            This record would have {n(count)} entries, about {n(Math.ceil(count / 6))} pages. Narrow the filters to print fewer, or print all of them.
+          </p>
           <div className="flex flex-wrap gap-2">
-            {count > p.maxPrint ? null : (
-              <Button size="sm" onClick={() => run("pdf", true)}>
-                Print all {n(count)}
-              </Button>
-            )}
+            <Button size="sm" onClick={() => run("pdf", true)}>
+              Print all {n(count)}
+            </Button>
             <Button size="sm" variant="secondary" onClick={() => setConfirming(false)}>
               Narrow the filters
             </Button>
