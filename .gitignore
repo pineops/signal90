@@ -17,3 +17,7 @@ var/
 docs/manuals/pdf/
 # Local Compose changes for one machine (for example different published ports).
 docker-compose.override.yml
+
+# Written by scripts/pdf-samples.ts for the PDF/UA check.
+pdf-samples/
+verapdf.txt

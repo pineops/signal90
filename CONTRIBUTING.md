@@ -128,8 +128,6 @@ Help after updating.
 - **Deleted files left in an install.** Copying a release over an existing folder leaves files the release removed,
   and a stale source file can break the type check or the build. Update an install with `scripts/update.sh`, which
   makes the folder match the release.
-- **react-pdf and lineHeight.** A `lineHeight` on a page, or on a render-prop text such as "Page X of Y", makes
-  react-pdf drop that text, so page footers disappear. Keep `lineHeight` off pages and footers.
 - **tsx needs tsconfig.node.json.** `tsconfig.json` keeps JSX for Next, which makes tsx use the classic JSX
   transform. Run scripts with `tsx --tsconfig tsconfig.node.json`.
 - **OpenStreetMap tiles need the origin.** The tile servers refuse requests without a Referer, so the app sends

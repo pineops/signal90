@@ -116,6 +116,8 @@ beforeEach(() => {
     [
       "#!/bin/sh",
       'if [ "$1 $2" = "compose config" ]; then cat "$FAKE_COMPOSE_CONFIG"; exit; fi',
+      // The services the update would pull from: both, as an install with its own Caddy has.
+      'case "$*" in *" config --services") printf "postgres\\ncaddy\\n"; exit ;; esac',
       'echo "$*" >> "$FAKE_DOCKER_LOG"',
       'case " $* " in *" -T "*) sed "s/^/| /" >> "$FAKE_DOCKER_LOG" ;; esac',
       'if [ -n "$FAKE_DOCKER_FAIL_ON" ]; then case "$*" in *"$FAKE_DOCKER_FAIL_ON"*) exit 1 ;; esac; fi',
@@ -132,6 +134,13 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("scripts/revert.sh", () => {
+  test("its help says a revert runs the Postgres and Caddy versions the older release names", () => {
+    const script = SCRIPTS["scripts/revert.sh"];
+    const usage = script.slice(script.indexOf("usage() {"), script.indexOf("\n}\n", script.indexOf("usage() {")));
+    expect(usage).toContain("A revert runs the Postgres and Caddy versions the older release names, from the server's image cache.");
+    expect(script).not.toContain("patch releases pulled by an update are kept");
+  });
+
   test("puts back the old release, and the database and files from the backup made before the update", () => {
     updated();
     const r = revert(["--yes", "--key", key]);
@@ -338,12 +347,21 @@ describe("scripts/revert.sh", () => {
     expect(read("src/app/kept/page.tsx")).toBe("old body\n");
   });
 
+  test("its own update passes --no-pull, so nothing is pulled from Docker Hub while the site is down", () => {
+    updated();
+    const r = revert(["--yes", "--key", key]);
+    expect(r.code, r.out).toBe(0);
+    // Each call is logged whole ("compose --project-directory ... pull postgres caddy"), so match how it ends.
+    expect(calls().some((c) => c.endsWith(" pull postgres caddy"))).toBe(false);
+  });
+
   test("a failure after the database is back says how to finish", () => {
     updated();
     const r = revert(["--yes", "--key", key], "", { FAKE_DOCKER_FAIL_ON: "compose up -d --build" });
     expect(r.code).not.toBe(0);
     expect(r.out).toContain("The database and files are back as they were before the update");
     expect(r.out).toContain("scripts/update.sh --yes --no-backup --source var/revert-release.tar.gz");
+    expect(r.out).toContain("--no-pull");
     expect(existsSync(join(install, "var/revert-release.tar.gz"))).toBe(true);
   });
 

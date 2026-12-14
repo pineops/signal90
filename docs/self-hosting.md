@@ -363,6 +363,13 @@ and break the build. Then it restarts the app on the new version, in one of two 
   a tarball that does not match its checksum. With `UPDATE_FROM=image` it also refuses a release with no published
   image, or one that is not a ghcr.io image pinned by digest; run it with `--build` to build that release instead.
 - It never touches Docker volumes and never runs `docker compose down`, so the database and the files stay.
+- It also pulls the Postgres and Caddy images the Compose file names (those the install runs, with
+  `docker compose pull postgres caddy`), before any file changes, so their patch releases arrive with the update (a
+  failed pull changes nothing). Their containers are recreated only at the final `docker compose up`, after the
+  backup, and only when the pulled image is new. The Postgres version stays at 17: a new Postgres major needs a dump
+  and restore, so it is never taken by an update. The shared Caddy in "Several apps on one server" is not part of
+  this install: pull its image yourself (an install whose own Caddy is in the `own-caddy` profile pulls only
+  Postgres).
 
 Do not unpack a release tarball over the folder with `tar`: that keeps files the new release removed.
 
@@ -521,6 +528,32 @@ disk. `docker compose logs` shows only what is kept.
 Answer Yes. It installs your distribution's security updates each day. It does not update Signal 90 (section 6).
 Some updates need a restart; when `/var/run/reboot-required` exists, restart the machine at a quiet time. The
 containers start again by themselves, and on AWS the systemd unit in "Running on AWS" puts the metadata block back.
+
+### Automatic Docker updates
+
+`unattended-upgrades` takes only your distribution's own security updates. Docker Engine comes from Docker's apt
+repository, which it leaves alone, so Docker's own patch releases need one more step, once, as an administrator
+(this is not part of `scripts/update.sh`). Check the repository's origin and label first (with no package name, so
+the output shows each repository's release line):
+
+    apt-cache policy
+
+The output lists the repository (`https://download.docker.com/linux/...`) with `o=Docker,a=<release name>,l=Docker CE`
+in the `release` line under it. When those match, add Docker to the origins `unattended-upgrades` may update, in a
+file of its own (`sudo nano /etc/apt/apt.conf.d/52unattended-upgrades-docker`), the same on Debian and Ubuntu:
+
+    Unattended-Upgrade::Origins-Pattern {
+        "origin=Docker,codename=${distro_codename},label=Docker CE";
+    };
+
+Then check what it would do: `sudo unattended-upgrade --dry-run --debug` should say it allows the Docker origin.
+When Docker updates, the Docker service restarts for a few seconds, so the app is briefly down; the containers start
+again by themselves. The restart happens when the package installs, which `apt-daily-upgrade.timer` times (by
+default early morning, around 06:00 plus a random delay). To pick a quiet hour, run
+`sudo systemctl edit apt-daily-upgrade.timer` and add, under `[Timer]`, an `OnCalendar=` override (first an empty
+`OnCalendar=` line to clear the default, then for example `OnCalendar=*-*-* 03:30`) and `RandomizedDelaySec=0`, since
+the stock timer adds up to an hour of random delay. `Unattended-Upgrade::Automatic-Reboot-Time` is
+different: it times only a reboot of the whole machine.
 
 **On AWS: an alarm when the instance fails its status checks.** EC2 checks each instance and its host every minute.
 Have CloudWatch email you when a check fails. Run these from a computer with your own AWS administrator access, not
@@ -861,7 +894,7 @@ as `signal90-north`. Unset, each keeps the single-install value.
 name: caddy-shared
 services:
   caddy:
-    image: caddy:2.10-alpine
+    image: caddy:2.11-alpine
     restart: unless-stopped
     ports:
       - "80:80"
@@ -937,9 +970,10 @@ networks:
     external: true
 ```
 
-The `profiles` line means the install's own Caddy is never started. Leave `SITE_DOMAIN` empty in the install's
-`.env`; the shared `Caddyfile` holds the names. Check the merged file with `docker compose config` before the first
-start. For backups, give each install's crontab line its own `--install`, `--out` and `BACKUP_S3_URI`.
+The `profiles` line means the install's own Caddy is never started, and `scripts/update.sh` does not pull its image.
+Leave `SITE_DOMAIN` empty in the install's `.env`; the shared `Caddyfile` holds the names. Check the merged file with
+`docker compose config` before the first start. For backups, give each install's crontab line its own `--install`,
+`--out` and `BACKUP_S3_URI`.
 
 When an update changes `docker/caddy/Caddyfile.https`, make the same change in the shared `Caddyfile` and restart
 the shared Caddy (`docker compose restart` in its folder); the install's own Caddy files are not used.

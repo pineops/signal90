@@ -1,7 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
-import { createElement } from "react";
-import { Document, Page, Text, renderToBuffer } from "@react-pdf/renderer";
+import PDFDocument from "pdfkit";
 import { PDFParse } from "pdf-parse";
 import { call, bearer, sessionToken, useApiDb } from "../api/helpers";
 import { setupFixture, HOUR, MIN } from "../assignments/helpers";
@@ -25,7 +24,15 @@ const BEFORE = new Date("2035-01-01T00:00:00Z");
 const AFTER = new Date("2036-01-01T00:00:00Z");
 
 /** A real one-page PDF standing in for a W-9 (no taxpayer data). */
-const w9Pdf = () => renderToBuffer(createElement(Document, null, createElement(Page, null, createElement(Text, null, "Test W-9"))));
+const w9Pdf = () =>
+  new Promise<Buffer>((resolve) => {
+    const doc = new PDFDocument({ size: "LETTER" });
+    const chunks: Buffer[] = [];
+    doc.on("data", (c: Buffer) => chunks.push(c));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.text("Test W-9");
+    doc.end();
+  });
 
 describe("quotes for a detail before it happens", () => {
   const get = useApiDb();

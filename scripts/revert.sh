@@ -11,7 +11,8 @@
 # version it was on and changes nothing; after it, running this again finishes the revert without restoring the
 # database twice. The training database is emptied and rebuilt by the release step, since the update changed it too.
 # Then scripts/update.sh puts back the old release's files and restarts the app. On an install that pulls published
-# images (UPDATE_FROM=image), the old release's image is pulled before anything stops.
+# images (UPDATE_FROM=image), the old release's image is pulled before anything stops. A revert runs the Postgres and
+# Caddy versions the older release names, from the server's image cache.
 #
 # With S3 storage (STORAGE_DRIVER=s3 in app.env) backups do not hold the stored files, so the revert leaves them as
 # they are: put them back from the bucket's versioning if they need to be.
@@ -22,6 +23,7 @@ usage() {
 Usage: sudo scripts/revert.sh [--yes] [--key <secret key file>]
   --yes  Do not ask before going back.
   --key  The backup's age secret key. Default: /root/extra-duty-backup.key
+A revert runs the Postgres and Caddy versions the older release names, from the server's image cache.
 EOF
 }
 
@@ -174,6 +176,8 @@ main() {
   else
     update_args+=(--build)
   fi
+  # No Postgres or Caddy pull: the site is down by then, and the database is mid-swap.
+  update_args+=(--no-pull)
   local resume
   resume=$(update_command "$dir" "${update_args[@]}")
   [[ -r "$key" ]] || die "cannot read the backup's secret key $key. Put it back from the password manager (chmod 600) and run this as root (sudo). Nothing was changed"

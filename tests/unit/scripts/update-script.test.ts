@@ -123,13 +123,20 @@ function run(args: string[], input = "", cwd = install, env: Record<string, stri
     cwd,
     input,
     encoding: "utf8",
-    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH}`, FAKE_DOCKER_LOG: dockerLog, FAKE_COMPOSE_CONFIG: composeConfig, FAKE_BACKUP_LOG: backupLog, ...env },
+    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH}`, FAKE_DOCKER_LOG: dockerLog, FAKE_PULL_LOG: join(root, "pull.log"), FAKE_COMPOSE_CONFIG: composeConfig, FAKE_BACKUP_LOG: backupLog, ...env },
   });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
 const read = (path: string) => readFileSync(join(install, path), "utf8");
-const dockerCalls = () => (existsSync(dockerLog) ? readFileSync(dockerLog, "utf8").trim().split("\n") : []);
+// The Postgres and Caddy pull names the release's compose file (a throwaway folder), so it is compared as one call.
+const dockerCalls = () =>
+  existsSync(dockerLog)
+    ? readFileSync(dockerLog, "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => (/^compose --project-directory \S+ (-f \S+ )+pull postgres caddy$/.test(l) ? "compose pull postgres caddy" : l))
+    : [];
 const backupCalls = () => (existsSync(backupLog) ? readFileSync(backupLog, "utf8").trim().split("\n") : []);
 
 beforeEach(() => {
@@ -146,7 +153,7 @@ beforeEach(() => {
   chmodSync(join(fakeBin, "sudo"), 0o755);
   writeFileSync(
     join(fakeBin, "docker"),
-    '#!/bin/sh\nif [ "$1 $2" = "compose config" ]; then cat "$FAKE_COMPOSE_CONFIG" 2>/dev/null; exit; fi\necho "$*" >> "$FAKE_DOCKER_LOG"\nif [ -n "$FAKE_DOCKER_FAIL" ] && [ "$*" = "$FAKE_DOCKER_FAIL" ]; then exit 1; fi\n',
+    '#!/bin/sh\nif [ "$1 $2" = "compose config" ]; then cat "$FAKE_COMPOSE_CONFIG" 2>/dev/null; exit; fi\ncase "$*" in *" config --services") printf "%s\\n" ${FAKE_COMPOSE_SERVICES:-postgres caddy web worker migrate}; exit ;; esac\necho "$*" >> "$FAKE_DOCKER_LOG"\ncase "$*" in *" pull postgres caddy") for a in $*; do case "$a" in */docker-compose.yml) grep -o "caddy:[0-9][^ ]*" "$a" | head -n 1 >> "$FAKE_PULL_LOG" ;; esac; done ;; esac\nif [ -n "$FAKE_DOCKER_FAIL_ON" ]; then case "$*" in *"$FAKE_DOCKER_FAIL_ON"*) exit 1 ;; esac; fi\nif [ -n "$FAKE_DOCKER_FAIL" ] && [ "$*" = "$FAKE_DOCKER_FAIL" ]; then exit 1; fi\n',
   );
   chmodSync(join(fakeBin, "docker"), 0o755);
 });
@@ -231,7 +238,7 @@ describe("scripts/update.sh", () => {
     expect(read("backup.sh")).toBe("#!/bin/sh\n");
     expect(read("notes.local")).toBe("mine\n");
     expect(read("docker/caddy.local")).toBe("mine too\n");
-    expect(dockerCalls()).toEqual(["compose up -d --build"]);
+    expect(dockerCalls()).toEqual(["compose pull postgres caddy", "compose up -d --build"]);
     expect(r.out).not.toMatch(/down|-v\b/);
   });
 
@@ -241,7 +248,7 @@ describe("scripts/update.sh", () => {
     const r = run(["--yes", "--source", makeTarball({ "docker/caddy/Caddyfile.lan": "new rules\n" })]);
     expect(r.code, r.out).toBe(0);
     expect(read("docker/caddy/Caddyfile.lan")).toBe("new rules\n");
-    expect(dockerCalls()).toEqual(["compose up -d --build", "compose restart caddy"]);
+    expect(dockerCalls()).toEqual(["compose pull postgres caddy", "compose up -d --build", "compose restart caddy"]);
   });
 
   test("a Caddy restart that failed, or never ran because the rebuild failed, is done by the next update", () => {
@@ -258,11 +265,11 @@ describe("scripts/update.sh", () => {
       // The files already match the release, so this run changes nothing but still restarts Caddy.
       const again = run(["--yes", "--source", tarball]);
       expect(again.code, again.out).toBe(0);
-      expect(dockerCalls(), failing).toEqual(["compose up -d --build", "compose restart caddy"]);
+      expect(dockerCalls(), failing).toEqual(["compose pull postgres caddy", "compose up -d --build", "compose restart caddy"]);
       rmSync(dockerLog, { force: true });
       const third = run(["--yes", "--source", tarball]);
       expect(third.code, third.out).toBe(0);
-      expect(dockerCalls(), failing).toEqual(["compose up -d --build"]);
+      expect(dockerCalls(), failing).toEqual(["compose pull postgres caddy", "compose up -d --build"]);
     }
   });
 
@@ -271,7 +278,7 @@ describe("scripts/update.sh", () => {
     const r = run(["--yes", "--source", makeTarball()]);
     expect(r.code, r.out).toBe(0);
     expect(existsSync(join(install, "src/app/old-page"))).toBe(false);
-    expect(dockerCalls()).toEqual(["compose up -d --build"]);
+    expect(dockerCalls()).toEqual(["compose pull postgres caddy", "compose up -d --build"]);
   });
 
   test("without --yes and with no answer, it stops", () => {
@@ -318,7 +325,7 @@ describe("scripts/update.sh", () => {
     expect(read("app.env")).toBe("SECRETS_KEY=x\n");
     expect(git(install, "status", "--porcelain")).toBe("");
     expect(git(install, "rev-parse", "HEAD")).toBe(git(work, "rev-parse", "HEAD"));
-    expect(dockerCalls()).toEqual(["compose up -d --build"]);
+    expect(dockerCalls()).toEqual(["compose pull postgres caddy", "compose up -d --build"]);
   });
 
   test("outside a git clone it needs --source", () => {
@@ -532,7 +539,7 @@ describe("scripts/update.sh", () => {
     const r = run(["--yes", "--source", makeTarball({ "config/default.json": "{}\n" })]);
     expect(r.code, r.out).toBe(0);
     expect(read("config/default.json")).toBe("{}\n");
-    expect(dockerCalls()).toEqual(["compose up -d --build"]);
+    expect(dockerCalls()).toEqual(["compose pull postgres caddy", "compose up -d --build"]);
   });
 
   test("replaces a folder with a file of the same name", () => {
@@ -541,7 +548,7 @@ describe("scripts/update.sh", () => {
     const r = run(["--yes", "--source", makeTarball({ config: "now a file\n" })]);
     expect(r.code, r.out).toBe(0);
     expect(read("config")).toBe("now a file\n");
-    expect(dockerCalls()).toEqual(["compose up -d --build"]);
+    expect(dockerCalls()).toEqual(["compose pull postgres caddy", "compose up -d --build"]);
   });
 
   test("stops before changing anything when a folder to replace holds kept files", () => {
@@ -566,19 +573,19 @@ describe("scripts/update.sh", () => {
       const r = run(["--yes", "--source", makeTarball({ "release-image": `${IMAGE}\n` })]);
       expect(r.code, r.out).toBe(0);
       expect(read("src/app/new-page/page.tsx")).toBe("added\n");
-      expect(dockerCalls()).toEqual([`pull ${IMAGE}`, `tag ${IMAGE} extra-duty:latest`, "compose up -d --no-build"]);
+      expect(dockerCalls()).toEqual([`pull ${IMAGE}`, "compose pull postgres caddy", `tag ${IMAGE} extra-duty:latest`, "compose up -d --no-build"]);
     });
 
     test("--image pulls for one run, and --build builds even when the install pulls", () => {
       makeInstall();
       const tarball = makeTarball({ "release-image": `${IMAGE}\n` });
       expect(run(["--yes", "--image", "--source", tarball]).code).toBe(0);
-      expect(dockerCalls()).toEqual([`pull ${IMAGE}`, `tag ${IMAGE} extra-duty:latest`, "compose up -d --no-build"]);
+      expect(dockerCalls()).toEqual([`pull ${IMAGE}`, "compose pull postgres caddy", `tag ${IMAGE} extra-duty:latest`, "compose up -d --no-build"]);
       rmSync(dockerLog);
       makeInstall();
       pulling();
       expect(run(["--yes", "--build", "--source", tarball]).code).toBe(0);
-      expect(dockerCalls()).toEqual(["compose up -d --build"]);
+      expect(dockerCalls()).toEqual(["compose pull postgres caddy", "compose up -d --build"]);
     });
 
     test("a pull that fails changes nothing", () => {
@@ -685,7 +692,7 @@ describe("scripts/update.sh", () => {
       expect(read("src/app/old-page/page.tsx")).toBe("removed in the new release\n");
       expect(read("src/app/kept/page.tsx")).toBe("old body\n");
       expect(existsSync(join(install, "var/last-update"))).toBe(false);
-      expect(dockerCalls()).toEqual([]);
+      expect(dockerCalls()).toEqual(["compose pull postgres caddy"]);
     });
 
     test("--backup-out and --backup-key go to the backup", () => {
@@ -849,4 +856,71 @@ describe("scripts/update.sh", () => {
       expect(backupCalls()).toEqual([]);
     });
   });
+  describe("Postgres and Caddy images", () => {
+    const PULL = "compose pull postgres caddy";
+
+    test("an update pulls the pinned Postgres and Caddy images before it changes anything", () => {
+      makeInstall();
+      const r = run(["--yes", "--source", makeTarball()]);
+      expect(r.code, r.out).toBe(0);
+      expect(dockerCalls()).toEqual([PULL, "compose up -d --build"]);
+      expect(backupCalls()[0]).toMatch(/state=old$/);
+    });
+
+    test("a failed Postgres or Caddy pull stops the update with nothing changed", () => {
+      makeInstall();
+      const r = run(["--yes", "--source", makeTarball()], "", install, { FAKE_DOCKER_FAIL_ON: " pull postgres caddy" });
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("could not pull the Postgres and Caddy images; nothing was changed");
+      expect(read("src/app/old-page/page.tsx")).toBe("removed in the new release\n");
+      expect(existsSync(join(install, "src/app/new-page"))).toBe(false);
+      expect(backupCalls()).toEqual([]);
+      expect(existsSync(join(install, "var/last-update"))).toBe(false);
+      expect(dockerCalls()).toEqual([PULL]);
+    });
+
+    test("the early pull reads the release's compose file, with the install's folder for .env and its override", () => {
+      makeInstall();
+      put(install, { "docker-compose.yml": "services:\n  caddy:\n    image: caddy:2.11-alpine\n" });
+      const r = run(["--yes", "--source", makeTarball({ "docker-compose.yml": "services:\n  caddy:\n    image: caddy:2.12-alpine\n" })]);
+      expect(r.code, r.out).toBe(0);
+      const call = readFileSync(dockerLog, "utf8").split("\n").find((l) => l.endsWith(" pull postgres caddy"))!;
+      expect(call).toMatch(new RegExp(`^compose --project-directory ${install} -f \\S+/docker-compose\\.yml -f ${install}/docker-compose\\.override\\.yml pull postgres caddy$`));
+      expect(call).not.toContain(`-f ${install}/docker-compose.yml`);
+      expect(readFileSync(join(root, "pull.log"), "utf8").trim()).toBe("caddy:2.12-alpine");
+    });
+
+    test("--no-pull makes no Postgres or Caddy pull", () => {
+      makeInstall();
+      const r = run(["--yes", "--no-pull", "--source", makeTarball()]);
+      expect(r.code, r.out).toBe(0);
+      expect(dockerCalls()).toEqual(["compose up -d --build"]);
+      const dry = run(["--dry-run", "--no-pull", "--source", makeTarball()]);
+      expect(dry.out).not.toContain("Pulls the Postgres and Caddy images");
+    });
+
+    test("an install that runs the shared Caddy (its own caddy in an inactive profile) pulls only Postgres", () => {
+      makeInstall();
+      // `config --services` lists only the services the install's active profiles run.
+      const services = { FAKE_COMPOSE_SERVICES: "postgres web worker migrate" };
+      const dry = run(["--dry-run", "--source", makeTarball()], "", install, services);
+      expect(dry.code, dry.out).toBe(0);
+      expect(dry.out).toContain("Pulls the Postgres image the release's compose file names (docker compose pull postgres)");
+      expect(dry.out).not.toContain("Caddy image");
+      const r = run(["--yes", "--source", makeTarball()], "", install, { ...services, FAKE_DOCKER_FAIL_ON: " pull postgres caddy" });
+      expect(r.code, r.out).toBe(0);
+      const pulls = readFileSync(dockerLog, "utf8").split("\n").filter((l) => / pull /.test(l));
+      expect(pulls).toHaveLength(1);
+      expect(pulls[0]).toMatch(/ pull postgres$/);
+    });
+
+    test("--dry-run says it would pull Postgres and Caddy", () => {
+      makeInstall();
+      const r = run(["--dry-run", "--source", makeTarball()]);
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain("Pulls the Postgres and Caddy images");
+      expect(dockerCalls()).toEqual([]);
+    });
+  });
+
 });

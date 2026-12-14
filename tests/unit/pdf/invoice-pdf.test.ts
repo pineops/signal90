@@ -3,6 +3,8 @@ import { describe, expect, test } from "vitest";
 import { PDFParse } from "pdf-parse";
 import { pdfLogoBox, renderInvoicePdf, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
 import { agencyInstant } from "@/domain/time/agency-time";
+import { runInMode } from "@/db/client";
+import { catalog, drawnText, figures, flat, readStructure, type StructNode } from "./structure";
 
 function crc32(buf: Buffer): number {
   let c = ~0;
@@ -192,5 +194,105 @@ describe("renderInvoicePdf", () => {
     expect(t).not.toContain("Hours worked");
     expect(t).not.toContain("minimum applied");
     expect(await text(await renderInvoicePdf(data()))).not.toContain("Late cancellation");
+  });
+
+  test("the invoice is tagged: title, Pay to and Job as headings, the bill as a table with row headers, the logo described", async () => {
+    const withLogo = data({ agency: { ...data().agency, logo: { bytes: tinyPng(), mimeType: "image/png" } }, workedMinutes: 240, minutes: 240, totalCents: 30000 });
+    const lines = flat(await readStructure(await renderInvoicePdf(withLogo)));
+    expect(lines).toEqual(expect.arrayContaining(["H1 Invoice", "H2 Pay to", "H2 Job", "TH Hours worked", "TD 4", "TH Rate", "TD $75.00/hr", "TH Total due", "TD $300.00"]));
+    expect(figures(lines)).toEqual(["Bayside County Sheriff's Office logo"]);
+  });
+
+  test("the invoice passes the catalog checks", async () => {
+    expect(await catalog(await renderInvoicePdf(data()))).toMatchObject({ lang: "en-US", title: "Invoice ED-000042", pdfua: true });
+  });
+
+  test("in training the band is on a one-page invoice and read once", async () => {
+    const pdf = await runInMode("training", () => renderInvoicePdf(data()));
+    expect(await text(pdf)).toContain("TRAINING");
+    expect(flat(await readStructure(pdf)).filter((l) => l.includes("TRAINING"))).toHaveLength(1);
+    expect(await text(await renderInvoicePdf(data()))).not.toContain("TRAINING");
+  });
+
+  test("a vendor name that runs onto a second page leaves the number and date beside the title on the first", async () => {
+    const name = Array.from({ length: 80 }, (_, i) => `Line ${i + 1}`).join("\n");
+    const pdf = await renderInvoicePdf(data({ vendor: { name, billingEmails: ["ap@lakeside.example"] } }));
+    const first = await drawnText(pdf, 1);
+    const title = first.find((t) => t.str === "Invoice")!;
+    const number = first.find((t) => t.str === "ED-000042");
+    expect(number).toBeDefined();
+    // Level with the title: within one line of its top, on page 1.
+    expect(Math.abs(number!.y + number!.height - (title.y + title.height))).toBeLessThan(12);
+    expect((await drawnText(pdf, 2)).some((t) => t.str === "ED-000042")).toBe(false);
+    // Read in the same order as on a short invoice: the title, Billed to, then the number.
+    const lines = flat(await readStructure(pdf));
+    expect(lines.indexOf("P ED-000042")).toBeGreaterThan(lines.findIndex((l) => l.startsWith("P Billed to Line 1")));
+  });
+
+  test("an agency header tall enough to push the title to page 2 takes the number and date with it", async () => {
+    // 52 address lines end the header just above the bottom margin, with no room left for the title.
+    const address = Array.from({ length: 52 }, (_, i) => `Floor ${i + 1}`).join("\n");
+    const pdf = await renderInvoicePdf(data({ agency: { ...data().agency, sheriffName: "", phone: "", website: "", address } }));
+    const first = await drawnText(pdf, 1);
+    const second = await drawnText(pdf, 2);
+    expect(first.some((t) => t.str === "Floor 52")).toBe(true);
+    const title = second.find((t) => t.str === "Invoice");
+    expect(title).toBeDefined();
+    const number = second.find((t) => t.str === "ED-000042");
+    expect(number).toBeDefined();
+    expect(Math.abs(number!.y + number!.height - (title!.y + title!.height))).toBeLessThan(12);
+    expect(second.some((t) => t.str.startsWith("Issued "))).toBe(true);
+    expect(first.some((t) => t.str === "ED-000042" || t.str.startsWith("Issued "))).toBe(false);
+  });
+
+  test("in training the band's line is drawn once on the first page, so copying or extracting it gives it once", async () => {
+    const pdf = await runInMode("training", () => renderInvoicePdf(data()));
+    expect((await text(pdf)).match(/TRAINING: practice data only\. This is not a real record\./g)).toHaveLength(1);
+    expect((await drawnText(pdf, 1)).filter((t) => t.str.includes("TRAINING"))).toHaveLength(1);
+  });
+
+  test("an agency with no logo, address or phone still renders and is tagged", async () => {
+    const lines = flat(await readStructure(await renderInvoicePdf(data({ agency: { name: "Bayside County Sheriff's Office", sheriffName: "", address: "", phone: "", website: "", logo: null } }))));
+    expect(lines).toContain("H1 Invoice");
+    expect(figures(lines)).toEqual([]);
+  });
+
+  test("a paid, revised invoice is one page and says so in its structure", async () => {
+    const pdf = await renderInvoicePdf(data({ revision: 1, paid: { method: "Check", reference: "CHK-1", paidAt: agencyInstant(2026, 12, 20, 10, 0) } }));
+    const parser = new PDFParse({ data: new Uint8Array(pdf) });
+    try {
+      expect((await parser.getText()).total).toBe(1);
+    } finally {
+      await parser.destroy();
+    }
+    expect(flat(await readStructure(pdf))).toEqual(expect.arrayContaining(["TH Total", "TH Amount due", "TD $0.00"]));
+  });
+
+  test("the total is the closing row of the bill table, under the hours and the rate", async () => {
+    const tables: StructNode[] = [];
+    const walk = (n: StructNode) => (n.role === "Table" ? tables.push(n) : n.children.forEach(walk));
+    walk(await readStructure(await renderInvoicePdf(data())));
+    const bill = tables.find((t) => flat(t).includes("TH Hours worked"))!;
+    expect(flat(bill).slice(-4)).toEqual(["TFoot", "TR", "TH Total due", "TD $450.00"]);
+    const total = (await drawnText(await renderInvoicePdf(data()), 1)).find((t) => t.str === "Total due")!;
+    expect(total.height).toBeCloseTo(13, 0);
+  });
+
+  test("a long payment reference stays inside the PAID box", async () => {
+    const reference = "R".repeat(20) + " " + "ref".repeat(30);
+    const pdf = await renderInvoicePdf(data({ paid: { method: "Check", reference, paidAt: agencyInstant(2026, 12, 20, 10, 0) } }));
+    const items = (await drawnText(pdf, 1)).filter((t) => t.str.includes("ref") || t.str.includes("RRR") || t.str.startsWith("PAID"));
+    expect(items.length).toBeGreaterThan(1);
+    // The box's right edge is the page's right margin (612 - 48), less its 9.5 pt inset.
+    for (const t of items) expect(t.x + t.width).toBeLessThanOrEqual(612 - 48 - 9.5 + 0.5);
+  });
+
+  test("a long vendor name wraps clear of Revised and the revision number on the right", async () => {
+    const pdf = await renderInvoicePdf(data({ revision: 2, vendor: { name: "Alpha ".repeat(20).trim(), billingEmails: [] } }));
+    const items = await drawnText(pdf, 1);
+    const rightEdge = Math.min(...items.filter((t) => ["Revised", "Revision 2", "ED-000042"].includes(t.str) || t.str.startsWith("Issued")).map((t) => t.x));
+    const left = items.filter((t) => t.str.includes("Alpha") || t.str.startsWith("Billed to"));
+    expect(left.length).toBeGreaterThan(1);
+    for (const t of left) expect(t.x + t.width).toBeLessThanOrEqual(rightEdge);
   });
 });

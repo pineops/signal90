@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Accessibility" };
 
 /** When the statement was last reviewed against the app. */
-const REVIEWED = "December 7, 2026";
+const REVIEWED = "December 13, 2026";
 
 /**
  * The accessibility statement: the standard Signal 90 aims for, what is known not to meet it, and how to report a
@@ -38,9 +38,8 @@ export default async function AccessibilityPage({ searchParams }: Readonly<{ sea
         <h2 id="a11y-limits" className="m-0 text-base font-semibold">
           Known limitations
         </h2>
-        <p className="m-0">
-          Invoice PDFs sent by email are not tagged for screen readers. Each invoice is also on its own page in your account, and you can ask for it in another format.
-        </p>
+        <p className="m-0">W-9s attached to quotes are pictures of each deputy&apos;s signed form, so a screen reader reads only a description of each page.</p>
+        <p className="m-0">Files people upload, such as contracts and ops plans, are shown as they were provided.</p>
       </section>
       <section aria-labelledby="a11y-report" className="flex flex-col gap-3">
         <h2 id="a11y-report" className="m-0 text-base font-semibold">

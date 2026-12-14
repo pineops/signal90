@@ -24,7 +24,7 @@ export type AuditSelection = { query: AuditQuery; ids?: string[] };
 
 export { LARGE_PRINT };
 /** The most a single print may hold. */
-export const MAX_PRINT = 10_000;
+export const MAX_PRINT = 4_000;
 const BATCH = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
