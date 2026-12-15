@@ -683,6 +683,129 @@ test("Payments filters live in the address: status, days waiting, vendor search,
   await expectNoSeriousA11yIssues(page);
 });
 
+test("the Payments Paid view finds a paid invoice by number, deputy, vendor and invoice date, with its page and PDF; personnel and vendors cannot reach it", async ({ page, context, browser }) => {
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  const paid = await one<{ number: number; sent: string }>(
+    "select i.number, to_char(i.sent_at at time zone 'America/Chicago', 'YYYY-MM-DD') as sent from invoices i join assignments a on a.id = i.assignment_id join jobs j on j.id = a.job_id where j.title = $1",
+    [COORD.paidJob],
+  );
+  await page.goto("/coordinate/payments");
+  await page.getByRole("navigation", { name: "Payments views" }).getByRole("link", { name: "Paid", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]view=paid/);
+  const panel = page.getByRole("complementary", { name: "Filters" });
+  const table = page.getByRole("table", { name: /^Paid and written off/ });
+  // The unpaid board's filters are not offered here.
+  await expect(panel.getByLabel("Days waiting on this step")).toHaveCount(0);
+
+  // By the bare number, then by the number as written.
+  await panel.getByLabel("Invoice number").fill(String(paid.number));
+  await panel.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/[?&]number=/);
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table).toContainText(COORD.queueDeputy.name);
+  await expect(table).toContainText(COORD.queueVendor);
+  const number = (await table.locator("tbody tr").first().getByRole("link").first().textContent())!.trim();
+  await panel.getByLabel("Invoice number").fill(number);
+  await panel.getByRole("button", { name: "Apply" }).click();
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.getByRole("link", { name: number, exact: true })).toBeVisible();
+  await panel.getByLabel("Invoice number").fill("999999");
+  await panel.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByRole("main")).toContainText("No paid invoices match these filters.");
+  // An unpaid invoice is never in the Paid view.
+  const unpaid = await one<{ number: number }>("select i.number from invoices i where i.status in ('pending_review', 'sent', 'returned') order by i.number limit 1");
+  await page.goto(`/coordinate/payments?view=paid&number=${unpaid.number}`);
+  await expect(page.getByRole("main")).toContainText("No paid invoices match these filters.");
+
+  // By vendor and by deputy, from the filter lists.
+  for (const [legend, name] of [["Vendor", COORD.queueVendor], ["Deputy", COORD.queueDeputy.name]] as const) {
+    await page.goto("/coordinate/payments?view=paid");
+    await panel.locator("summary").filter({ hasText: new RegExp(`^${legend}`) }).click();
+    await panel.getByLabel(name, { exact: true }).check();
+    await panel.getByRole("button", { name: "Apply" }).click();
+    await expect(page).toHaveURL(new RegExp(`[?&]${legend.toLowerCase()}=`));
+    await expect(table.getByRole("link", { name: number, exact: true })).toBeVisible();
+    for (const row of await table.locator("tbody tr").allTextContents()) expect(row).toContain(name);
+  }
+
+  // By invoice date: the day it was sent, and not the day after.
+  await page.goto(`/coordinate/payments?view=paid&from=${paid.sent}&to=${paid.sent}`);
+  await expect(table.getByRole("link", { name: number, exact: true })).toBeVisible();
+  const next = new Date(Date.parse(`${paid.sent}T12:00:00Z`) + 24 * 3_600_000).toISOString().slice(0, 10);
+  await page.goto(`/coordinate/payments?view=paid&from=${next}&number=${paid.number}`);
+  await expect(page.getByRole("main")).toContainText("No paid invoices match these filters.");
+
+  // The row opens the invoice page and its PDF.
+  await page.goto(`/coordinate/payments?view=paid&number=${paid.number}`);
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody tr")).toContainText("Paid");
+  await page.screenshot({ path: `${E2E.screenshotDir}/coordinator-payments-paid-desktop.png`, fullPage: true });
+  await expectNoSeriousA11yIssues(page);
+  const pdf = table.getByRole("link", { name: `PDF for invoice ${number}` });
+  const res = await page.request.get((await pdf.getAttribute("href"))!);
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toContain("application/pdf");
+  await table.getByRole("link", { name: number, exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: new RegExp(`^Invoice ${number}`) })).toBeVisible();
+
+  // Phone: no sideways scroll.
+  await page.setViewportSize(PHONE);
+  await page.goto("/coordinate/payments?view=paid");
+  await expect(table).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
+
+  // Personnel and vendors are sent to their own start page.
+  for (const who of ["deputy", "vendor"] as const) {
+    const other = await browser.newContext({ viewport: DESKTOP });
+    await signInAs(other, who);
+    const p = await other.newPage();
+    await p.goto(`/coordinate/payments?view=paid&number=${paid.number}`);
+    await expect(p).not.toHaveURL(/\/coordinate\/payments/);
+    await expect(p.getByRole("table", { name: /^Paid and written off/ })).toHaveCount(0);
+    await other.close();
+  }
+});
+
+test("Payments shows the work not billed yet: an estimate card that adds up the list, and Bill for them that comes back", async ({ page, context }) => {
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/coordinate/payments");
+  const list = page.getByRole("table", { name: /^Not billed yet/ });
+  await expect(list).toBeVisible();
+  const cents = (text: string) => Math.round(Number(text.replace(/[^\d.]/g, "")) * 100);
+  const estimates = await list.locator("tbody tr td:nth-child(5)").allTextContents();
+  const count = estimates.length;
+  await expect(list.locator("caption")).toHaveText(`Not billed yet (${count})`);
+  // The card: the tile's value beside its label, and the count under it.
+  const value = page.getByText("Not billed yet", { exact: true }).locator("xpath=following-sibling::span[1]");
+  await expect(page.getByText(`${count} detail${count === 1 ? "" : "s"}, an estimate at scheduled hours`, { exact: true })).toBeVisible();
+  expect(cents((await value.textContent())!)).toBe(estimates.reduce((s, t) => s + cents(t), 0));
+
+  // Riley's four-hour gate shift at $65 an hour.
+  const gate = await jobNumber("Old gate shift");
+  const row = list.locator("tbody tr").filter({ has: page.getByRole("link", { name: `#${gate}`, exact: true }) });
+  await expect(row).toContainText(COORD.signed.name);
+  await expect(row).toContainText(COORD.vendor);
+  await expect(row.locator("td").nth(4)).toHaveText("$260");
+  await page.screenshot({ path: `${E2E.screenshotDir}/coordinator-payments-not-billed-desktop.png`, fullPage: true });
+  await expectNoSeriousA11yIssues(page);
+
+  // An invoice status hides it; a vendor narrows it.
+  await page.goto("/coordinate/payments?status=vendor");
+  await expect(page.getByRole("table", { name: /^Not billed yet/ })).toHaveCount(0);
+  await page.goto(`/coordinate/payments?vendor=${await vendorId(COORD.vendor)}`);
+  for (const r of await list.locator("tbody tr").allTextContents()) expect(r).toContain(COORD.vendor);
+
+  // Bill for them opens the bill page for Riley, which goes back to Payments.
+  await page.goto("/coordinate/payments");
+  await row.getByRole("link", { name: new RegExp(`^Bill for them, ${COORD.signed.name}`) }).click();
+  await expect(page).toHaveURL(/\/billing\/bill\/[^?]+\?from=payments$/);
+  await expect(page.getByRole("heading", { level: 1, name: `Bill for ${COORD.signed.name}` })).toBeVisible();
+  await page.getByRole("link", { name: "Back to payments" }).first().click();
+  await expect(page).toHaveURL(/\/coordinate\/payments$/);
+});
+
 test("staff see how and when an invoice goes to the vendor, and where approving sends it", async ({ page, context }) => {
   await signInAs(context, "coordinator");
   await page.setViewportSize(DESKTOP);

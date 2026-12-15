@@ -23,9 +23,10 @@ export const metadata: Metadata = { title: "Bill this detail" };
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string | string[] }> };
 
-/** The way back for staff billing for someone: the detail's Manage tab when they came from it, else the person's Users page. */
-function behalfBack(owner: string, name: string, jobNumber: number | null): { backHref: string; backLabel: string } {
-  if (jobNumber !== null) return { backHref: jobHref({ number: jobNumber }, "?tab=manage"), backLabel: `Back to #${jobNumber}` };
+/** The way back for staff billing for someone: the detail's Manage tab or Payments when they came from it, else the person's Users page. */
+function behalfBack(owner: string, name: string, from: "job" | "payments" | null, jobNumber: number): { backHref: string; backLabel: string } {
+  if (from === "job") return { backHref: jobHref({ number: jobNumber }, "?tab=manage"), backLabel: `Back to #${jobNumber}` };
+  if (from === "payments") return { backHref: "/coordinate/payments", backLabel: "Back to payments" };
   return { backHref: `/admin/users/${owner}`, backLabel: `Back to ${name}` };
 }
 
@@ -33,8 +34,9 @@ function behalfBack(owner: string, name: string, jobNumber: number | null): { ba
 export default async function BillPage({ params, searchParams }: Readonly<Props>) {
   const actor = await personnelActor();
   const { id } = await params;
-  // Where staff billing for someone go back to: the detail's Manage tab (`from=job`), or the person's Users page.
-  const fromJob = (await searchParams).from === "job";
+  // Where staff billing for someone go back to: the detail's Manage tab (`from=job`), Payments (`from=payments`), or the person's Users page.
+  const fromParam = (await searchParams).from;
+  const from = fromParam === "job" || fromParam === "payments" ? fromParam : null;
   const now = new Date();
   const staff = isStaff(actor.role);
   const data = await withTx(async (tx) => {
@@ -93,7 +95,7 @@ export default async function BillPage({ params, searchParams }: Readonly<Props>
     };
   });
 
-  const onBehalf = data && data.owner !== actor.userId ? behalfBack(data.owner, data.contact.name, fromJob ? data.item.jobNumber : null) : undefined;
+  const onBehalf = data && data.owner !== actor.userId ? behalfBack(data.owner, data.contact.name, from, data.item.jobNumber) : undefined;
   const who = onBehalf ? (data?.contact.name ?? "") : "Your";
   const w9Notice = data ? billingW9Notice(data.settings, data.w9Attachable, who, onBehalf !== undefined, new Date()) : null;
   const back = (

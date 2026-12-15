@@ -109,7 +109,7 @@ describe("staff bill a detail for an active deputy", () => {
     expect((await get().db.transaction((tx) => userRecord(fx.coord, tx, person.userId, AFTER))).unbilled).toEqual([]);
   });
 
-  test("the bill page goes back to the detail's Manage tab only from=job; anything else goes to the person's Users page", async () => {
+  test("the bill page goes back to the detail's Manage tab from=job, to Payments from=payments; anything else goes to the person's Users page", async () => {
     const { a, job, person } = await worked();
     // The page reads the clock: the detail ended yesterday.
     const endAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -121,6 +121,7 @@ describe("staff bill a detail for an active deputy", () => {
       return findForm(tree)?.props.onBehalf;
     };
     expect(await back("job")).toEqual({ backHref: `/jobs/${job.number}?tab=manage`, backLabel: `Back to #${job.number}` });
+    expect(await back("payments")).toEqual({ backHref: "/coordinate/payments", backLabel: "Back to payments" });
     const users = { backHref: `/admin/users/${person.userId}`, backLabel: `Back to ${await nameOf(person.userId)}` };
     for (const from of [undefined, "users", "https://evil.example/", "/jobs/1", ["job", "job"]]) expect(await back(from)).toEqual(users);
   });

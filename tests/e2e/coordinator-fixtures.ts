@@ -70,6 +70,8 @@ export const COORD = {
   queueDeputy: { email: "pat.queue@e2e.test", name: "Pat Lee" },
   queuedJob: "Driftwood pier, take out",
   paidQueuedJob: "Driftwood pier, paid on the spot",
+  /** Sent last month and paid since, by the vendor and confirmed by the deputy: found in the Payments Paid view. */
+  paidJob: "Driftwood pier, paid last month",
 } as const;
 
 const HOUR = 3_600_000;
@@ -224,6 +226,13 @@ export async function seedCoordinator(db: Db): Promise<void> {
     const spot = paid ? { deputyPaidAt: at(-1, 13), deputyMethodId: cash.id, deputyReference: "cash", paidSendQueued: true } : {};
     await db.insert(invoices).values({ assignmentId: a.id, vendorId: driftwood.id, payeeUserId: pat.id, minutes: 240, rateCents: 7000, totalCents: 28000, status: paid ? "paid" : "ready_to_send", readyAt: at(-1, 14), emailStatus: "not_queued", ...spot });
   }
+  // Paid and closed: on no list but the Paid view.
+  const closed = await job({ vendorId: driftwood.id, title: COORD.paidJob, startAt: at(-40, 8), endAt: at(-40, 12), rateCents: 7000 });
+  const [ca] = await db
+    .insert(assignments)
+    .values({ jobId: closed.job.id, jobPositionId: closed.positionId, userId: pat.id, status: "paid", billedAt: at(-40, 13), plannedStartAt: closed.job.startAt, plannedEndAt: closed.job.endAt, actualStartAt: closed.job.startAt, actualEndAt: closed.job.endAt })
+    .returning();
+  await db.insert(invoices).values({ assignmentId: ca.id, vendorId: driftwood.id, payeeUserId: pat.id, minutes: 240, rateCents: 7000, totalCents: 28000, status: "paid", sentAt: at(-40, 14), vendorPaidAt: at(-30, 9), deputyPaidAt: at(-29, 9), deputyMethodId: cash.id, emailStatus: "sent" });
 
   // A deputy note and a flag request to review.
   await db.insert(deputyNotes).values({ vendorId: school.id, body: COORD.note, status: "pending", submittedBy: riley.id, submittedFromJobId: issued.job.id, submittedAt: at(-1, 8) });
