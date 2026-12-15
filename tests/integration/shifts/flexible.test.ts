@@ -122,6 +122,25 @@ describe("the built-in Flexible shift team and time", () => {
     }
   });
 
+  test("sign-up on the Flexible team with a real time inside the detail's hours has no shift or rest check", async () => {
+    // 8 AM to noon: the same hours as the detail, so a real team on it would clash.
+    const [inside] = await get().db.insert(shiftTimes).values({ label: "8a-12p", startTime: "08:00", endTime: "12:00" }).returning();
+    await f.run((tx) => updateSettings(f.coord, tx, { shiftRestHours: 8, shiftRequired: true }));
+    try {
+      const d = await f.mkJob({ hours: [8, 12] });
+      const checks = async (p: Actor) => (await f.run((tx) => eligibilityByPosition(p, tx, d.job.id)))[0].checks;
+      expect((await checks(await personOn(team, inside.id))).find((c) => c.check === "shift")?.ok).toBe(false);
+      const flexible = await personOn(flexTeam, inside.id);
+      const mine = await checks(flexible);
+      expect(mine.map((c) => c.check)).not.toContain("shift");
+      expect(mine.map((c) => c.check)).not.toContain("rest");
+      expect(mine.find((c) => c.check === "shift_required")).toEqual({ check: "shift_required", ok: true, message: "" });
+      await expect(f.run(async (tx) => signUp(flexible, tx, d.positionId, { warningVersion: (await getSettings(tx)).signupWarningVersion, jobId: d.job.id }))).resolves.toBeDefined();
+    } finally {
+      await f.run((tx) => updateSettings(f.coord, tx, { shiftRestHours: null, shiftRequired: false }));
+    }
+  });
+
   test("shiftClashesFor returns no entry for a flexible choice", async () => {
     const real = await f.person();
     const flexible = await f.person();
@@ -165,5 +184,26 @@ describe("shift choices on an install with only the built-in Flexible rows", () 
       ["Alpha", "Flexible"],
       ["Days", "Flexible"],
     ]);
+  });
+});
+
+describe("sign-up on an install with a real team and only the built-in Flexible time", () => {
+  const get = useTestDb();
+  useEmailQueue(get);
+
+  test("with Require a shift to sign up on, a person on the real team and the Flexible time is not blocked and has no shift or rest check", async () => {
+    const f = await setupFixture(get().db, "flexonly");
+    const [team] = await get().db.insert(shiftTeams).values({ name: "Alpha", cycle: "1", anchorDate: "2035-01-01" }).returning();
+    const flexTime = (await get().db.select().from(shiftTimes).where(eq(shiftTimes.flexible, true)))[0].id;
+    expect(await get().db.select().from(shiftTimes).where(eq(shiftTimes.flexible, false))).toEqual([]);
+    await f.run((tx) => updateSettings(f.coord, tx, { shiftRestHours: 8, shiftRequired: true }));
+    const p = await f.person();
+    await get().db.update(users).set({ shiftTeamId: team.id, shiftTimeId: flexTime }).where(eq(users.id, p.userId));
+    const d = await f.mkJob({ hours: [8, 12] });
+    const [row] = await f.run((tx) => eligibilityByPosition(p, tx, d.job.id));
+    expect(row.checks.map((c) => c.check)).not.toContain("shift");
+    expect(row.checks.map((c) => c.check)).not.toContain("rest");
+    expect(row.canSignUp).toBe(true);
+    await expect(f.run(async (tx) => signUp(p, tx, d.positionId, { warningVersion: (await getSettings(tx)).signupWarningVersion, jobId: d.job.id }))).resolves.toBeDefined();
   });
 });

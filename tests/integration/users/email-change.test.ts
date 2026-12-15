@@ -108,6 +108,14 @@ describe("staff change an account's sign-in email", () => {
     expect(await emailOf(deputy.id)).toBe(deputy.email);
   });
 
+  test("refuses another account's address given with surrounding spaces and in another case", async () => {
+    const deputy = await person("personnel");
+    const other = await person("personnel");
+    await expect(run((tx) => changeUserEmail(coord, tx, deputy.id, { email: `  ${other.email.toUpperCase()}  `, sendInvite: false }))).rejects.toThrow("An account with this email already exists.");
+    expect(await emailOf(deputy.id)).toBe(deputy.email);
+    expect(await emailOf(other.id)).toBe(other.email);
+  });
+
   test("expires the open invites: an invite sent before the change no longer works", async () => {
     const deputy = await person("personnel");
     await run((tx) => createInvite(coord, tx, deputy.id));
