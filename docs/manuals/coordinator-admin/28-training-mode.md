@@ -1,8 +1,8 @@
 # Training mode
 
-Training mode lets you practice on made-up data as a deputy, assistant coordinator, coordinator, admin or vendor. Nothing you do there is real, and no email leaves training.
+Training mode lets you practice on made-up data as personnel, assistant coordinator, coordinator, admin or vendor. Nothing you do there is real, and no email leaves training.
 
-Assistant coordinators practice as a deputy, an assistant coordinator or a vendor. They cannot reset training or open its **Outbox**.
+Assistant coordinators practice as personnel, an assistant coordinator or a vendor. They cannot reset training or open its **Outbox**.
 
 1. On a computer, choose **Switch to training** in the top bar. On a phone, open **More** and find **Training**.
 

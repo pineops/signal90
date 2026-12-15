@@ -13,7 +13,7 @@ export { type DataMode } from "@/db/client";
 export type PracticeRole = "deputy" | "assistant_coordinator" | "coordinator" | "admin" | "vendor";
 const PRACTICE_ROLES: ReadonlySet<PracticeRole> = new Set<PracticeRole>(["deputy", "assistant_coordinator", "coordinator", "admin", "vendor"]);
 export const PRACTICE_ROLE_LABELS: Record<PracticeRole, string> = {
-  deputy: "Deputy",
+  deputy: "Personnel",
   assistant_coordinator: "Assistant coordinator",
   coordinator: "Coordinator",
   admin: "Admin",
@@ -53,7 +53,7 @@ export type RequestContext = {
   run: TxRunner;
 };
 
-/** The role each practice role's demo account holds: Deputy practices as a personnel account. */
+/** The role each practice role's demo account holds: "Personnel" (stored as "deputy") practices as a personnel account. */
 const PRACTICE_ACCOUNT_ROLE: Record<PracticeRole, Role> = {
   deputy: "personnel",
   assistant_coordinator: "assistant_coordinator",
@@ -122,7 +122,7 @@ export async function switchMode(user: Actor, tx: Tx, sessionId: string, mode: D
   if (mode === "training") {
     if (!trainingConfigured()) throw new ValidationError("Training mode is not set up on this site.");
     if (!practiceRole || !PRACTICE_ROLES.has(practiceRole)) throw new ValidationError("Choose a role to practice as.");
-    if (!practiceRolesFor(user.role).includes(practiceRole)) throw new ForbiddenError("Assistant coordinators practice as a deputy, an assistant coordinator or a vendor.");
+    if (!practiceRolesFor(user.role).includes(practiceRole)) throw new ForbiddenError("Assistant coordinators practice as personnel, an assistant coordinator or a vendor.");
     const demo = await runnerFor("training")((ttx) => practiceActor(ttx, practiceRole));
     if (!demo) throw new ValidationError("The training data is not loaded yet. Try again after the nightly reset, or ask an admin.");
     role = practiceRole;

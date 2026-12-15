@@ -92,7 +92,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
             >
               Skip to content
             </a>
-            {training ? <TrainingBanner roleLabel={practiceRole ? PRACTICE_ROLE_LABELS[practiceRole] : "Deputy"} backToLive={backToLiveAction} /> : null}
+            {training ? <TrainingBanner roleLabel={practiceRole ? PRACTICE_ROLE_LABELS[practiceRole] : "Personnel"} backToLive={backToLiveAction} /> : null}
             <TopNav
               home={nav.home}
               items={nav.desktop}

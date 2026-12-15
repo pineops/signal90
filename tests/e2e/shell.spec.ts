@@ -418,9 +418,9 @@ test.describe("device controls", () => {
     await page.goto("/coordinate");
     await expect(topNav(page).getByRole("switch", { name: /alerts on this device/ })).toHaveAttribute("aria-checked", "false");
     await page.getByRole("button", { name: "Switch to training" }).click();
-    await page.getByRole("radio", { name: "Deputy" }).check();
+    await page.getByRole("radio", { name: "Personnel" }).check();
     await page.getByRole("button", { name: "Start training" }).click();
-    await expect(page.getByRole("region", { name: "Training mode" })).toContainText("TRAINING: practicing as Deputy");
+    await expect(page.getByRole("region", { name: "Training mode" })).toContainText("TRAINING: practicing as Personnel");
     await expect(topNav(page).getByRole("switch", { name: /alerts on this device/ })).toHaveCount(0);
     await topNav(page).getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page).toHaveURL(/\/sign-in$/);

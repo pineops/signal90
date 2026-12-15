@@ -48,7 +48,7 @@ function TrainingSection({ shell }: Readonly<{ shell: Shell }>) {
       <Card as="div" className="flex flex-col gap-3">
         {training ? (
           <>
-            <p className="m-0 text-sm text-muted">You are practicing as {shell.practiceRole ? PRACTICE_ROLE_LABELS[shell.practiceRole] : "Deputy"} on made-up data.</p>
+            <p className="m-0 text-sm text-muted">You are practicing as {shell.practiceRole ? PRACTICE_ROLE_LABELS[shell.practiceRole] : "Personnel"} on made-up data.</p>
             <BackToLiveButton backToLive={backToLiveAction} />
           </>
         ) : (

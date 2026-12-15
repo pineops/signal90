@@ -1021,7 +1021,7 @@ Run these checks once after the first start, before people use the site.
    account for your address only.
 9. Steps 4 (first sign-in), 5 (backup) and 7 (restore, on a spare machine) of this guide work end to end. Running
    `setup-email` a second time is refused.
-10. Switch to training as a coordinator, practice as a deputy, and confirm the TRAINING banner, the Outbox, and that
+10. Switch to training as a coordinator, practice as personnel, and confirm the TRAINING banner, the Outbox, and that
    the nightly reset runs (the worker log has no "failed" lines after 3:00 AM).
 11. `docker compose stop web` then `docker compose start web`: the site comes back without running `migrate` again
    by hand.

@@ -6,7 +6,7 @@ import { signInAs } from "./session";
 
 const banner = (page: Page) => page.getByRole("region", { name: "Training mode" });
 
-async function startTraining(page: Page, role: "Deputy" | "Coordinator" | "Vendor") {
+async function startTraining(page: Page, role: "Personnel" | "Coordinator" | "Vendor") {
   await page.goto("/coordinate");
   await page.getByRole("button", { name: "Switch to training" }).click();
   await page.getByRole("radio", { name: role, exact: true }).check();
@@ -32,13 +32,13 @@ test.describe.configure({ mode: "serial" });
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
-test("a coordinator practices as a deputy: every page shows the banner, invoice PDFs say TRAINING, and back to live it is gone", async ({ page, context }) => {
+test("a coordinator practices as personnel: every page shows the banner, invoice PDFs say TRAINING, and back to live it is gone", async ({ page, context }) => {
   await signInAs(context, "coordinator");
   await page.goto("/coordinate");
   await expect(banner(page)).toHaveCount(0);
-  await startTraining(page, "Deputy");
+  await startTraining(page, "Personnel");
   await expect(page).toHaveURL(/\/home$/);
-  await everyPageHasBanner(page, ["/home", "/jobs", "/map", "/calendar", "/billing", "/billing/earnings", "/alerts", "/messages", "/profile"], "Deputy");
+  await everyPageHasBanner(page, ["/home", "/jobs", "/map", "/calendar", "/billing", "/billing/earnings", "/alerts", "/messages", "/profile"], "Personnel");
 
   // An invoice PDF of the practice deputy, from the training database.
   const db = new Client({ connectionString: E2E.trainingDatabaseURL });
@@ -109,14 +109,14 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("region", { name: "Training" }).getByRole("button", { name: "Switch to training" })).toBeVisible();
   });
 
-  test("practicing as a deputy on a phone, the banner takes them back to live", async ({ page, context }) => {
+  test("practicing as personnel on a phone, the banner takes them back to live", async ({ page, context }) => {
     await signInAs(context, "coordinator");
     await page.goto("/more");
     const training = page.getByRole("region", { name: "Training" });
     await training.getByRole("button", { name: "Switch to training" }).click();
-    await training.getByRole("radio", { name: "Deputy" }).check();
+    await training.getByRole("radio", { name: "Personnel" }).check();
     await training.getByRole("button", { name: "Start training" }).click();
-    await expect(banner(page)).toContainText("TRAINING: practicing as Deputy");
+    await expect(banner(page)).toContainText("TRAINING: practicing as Personnel");
     await backToLive(page);
   });
 });
