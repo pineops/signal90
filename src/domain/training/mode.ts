@@ -12,6 +12,11 @@ export { type DataMode } from "@/db/client";
 
 export type PracticeRole = "deputy" | "assistant_coordinator" | "coordinator" | "admin" | "vendor";
 const PRACTICE_ROLES: ReadonlySet<PracticeRole> = new Set<PracticeRole>(["deputy", "assistant_coordinator", "coordinator", "admin", "vendor"]);
+/** The More page's training card sentence: the roles `staff` (agency staff above assistant coordinator) or an assistant coordinator may practice as. */
+export function practiceIntro(staff: boolean): string {
+  const roles = staff ? "personnel, assistant coordinator, coordinator, admin or vendor" : "personnel, assistant coordinator or vendor";
+  return `Practice on made-up data as ${roles}. Nothing you do there is real.`;
+}
 export const PRACTICE_ROLE_LABELS: Record<PracticeRole, string> = {
   deputy: "Personnel",
   assistant_coordinator: "Assistant coordinator",

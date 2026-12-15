@@ -433,8 +433,8 @@ function DepartureFlow({ userId, name, today, apiKeys }: Readonly<{ userId: stri
     );
   const day = (iso: string) => dayLabel(new Date(iso));
   return (
-    <fieldset className="m-0 min-w-0 flex flex-col gap-4 rounded-md border border-danger-line bg-danger-soft p-3">
-      <legend className="p-0 text-sm font-semibold">Checklist for {name}</legend>
+    <fieldset className="m-0 min-w-0 flex flex-col gap-4 rounded-md border-0 ring-1 ring-danger-line bg-danger-soft p-3">
+      <legend className="float-left w-full p-0 text-sm font-semibold">Checklist for {name}</legend>
       <p className="m-0 text-sm text-danger-ink">
         Turn off {name}&apos;s account, last day {dateLabel(new Date(`${lastDay}T12:00:00Z`))}? They are signed out and cannot sign in. Their history stays.
       </p>

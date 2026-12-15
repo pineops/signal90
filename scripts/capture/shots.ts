@@ -4,7 +4,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import type { Locator, Page } from "@playwright/test";
 import type { ManualId } from "../../src/domain/manuals/manuals";
-import { PRACTICE_USER_EMAILS, type PracticeRole } from "../../src/domain/training/mode";
+import { PRACTICE_ROLE_LABELS, PRACTICE_USER_EMAILS, type PracticeRole } from "../../src/domain/training/mode";
 import { demoPassword } from "../demo-password";
 import type { Size, Source } from "./browser";
 
@@ -606,7 +606,7 @@ coord("28-training-mode", 2, P, visit("/more"), { fresh: true, stagingOnly: true
 coord("28-training-mode", 3, B, async (page) => {
   await page.goto("/more");
   await main(page).getByRole("button", { name: "Switch to training" }).click();
-  await main(page).getByRole("radio", { name: "Deputy" }).check();
+  await main(page).getByRole("radio", { name: PRACTICE_ROLE_LABELS.deputy }).check();
   await main(page).getByRole("button", { name: "Start training" }).click();
   await page.getByRole("region", { name: "Training mode" }).waitFor();
   await page.goto("/home");

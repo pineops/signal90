@@ -62,7 +62,7 @@ describe("training mode for assistant coordinators", () => {
     return s;
   }
 
-  test("coordinators and admins practice as every role; assistants as a deputy, an assistant coordinator or a vendor", () => {
+  test("coordinators and admins practice as every role; assistants as personnel, an assistant coordinator or a vendor", () => {
     expect(practiceRolesFor("coordinator")).toEqual(["deputy", "assistant_coordinator", "coordinator", "admin", "vendor"]);
     expect(practiceRolesFor("admin")).toEqual(["deputy", "assistant_coordinator", "coordinator", "admin", "vendor"]);
     expect(practiceRolesFor("assistant_coordinator")).toEqual(["deputy", "assistant_coordinator", "vendor"]);
