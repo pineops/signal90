@@ -2,12 +2,14 @@ import { describe, expect, test } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
-import { assignments, auditLog, jobPositions, jobs, jobTypes, users, vendorLocations, vendors, vendorTypes } from "@/db/schema";
+import { assignments, auditLog, jobPositions, jobs, jobTypes, positionTypes, qualifications, shiftTeams, shiftTimes, userQualifications, users, vendorLocations, vendors, vendorTypes } from "@/db/schema";
 import { signUp } from "@/domain/assignments/signup";
 import { offerSpot } from "@/domain/assignments/giveaway";
 import { loadJobCards } from "@/domain/personnel/views";
+import { setWorkSchedule } from "@/domain/planning/schedule";
 import { calendarEntries, detailCards, filterOptions, getFilterPrefs, listedDay, NO_FILTERS, saveFilterPrefs, saveViewFilters } from "@/domain/calendar/calendar";
-import { activeCount, resolveFilters } from "@/app/(app)/_shared/detail-filters";
+import { activeCount, filterParams, filtersFromParams, resolveFilters } from "@/app/(app)/_shared/detail-filters";
+import { scheduleNoteFor } from "@/app/(app)/_personnel/filters";
 import { ForbiddenError } from "@/domain/errors";
 import { agencyInstant } from "@/domain/time/agency-time";
 import { makeUser } from "../users/helpers";
@@ -297,6 +299,125 @@ describe("agency calendar", () => {
     await f.run((tx) => saveViewFilters(p, tx, { mine: false, remember: false, filters: NO_FILTERS, personal: true }));
     prefs = await f.run((tx) => getFilterPrefs(p, tx));
     expect(resolveFilters({}, prefs, { personal: true })).toEqual(NO_FILTERS);
+  });
+
+  test("Only details I'm eligible for keeps details with a live position the person's rank and flags fit, the detail's overrides included", async () => {
+    const f = await setupFixture(get().db, "elg1");
+    const { db } = get();
+    const [k9] = await db.select().from(qualifications).where(eq(qualifications.name, "K9"));
+    // A Deputy Sheriff position: a CSO does not fit it.
+    const deputyOnly = await f.mkJob();
+    const cso = await f.mkJob();
+    await db.update(jobPositions).set({ positionTypeId: f.pos.CSO }).where(eq(jobPositions.id, cso.positionId));
+    // The detail's own override admits a CSO to its Deputy Sheriff position.
+    const widened = await f.mkJob();
+    await db.update(jobPositions).set({ eligibleRankIdsOverride: [f.rank.CSO, f.rank["Deputy Sheriff"]] }).where(eq(jobPositions.id, widened.positionId));
+    // A CSO position whose override requires the K9 flag.
+    const flagged = await f.mkJob();
+    await db.update(jobPositions).set({ positionTypeId: f.pos.CSO, requiredQualificationIdsOverride: [k9.id] }).where(eq(jobPositions.id, flagged.positionId));
+    // Its CSO position was removed (retired); the Deputy Sheriff one stays.
+    const retired = await f.mkJob();
+    await db.insert(jobPositions).values({ jobId: retired.job.id, positionTypeId: f.pos.CSO, count: 1, retiredAt: new Date() });
+    // No schedule and no calendar on file: the box works on eligibility alone.
+    const p = await f.person("CSO");
+    const base = { ...NO_FILTERS, vendorIds: [f.vendorId] };
+    const list = async (workable: boolean) => f.run((tx) => detailCards(p, tx, range, { ...base, workable }, NOW));
+    const cal = async (workable: boolean) => (await f.run((tx) => calendarEntries(p, tx, range, { ...base, workable }, NOW))).entries.map((e) => e.id);
+
+    const every = [deputyOnly, cso, widened, flagged, retired].map((j) => j.job.id);
+    expect((await list(false)).cards.map((c) => c.id)).toEqual(every);
+    expect(await cal(false)).toEqual(every);
+    const ticked = await list(true);
+    expect(ticked.cards.map((c) => c.id)).toEqual([cso.job.id, widened.job.id]);
+    expect(ticked.hiddenNotEligible).toBe(3);
+    expect(await cal(true)).toEqual([cso.job.id, widened.job.id]);
+
+    // A revoked flag does not count; a held one admits the detail that requires it.
+    await db.insert(userQualifications).values({ userId: p.userId, qualificationId: k9.id, revokedAt: new Date() });
+    expect(await cal(true)).toEqual([cso.job.id, widened.job.id]);
+    await db.insert(userQualifications).values({ userId: p.userId, qualificationId: k9.id });
+    expect((await list(true)).cards.map((c) => c.id)).toEqual([cso.job.id, widened.job.id, flagged.job.id]);
+    expect(await cal(true)).toEqual([cso.job.id, widened.job.id, flagged.job.id]);
+  });
+
+  test("Only details I'm eligible for keeps the schedule check, and a Flexible shift leaves that check as it was", async () => {
+    const f = await setupFixture(get().db, "elg2");
+    const { db } = get();
+    const a = await f.mkJob();
+    const b = await f.mkJob();
+    const base = { ...NO_FILTERS, vendorIds: [f.vendorId], workable: true };
+    const shown = async (who: Awaited<ReturnType<typeof f.person>>) => ({
+      list: (await f.run((tx) => detailCards(who, tx, range, base, NOW))).cards.map((c) => c.id),
+      cal: (await f.run((tx) => calendarEntries(who, tx, range, base, NOW))).entries.map((e) => e.id),
+    });
+    // Every day 4 PM to 6 PM: it overlaps these 5 PM to 11 PM details.
+    const busyEveryDay = { kind: "weekly" as const, weekdays: [0, 1, 2, 3, 4, 5, 6], shiftStart: "16:00", shiftEnd: "18:00", bufferMinutes: 0 };
+    const busy = await f.person();
+    await f.run((tx) => setWorkSchedule(busy, tx, busyEveryDay));
+    expect(await shown(busy)).toEqual({ list: [], cal: [] });
+
+    const [flexTeam] = await db.select().from(shiftTeams).where(eq(shiftTeams.flexible, true));
+    const [flexTime] = await db.select().from(shiftTimes).where(eq(shiftTimes.flexible, true));
+    const flexible = await f.person();
+    await db.update(users).set({ shiftTeamId: flexTeam.id, shiftTimeId: flexTime.id }).where(eq(users.id, flexible.userId));
+    expect(await shown(flexible)).toEqual({ list: [a.job.id, b.job.id], cal: [a.job.id, b.job.id] });
+    await f.run((tx) => setWorkSchedule(flexible, tx, busyEveryDay));
+    expect(await shown(flexible)).toEqual({ list: [], cal: [] });
+  });
+
+  test("Position type keeps details with a live position of a ticked type, on the list, map and calendar, for staff too", async () => {
+    const f = await setupFixture(get().db, "ptyp");
+    const { db } = get();
+    const deputy = await f.mkJob();
+    const cso = await f.mkJob();
+    await db.update(jobPositions).set({ positionTypeId: f.pos.CSO }).where(eq(jobPositions.id, cso.positionId));
+    // A retired CSO position does not count.
+    const retired = await f.mkJob();
+    await db.insert(jobPositions).values({ jobId: retired.job.id, positionTypeId: f.pos.CSO, count: 1, retiredAt: new Date() });
+    const [inactive] = await db.insert(positionTypes).values({ name: "ptyp Old post", eligibleRankIds: [f.rank["Deputy Sheriff"]], active: false }).returning();
+    const p = await f.person();
+    for (const who of [p, f.coord]) {
+      const base = { ...NO_FILTERS, vendorIds: [f.vendorId] };
+      // The List and the Map both read detailCards; the Calendar reads calendarEntries.
+      const list = async (positionTypeIds: string[]) => (await f.run((tx) => detailCards(who, tx, range, { ...base, positionTypeIds }, NOW, { keepStarted: true }))).cards.map((c) => c.id);
+      const cal = async (positionTypeIds: string[]) => (await f.run((tx) => calendarEntries(who, tx, range, { ...base, positionTypeIds }, NOW))).entries.map((e) => e.id);
+      expect(await list([f.pos.CSO])).toEqual([cso.job.id]);
+      expect(await cal([f.pos.CSO])).toEqual([cso.job.id]);
+      expect(await list([f.pos["Deputy Sheriff"]])).toEqual([deputy.job.id, retired.job.id]);
+      expect(await cal([f.pos["Deputy Sheriff"], f.pos.CSO])).toEqual([deputy.job.id, cso.job.id, retired.job.id]);
+      expect(await list([])).toEqual([deputy.job.id, cso.job.id, retired.job.id]);
+      // The choices are the active position types.
+      const options = await f.run((tx) => filterOptions(who, tx, range));
+      expect(options.positionTypes.map((t) => t.id)).toEqual(expect.arrayContaining([f.pos.CSO, f.pos["Deputy Sheriff"]]));
+      expect(options.positionTypes.map((t) => t.id)).not.toContain(inactive.id);
+    }
+  });
+
+  test("Position type travels in the address, counts as a filter and is saved; an old saved workable choice still means the eligibility box", async () => {
+    const f = await setupFixture(get().db, "ptys");
+    const { db } = get();
+    const fromUrl = filtersFromParams({ ptype: `${f.pos.CSO},${f.pos.Posse}` });
+    expect(fromUrl.positionTypeIds).toEqual([f.pos.CSO, f.pos.Posse]);
+    expect(filterParams(fromUrl).get("ptype")).toBe(`${f.pos.CSO},${f.pos.Posse}`);
+    expect(activeCount({ ...NO_FILTERS, positionTypeIds: [f.pos.CSO] }, false)).toBe(1);
+
+    const p = await f.person();
+    await f.run((tx) => saveViewFilters(p, tx, { mine: false, remember: true, filters: { ...NO_FILTERS, positionTypeIds: [f.pos.CSO] }, personal: false }));
+    expect(resolveFilters({}, await f.run((tx) => getFilterPrefs(p, tx)), { personal: false })).toEqual({ ...NO_FILTERS, positionTypeIds: [f.pos.CSO] });
+
+    // Filters saved before Position type existed: none picked, and their "workable" is the eligibility box.
+    const old = { vendorIds: [], vendorTypeIds: [], typeIds: [], locationIds: [], statuses: [], personId: null, jobNumber: null, q: "fair", mine: false, openOnly: false, week: false, flex: false, workable: false, sort: "date" };
+    await db
+      .update(users)
+      .set({ detailFilters: { mine: false, remember: true, filters: old, personal: { openOnly: false, week: false, flex: false, workable: true, sort: "date" } } })
+      .where(eq(users.id, p.userId));
+    expect(resolveFilters({}, await f.run((tx) => getFilterPrefs(p, tx)), { personal: true })).toEqual({ ...NO_FILTERS, q: "fair", workable: true });
+  });
+
+  test("the eligibility box's hint says what it uses", () => {
+    expect(scheduleNoteFor(null, false)).toBe("Uses your rank and flags. Add your schedule in Profile to check it too.");
+    expect(scheduleNoteFor({ active: true, kind: "weekly", bufferMinutes: 15 }, true)).toBe("Uses your rank and flags, your weekly schedule, your calendar, 15 min buffer");
+    expect(scheduleNoteFor({ active: false, kind: "weekly", bufferMinutes: 0 }, true)).toBe("Uses your rank and flags, your calendar");
   });
 });
 

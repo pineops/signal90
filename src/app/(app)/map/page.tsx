@@ -84,7 +84,7 @@ export default async function MapPage({ searchParams }: Readonly<Props>) {
               <p className="m-0 mt-1 text-sm text-muted">
                 {plural(placed.length, "detail")}
                 {unplaced.length ? `. ${plural(unplaced.length, "detail")} without a map location listed below.` : "."}
-                {data.hiddenBySchedule ? ` ${data.hiddenBySchedule} hidden by your schedule.` : ""}
+                {data.hiddenNotEligible ? ` ${data.hiddenNotEligible} hidden as not eligible.` : ""}
               </p>
             </div>
             <RowList label="Details on the map">

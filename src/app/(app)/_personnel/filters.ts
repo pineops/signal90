@@ -2,6 +2,7 @@ import type { Job, JobSort } from "@/domain/jobs/jobs";
 import type { Tx } from "@/db/client";
 import type { Actor } from "@/domain/actor";
 import { listAllJobs, loadJobCards, type JobCard } from "@/domain/personnel/views";
+import { eligibleDetails } from "@/domain/eligibility/eligible-details";
 import { listHiddenVendors } from "@/domain/planning/preferences";
 import { agencyDateOnly, agencyDateParts, agencyInstant, agencyWeekKey } from "@/domain/time/agency-time";
 import { getSettings } from "@/domain/settings/settings";
@@ -29,12 +30,12 @@ export function parseFilters(p: Params): ListFilters {
   };
 }
 
-export type FilteredJobs = { cards: JobCard[]; hiddenBySchedule: number; hiddenVendors: number; truncated: boolean };
+export type FilteredJobs = { cards: JobCard[]; hiddenNotEligible: number; hiddenVendors: number; truncated: boolean };
 
 /**
  * Jobs for the list, the map and Home with the person's filters, read in full within the window (never cut
- * at a page). "Only details I can work" is the service's own private filter; the count it removed comes from
- * the same window and query without it, so the number matches the list.
+ * at a page). "Only details I'm eligible for" is the person's own filter (rank, flags and private schedule); the
+ * count it removed comes from the same window and query without it, so the number matches the list.
  */
 export async function filteredJobs(actor: Actor, tx: Tx, f: ListFilters, now: Date): Promise<FilteredJobs> {
   let from = now;
@@ -55,23 +56,23 @@ export async function filteredJobs(actor: Actor, tx: Tx, f: ListFilters, now: Da
     if (!f.mine) cards = cards.filter((c) => c.availability !== "started" || c.mine);
     return cards;
   };
-  const cards = await keep(shown.jobs);
-  let hiddenBySchedule = 0;
+  const cards = await keep(f.workable ? await eligibleDetails(tx, actor.userId, shown.jobs) : shown.jobs);
+  let hiddenNotEligible = 0;
   let truncated = shown.truncated;
   if (f.workable) {
     const all = await listAllJobs(actor, tx, base);
     truncated ||= all.truncated;
-    hiddenBySchedule = Math.max(0, (await keep(all.jobs)).length - cards.length);
+    hiddenNotEligible = Math.max(0, (await keep(all.jobs)).length - cards.length);
   }
   const hiddenVendors = (await listHiddenVendors(actor, tx, actor.userId)).length;
-  return { cards, hiddenBySchedule, hiddenVendors, truncated };
+  return { cards, hiddenNotEligible, hiddenVendors, truncated };
 }
 
-/** What "Only details I can work" uses, in words. */
+/** What "Only details I'm eligible for" uses, in words: always the person's rank and flags, then their schedule and calendar. */
 export function scheduleNoteFor(schedule: { active: boolean; kind: string; bufferMinutes: number } | null, calendar: boolean): string {
-  const parts: string[] = [];
+  const parts: string[] = ["your rank and flags"];
   if (schedule?.active) parts.push(`your ${schedule.kind === "weekly" ? "weekly" : "rotation"} schedule`);
   if (calendar) parts.push("your calendar");
   if (schedule?.active && schedule.bufferMinutes > 0) parts.push(`${schedule.bufferMinutes} min buffer`);
-  return parts.length ? `Uses ${parts.join(", ")}` : "Add your schedule in Profile to use this";
+  return parts.length > 1 ? `Uses ${parts.join(", ")}` : "Uses your rank and flags. Add your schedule in Profile to check it too.";
 }

@@ -23,7 +23,7 @@ const asList = (v: Param): string[] => {
 const many = (v: Param) => asList(v).flatMap((x) => x.split(",")).filter(Boolean).slice(0, 500);
 const one = (v: Param) => (Array.isArray(v) ? v[0] : v) ?? "";
 
-const KEYS = ["vendor", "vtype", "type", "loc", "status", "person", "num", "q", "mine", "open", "week", "flex", "workable", "sort", "conf"] as const;
+const KEYS = ["vendor", "vtype", "type", "ptype", "loc", "status", "person", "num", "q", "mine", "open", "week", "flex", "workable", "sort", "conf"] as const;
 
 export function filtersFromParams(p: Params): DetailFilters {
   const num = /^#?(\d{1,9})$/.exec(one(p.num).trim());
@@ -31,6 +31,7 @@ export function filtersFromParams(p: Params): DetailFilters {
     vendorIds: many(p.vendor),
     vendorTypeIds: many(p.vtype),
     typeIds: many(p.type),
+    positionTypeIds: many(p.ptype),
     locationIds: many(p.loc),
     statuses: many(p.status).filter((s): s is CalStatus => (CAL_STATUSES as readonly string[]).includes(s)),
     personId: one(p.person) || null,
@@ -60,14 +61,20 @@ export function resolveFilters(p: Params, prefs: FilterPrefs, view: { personal: 
   return view.personal ? f : sharedOnly(f);
 }
 
+/** The pickers in the address: a comma-separated list each. */
+const LISTS = [
+  ["vendor", "vendorIds"],
+  ["vtype", "vendorTypeIds"],
+  ["type", "typeIds"],
+  ["ptype", "positionTypeIds"],
+  ["loc", "locationIds"],
+  ["status", "statuses"],
+] as const;
+
 export function filterParams(f: DetailFilters): URLSearchParams {
   const q = new URLSearchParams();
   q.set("f", "1");
-  if (f.vendorIds.length) q.set("vendor", f.vendorIds.join(","));
-  if (f.vendorTypeIds.length) q.set("vtype", f.vendorTypeIds.join(","));
-  if (f.typeIds.length) q.set("type", f.typeIds.join(","));
-  if (f.locationIds.length) q.set("loc", f.locationIds.join(","));
-  if (f.statuses.length) q.set("status", f.statuses.join(","));
+  for (const [key, field] of LISTS) if (f[field].length) q.set(key, f[field].join(","));
   if (f.personId) q.set("person", f.personId);
   if (f.jobNumber !== null) q.set("num", String(f.jobNumber));
   if (f.q) q.set("q", f.q);
@@ -84,5 +91,5 @@ export function filterParams(f: DetailFilters): URLSearchParams {
 /** How many of the view's own filters are on, for the phone's Filters button. */
 export function activeCount(f: DetailFilters, personal: boolean): number {
   if (!personal) f = sharedOnly(f);
-  return [f.vendorIds.length, f.vendorTypeIds.length, f.typeIds.length, f.locationIds.length, f.statuses.length, f.personId ? 1 : 0, f.jobNumber !== null ? 1 : 0, f.q ? 1 : 0, f.mine ? 1 : 0, f.openOnly ? 1 : 0, f.week ? 1 : 0, f.flex ? 1 : 0, f.workable ? 1 : 0, f.sort !== "date" ? 1 : 0, f.confidential ? 1 : 0].filter((n) => n > 0).length;
+  return [f.vendorIds.length, f.vendorTypeIds.length, f.typeIds.length, f.positionTypeIds.length, f.locationIds.length, f.statuses.length, f.personId ? 1 : 0, f.jobNumber !== null ? 1 : 0, f.q ? 1 : 0, f.mine ? 1 : 0, f.openOnly ? 1 : 0, f.week ? 1 : 0, f.flex ? 1 : 0, f.workable ? 1 : 0, f.sort !== "date" ? 1 : 0, f.confidential ? 1 : 0].filter((n) => n > 0).length;
 }

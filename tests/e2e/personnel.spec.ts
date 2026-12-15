@@ -277,7 +277,7 @@ test("the deputy-only filters sit in the shared panel and are remembered for tha
   await panel.getByLabel("Flexible times").check();
   await panel.getByLabel("Sort by").selectOption("total_pay");
   await panel.getByLabel("Remember my filters").check();
-  await expect(panel.getByText("Only details I can work")).toBeVisible();
+  await expect(panel.getByText("Only details I'm eligible for")).toBeVisible();
   await expectNoSeriousA11yIssues(page);
   await page.screenshot({ path: `${E2E.screenshotDir}/t39a-jobs-filters-phone-day.png`, fullPage: true });
   await panel.getByRole("button", { name: "Apply" }).click();
@@ -295,6 +295,36 @@ test("the deputy-only filters sit in the shared panel and are remembered for tha
   await page.getByRole("complementary", { name: "Filters" }).getByRole("button", { name: /^Filters/ }).click();
   await page.getByRole("complementary", { name: "Filters" }).getByRole("button", { name: "Reset" }).click();
   await expect(page.getByRole("link", { name: new RegExp(FIXTURE.openJob) })).toBeVisible();
+});
+
+test("Only details I'm eligible for hides a detail the deputy's rank cannot fill, and Position type narrows the list", async ({ page, context }) => {
+  await signInAs(context, "deputy");
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/jobs?f=1");
+  const panel = page.getByRole("complementary", { name: "Filters" });
+  const dispatch = page.getByRole("link", { name: new RegExp(FIXTURE.dispatchJob) });
+  const open = page.getByRole("link", { name: new RegExp(FIXTURE.openJob) });
+  // Box clear: every detail the deputy may see, the Dispatcher-only one included.
+  await expect(dispatch).toBeVisible();
+  const box = panel.getByRole("checkbox", { name: /^Only details I'm eligible for/ });
+  await expect(box).toHaveAccessibleName(/Uses your rank and flags/);
+  await box.check();
+  await panel.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/workable=1/);
+  await expect(open).toBeVisible();
+  await expect(dispatch).toHaveCount(0);
+  await expect(page.getByText(/hidden as not eligible/)).toBeVisible();
+
+  // Position type: only details with a CSO position.
+  await page.goto("/jobs?f=1");
+  await expect(dispatch).toBeVisible();
+  await panel.locator("summary", { hasText: "Position type" }).click();
+  await panel.getByRole("group", { name: "Position type" }).getByLabel("CSO", { exact: true }).check();
+  await panel.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/ptype=/);
+  await expect(page.getByRole("link", { name: new RegExp(FIXTURE.flexJob) })).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await expect(dispatch).toHaveCount(0);
 });
 
 test("vendors are sent to their own pages and coordinators get the staff invoice view", async ({ page, context }) => {

@@ -98,7 +98,7 @@ export function FilterPanel({ path, keep, filters, options, remember, active, st
               <label className="flex min-h-10 items-start gap-2 py-1.5 text-sm pointer-coarse:min-h-11">
                 <input type="checkbox" name="workable" value="1" defaultChecked={filters.workable} className={`${box} mt-0.5`} />
                 <span className="flex flex-col">
-                  Only details I can work<span className="text-xs text-muted">{scheduleNote}</span>
+                  Only details I&apos;m eligible for<span className="text-xs text-muted">{scheduleNote}</span>
                 </span>
               </label>
               </fieldset>
@@ -128,6 +128,7 @@ export function FilterPanel({ path, keep, filters, options, remember, active, st
             <Group legend="Vendor" name="vendor" options={options.vendors} picked={filters.vendorIds} />
             <Group legend="Vendor type" name="vtype" options={options.vendorTypes} picked={filters.vendorTypeIds} />
             <Group legend="Detail type" name="type" options={options.types} picked={filters.typeIds} />
+            <Group legend="Position type" name="ptype" options={options.positionTypes} picked={filters.positionTypeIds} />
             <Group legend="Location" name="loc" options={options.locations} picked={filters.locationIds} />
             {options.people.length ? (
               <FormField label="Person signed up" hint={staff ? undefined : "People on rosters you can see."}>

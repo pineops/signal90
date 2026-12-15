@@ -157,9 +157,38 @@ export function shownChecks(checks: CheckResult[]): CheckResult[] {
   return checks.filter((c) => (c.check !== "suspended" && c.check !== "message_ack") || !c.ok);
 }
 
+/** What a position asks for: its eligible ranks and its required flags. */
+export type PositionRule = { eligibleRankIds: string[]; requiredQualificationIds: string[] };
+/** What a person brings to a position: their rank ("" when none) and the flags they hold. */
+export type PersonFit = { rankId: string; qualificationIds: string[] };
+
+/** A position's rule: the detail's own override where set, else the position type's. */
+export function positionRule(
+  pos: { eligibleRankIdsOverride: string[] | null; requiredQualificationIdsOverride: string[] | null },
+  type: PositionRule,
+): PositionRule {
+  return {
+    eligibleRankIds: pos.eligibleRankIdsOverride ?? type.eligibleRankIds,
+    requiredQualificationIds: pos.requiredQualificationIdsOverride ?? type.requiredQualificationIds,
+  };
+}
+
+/** The sign-up rank check: the person's rank is one the position takes. */
+const hasEligibleRank = (position: PositionRule, person: PersonFit) => position.eligibleRankIds.includes(person.rankId);
+/** The sign-up flag check: a required flag the person does not hold. */
+const lacksFlag = (person: PersonFit, flagId: string) => !person.qualificationIds.includes(flagId);
+
+/**
+ * Whether the person's rank and flags fit the position: the sign-up rank and flag checks together, and nothing else
+ * (no shift, rest, caps or locks). "Only details I'm eligible for" uses it.
+ */
+export function fitsPosition(position: PositionRule, person: PersonFit): boolean {
+  return hasEligibleRank(position, person) && !position.requiredQualificationIds.some((id) => lacksFlag(person, id));
+}
+
 /** The flag check, with the IDs of the missing flags when it fails. */
 function flagCheck(position: EligibilityContext["position"], person: EligibilityContext["person"]): CheckResult {
-  const missing = position.requiredQualificationIds.flatMap((id, i) => (person.qualificationIds.includes(id) ? [] : [{ id, name: position.requiredQualificationNames[i] }]));
+  const missing = position.requiredQualificationIds.flatMap((id, i) => (lacksFlag(person, id) ? [{ id, name: position.requiredQualificationNames[i] }] : []));
   const message = flagMessage(missing.map((q) => q.name));
   return message === null ? { check: "qualification", ok: true, message: "" } : { check: "qualification", ok: false, message, ids: missing.map((q) => q.id) };
 }
@@ -191,7 +220,7 @@ export function evaluateSignup(ctx: EligibilityContext): EligibilityResult {
   add("state", stateMessage(released, started, job.confidential === true));
   add("vendor_hold", job.vendorOnPaymentHold ? "Vendor on payment hold" : null);
   add("vendor_restricted", ctx.restrictedFromVendor ? "Not available to you. Contact a coordinator." : null);
-  add("rank", position.eligibleRankIds.includes(person.rankId) ? null : rankMessage(position.eligibleRankNames));
+  add("rank", hasEligibleRank(position, person) ? null : rankMessage(position.eligibleRankNames));
   checks.push(flagCheck(position, person));
   add("active", person.active ? null : "Your account is inactive. Contact a coordinator.");
   add("suspended", suspensionMessage(person, now));

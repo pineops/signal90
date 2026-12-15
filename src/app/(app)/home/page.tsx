@@ -344,7 +344,7 @@ export default async function HomePage() {
                 Flexible times
               </Link>
               <Link href="/jobs?open=1&workable=1" data-button-link className="inline-flex min-h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink no-underline hover:bg-subtle hover:text-ink pointer-coarse:min-h-11">
-                Only details I can work
+                Only details I&apos;m eligible for
               </Link>
             </nav>
             <Card pad={false}>

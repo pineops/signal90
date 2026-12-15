@@ -12,7 +12,6 @@ import {
   ranks,
   seasons,
   signupRequests,
-  userQualifications,
   spotGiveaways,
   spotOffers,
   users,
@@ -25,7 +24,8 @@ import { actsAsDeputyOnOwnRecord, isAgencyStaff } from "../auth/roles";
 import { realBillingLockReader } from "../billing/lock";
 import { evaluateCaps } from "../caps/caps";
 import { personalReleaseAt } from "../release/seniority";
-import { evaluateSignup, REQUESTABLE_CHECKS, type EligibilityContext, type EligibilityResult } from "../eligibility/eligibility";
+import { evaluateSignup, positionRule, REQUESTABLE_CHECKS, type EligibilityContext, type EligibilityResult } from "../eligibility/eligibility";
+import { heldFlagIds } from "../eligibility/eligible-details";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError, type CheckName, type CheckResult } from "../errors";
 import { emit } from "../notifications/notify";
 import { scheduleShiftsForCaps } from "../planning/schedule";
@@ -83,8 +83,7 @@ export async function loadPosition(tx: Tx, jobPositionId: string): Promise<Posit
     .innerJoin(positionTypes, eq(jobPositions.positionTypeId, positionTypes.id))
     .where(eq(jobPositions.id, jobPositionId));
   if (!row) throw new NotFoundError("Position not found.");
-  const rankIds = row.pos.eligibleRankIdsOverride ?? row.type.eligibleRankIds;
-  const qualIds = row.pos.requiredQualificationIdsOverride ?? row.type.requiredQualificationIds;
+  const { eligibleRankIds: rankIds, requiredQualificationIds: qualIds } = positionRule(row.pos, row.type);
   const rankRows = rankIds.length
     ? await tx.select({ id: ranks.id, name: ranks.name }).from(ranks).where(inArray(ranks.id, rankIds)).orderBy(asc(ranks.sortOrder))
     : [];
@@ -263,10 +262,7 @@ export async function buildContext(tx: Tx, a: ContextArgs): Promise<EligibilityC
   const [user] = await tx.select().from(users).where(eq(users.id, a.userId));
   if (!user) throw new NotFoundError("User not found.");
   const [vendor] = await tx.select({ paymentHold: vendors.paymentHold }).from(vendors).where(eq(vendors.id, job.vendorId));
-  const quals = await tx
-    .select({ id: userQualifications.qualificationId })
-    .from(userQualifications)
-    .where(and(eq(userQualifications.userId, a.userId), isNull(userQualifications.revokedAt)));
+  const quals = await heldFlagIds(tx, a.userId);
   // Month caps reach back up to 31 days, so load a margin either side of the candidate.
   const lo = new Date(planned.startAt.getTime() - 32 * DAY_MS);
   const hi = new Date(planned.endAt.getTime() + 32 * DAY_MS);
@@ -352,7 +348,7 @@ export async function buildContext(tx: Tx, a: ContextArgs): Promise<EligibilityC
       suspendedUntil: user.suspendedUntil,
       suspensionReason: user.suspensionReason,
       rankId: user.rankId ?? "",
-      qualificationIds: quals.map((q) => q.id),
+      qualificationIds: quals,
     },
     personAssignments: mine.map((m) => ({
       jobId: m.jobId,

@@ -145,7 +145,7 @@ async function loadUpcoming(actor: Actor, staff: boolean, filters: DetailFilters
   const summary = [
     filters.mine ? `${plural(cards.length + data.gone.length, "detail")}, yours only` : plural(cards.length, "detail"),
     filtered ? "filtered" : null,
-    data.hiddenBySchedule > 0 ? `${data.hiddenBySchedule} hidden by your schedule` : null,
+    data.hiddenNotEligible > 0 ? `${data.hiddenNotEligible} hidden as not eligible` : null,
     data.hiddenVendors > 0 ? `${plural(data.hiddenVendors, "vendor")} hidden` : null,
     data.truncated ? "showing the first 2,000; narrow the filters to see the rest" : null,
   ]

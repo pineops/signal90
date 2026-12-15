@@ -11,6 +11,6 @@ The calendar shows every detail you are allowed to see, by day.
 
    ![The key](../images/deputy/08-calendar-2-phone.webp)
 
-4. Choose **Filters** to show only some details. It is the same panel as on **Details**, and the filters you set there carry over: for example **My details only**, **Open spots only**, **This week**, a status, a vendor or a **Person signed up**. **This week** narrows the details shown; the month stays on screen. **Sort by** is for the list only. Choose **Apply**.
+4. Choose **Filters** to show only some details. It is the same panel as on **Details**, and the filters you set there carry over: for example **My details only**, **Open spots only**, **This week**, **Only details I'm eligible for**, a status, a vendor, a **Position type** or a **Person signed up**. **This week** narrows the details shown; the month stays on screen. **Sort by** is for the list only. Choose **Apply**.
 
 > The color is never the only clue. Every detail also says its status in words.
