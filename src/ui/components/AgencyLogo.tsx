@@ -20,7 +20,7 @@ export function AgencyLogo({ logo, place, alt = "" }: Readonly<{ logo: AgencyLog
   const size = containSize(logo.width, logo.height, slot);
   return (
     <span data-logo-shape={slot.shape} className={`inline-flex shrink-0 items-center justify-center bg-logo-plate ${PLATE[place]}`}>
-      <Image src={`/api/v1/agency/logo?v=${logo.fileId}`} alt={alt} width={size.width} height={size.height} unoptimized priority={place === "signIn"} className="block object-contain" style={{ width: size.width, height: size.height }} />
+      <Image src={`/api/v1/agency/logo?v=${logo.fileId}`} alt={alt} width={size.width} height={size.height} unoptimized preload={place === "signIn"} className="block object-contain" style={{ width: size.width, height: size.height }} />
     </span>
   );
 }

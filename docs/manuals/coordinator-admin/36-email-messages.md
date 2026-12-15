@@ -21,7 +21,7 @@ When a release adds a line to a built-in message and your edited message does no
 ## Rules that keep email safe
 
 - **Required facts stay.** The sign-in code, the account setup link, the password reset link, and the invoice number and amount in invoice emails cannot be removed. Saving without one says, for example, "The sign-in code must stay in this message."
-- **Admins only.** Sign-in code, invitation, password reset, test email and email server alerts can be changed only by admins. Coordinators can open them, preview them and send themselves a test.
+- **Admins only.** Sign-in code, invitation, password reset, sign-in email changed, test email and email server alerts can be changed only by admins. Coordinators can open them, preview them and send themselves a test.
 - **Confidential details.** Messages for confidential details are separate, and they can use only the date and time. Saving one with the title, location, vendor, description or note is refused, so nothing about the detail leaves the app.
 - **Only listed placeholders.** A placeholder the message does not offer, or a missing brace, is refused when saving.
 - **Facts are shown as text.** A vendor name or a description can never add a link or change the layout of the email.

@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { controlsWithoutText } from "./a11y-checks";
-import { one } from "./fixtures";
+import { one, sql } from "./fixtures";
 import { FIXTURE } from "./personnel-fixtures";
 import { VENDOR } from "./vendor-fixtures";
 import { E2E, E2E_USERS, type E2EUser } from "./env";
@@ -24,10 +24,32 @@ const overflow = (page: Page) =>
     }
     // An absolutely placed element (such as screen reader text) escapes a scroll region that is not its containing block.
     const escapes = (el: Element) => ["absolute", "fixed"].includes(getComputedStyle(el).position);
-    const past = [...main.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().right > width && (escapes(el) || ![...ancestors(el)].some(scrolls)));
-    const innermost = past.filter((el) => !past.some((o) => o !== el && el.contains(o)));
-    const named = innermost.slice(0, 5).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} "${(el.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(el.getBoundingClientRect().right)}`);
-    return named.length ? named : [`main is ${main.scrollWidth} px wide`];
+    const pastEdge = (edge: number) => {
+      const past = [...main.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().right > edge && (escapes(el) || ![...ancestors(el)].some(scrolls)));
+      const innermost = past.filter((el) => !past.some((o) => o !== el && el.contains(o)));
+      return innermost.slice(0, 5).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} "${(el.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(el.getBoundingClientRect().right)}`);
+    };
+    // Text that spills out of a box too narrow for it, which no element's own box shows. Clipped text (screen reader text) never shows.
+    const clips = (el: Element) => ["auto", "scroll", "hidden", "clip"].includes(getComputedStyle(el).overflowX);
+    const textPast = (edge: number) => {
+      const out: string[] = [];
+      const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n && out.length < 5; n = walker.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        const right = range.getBoundingClientRect().right;
+        const parent = n.parentElement;
+        if (parent && right > edge && ![parent, ...ancestors(parent)].some(clips)) {
+          out.push(`text in ${parent.tagName.toLowerCase()}.${String(parent.className).slice(0, 60)} "${(n.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(right)}`);
+        }
+      }
+      return out;
+    };
+    const named = [...pastEdge(width), ...textPast(width)];
+    if (named.length) return named;
+    // Nothing passes the screen edge, so something reaches into main's own padding: name what passes its content edge.
+    const contentEdge = main.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(main).paddingRight) + 1;
+    return [`main is ${main.scrollWidth} px wide`, ...pastEdge(contentEdge), ...textPast(contentEdge)];
   });
 const fits = async (page: Page) => {
   const out = await overflow(page);
@@ -51,6 +73,20 @@ test("pages reflow at 320 px without scrolling sideways", async ({ page, context
     await signInAs(context, who);
     await page.goto(path);
     expect(await fits(page), path).toBe(true);
+  }
+});
+
+test("the agency address button on Users reflows at 320 px without scrolling sideways", async ({ page, context }) => {
+  const before = await one<{ value: Record<string, unknown> }>("select value from settings");
+  try {
+    await sql("update settings set value = value || jsonb_build_object('agency', (value->'agency') || jsonb_build_object('address', '1 Agency Way, Bayside, FL 32400'))");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await signInAs(context, "admin");
+    await page.goto("/admin/users");
+    await expect(page.getByRole("button", { name: /to the agency address$/ })).toBeVisible();
+    expect(await fits(page)).toBe(true);
+  } finally {
+    await sql("update settings set value = $1::jsonb", [JSON.stringify(before.value)]);
   }
 });
 

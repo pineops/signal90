@@ -33,6 +33,7 @@ type EmailOnlyKey =
   | "auth.sign_in_code"
   | "auth.invite"
   | "auth.password_reset"
+  | "auth.email_changed"
   | "settings.test_email"
   | "invoice.delivery"
   | "invoice.vendor_payment_reminder"
@@ -128,6 +129,7 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
   "billing.lock_overridden": { category: "Billing and invoices", label: "Billing lock lifted", description: "A coordinator lifts a person's billing lock for a time.", groups: P },
   "invoice.edited": { category: "Billing and invoices", label: "Invoice edited", description: "A coordinator edits the person's invoice.", groups: P },
   "invoice.returned": { category: "Billing and invoices", label: "Invoice sent back", description: "A coordinator sends the person's invoice back to fix and bill again.", groups: P },
+  "invoice.billed_for_you": { category: "Billing and invoices", label: "Billed for you", description: "A coordinator bills a detail the person worked, for them.", groups: P },
   "invoice.review_waiting": { category: "Billing and invoices", label: "Invoice waiting for review", description: "A billed invoice is held for a coordinator's review.", groups: STAFF },
   "invoice.batch_due": { category: "Billing and invoices", label: "Invoice batch due", description: "Batched invoices for a vendor are due to send today.", groups: STAFF },
   "invoice.email_failed": { category: "Billing and invoices", label: "Invoice email failed", description: "An invoice could not be emailed to the vendor.", groups: PS },
@@ -201,6 +203,14 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
   "auth.sign_in_code": { category: "Account", label: "Sign-in code", description: "The 6-digit code emailed at each sign-in.", groups: ALL, emailOnly: true, locked: "Needed to sign in." },
   "auth.invite": { category: "Account", label: "Invitation", description: "The link to set up a new account.", groups: ALL, emailOnly: true, locked: "Needed to set up an account." },
   "auth.password_reset": { category: "Account", label: "Password reset", description: "The link to choose a new password, sent when someone asks for it.", groups: ALL, emailOnly: true, locked: "Needed to get back into an account." },
+  "auth.email_changed": {
+    category: "Account",
+    label: "Sign-in email changed",
+    description: "A coordinator or admin changes the person's sign-in email. Goes to the old and the new address, once they have set a password.",
+    groups: ALL,
+    emailOnly: true,
+    locked: "Tells the person their sign-in changed.",
+  },
   "settings.email_replaced": {
     category: "Account",
     label: "Email server replaced",

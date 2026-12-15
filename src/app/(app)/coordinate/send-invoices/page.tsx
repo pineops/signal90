@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { InvoicePdfLink } from "../../invoices/[id]/InvoicePdfLink";
+import { StaffInvoiceActions } from "../../invoices/[id]/StaffInvoiceActions";
+import type { Actor } from "@/domain/actor";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { withTx } from "@/ui/shell/request";
 import { batchedVendors, listInvoiceBatches, waitingText, type VendorBatch } from "@/domain/invoices/batch";
+import { invoicePath } from "@/domain/links";
 import { SCHEDULE_LABEL, sendDayLabel } from "@/domain/invoices/send-schedule";
 import { getSettings } from "@/domain/settings/settings";
 import { w9Mode } from "@/domain/w9/in-use";
@@ -12,7 +16,7 @@ import { EmptyState } from "@/ui/components/EmptyState";
 import { Notice } from "@/ui/components/Notice";
 import { dollars } from "@/ui/components/PayLabel";
 import { PageTitle } from "../../_personnel/TabLinks";
-import { dayLabel, plural } from "../../_personnel/format";
+import { dayLabel, localInput, plural } from "../../_personnel/format";
 import { coordinatorActor } from "../_coordinator/session";
 import { SendBatchForm } from "./SendBatchForm";
 
@@ -31,7 +35,31 @@ const SCHEDULE_TEXT: Record<VendorBatch["schedule"], string> = {
   monthly: "Monthly send",
 };
 
-function BatchCard({ b, w9s }: Readonly<{ b: VendorBatch; w9s: boolean }>) {
+/**
+ * The row's Take out of the send, Edit and Send back: the invoice page's own steps. None on an assistant coordinator's
+ * own invoice, which someone else handles.
+ */
+function RowActions({ i, vendorName, actor }: Readonly<{ i: VendorBatch["invoices"][number]; vendorName: string; actor: Actor }>) {
+  if (actsAsDeputyOnOwnRecord(actor.role) && i.payeeUserId === actor.userId) return null;
+  return (
+    <StaffInvoiceActions
+      invoiceId={i.id}
+      status={i.paid ? "paid" : "ready_to_send"}
+      payeeName={i.payeeName}
+      issueId={null}
+      waitingOn={null}
+      start={localInput(i.startAt)}
+      end={localInput(i.endAt)}
+      lateCancel={i.lateCancel}
+      queued
+      paidOnSpot={i.paidOnSpot}
+      numberLabel={i.number}
+      vendorName={vendorName}
+    />
+  );
+}
+
+function BatchCard({ b, w9s, actor }: Readonly<{ b: VendorBatch; w9s: boolean; actor: Actor }>) {
   const headingId = `vendor-${b.vendorId}-heading`;
   const ready = b.invoices.filter((i) => !i.waiting);
   const held = b.invoices.length - ready.length;
@@ -56,27 +84,32 @@ function BatchCard({ b, w9s }: Readonly<{ b: VendorBatch; w9s: boolean }>) {
 
       <ul className="m-0 flex list-none flex-col divide-y divide-divider rounded-md border border-line p-0">
         {b.invoices.map((i) => (
-          <li key={i.id} className="flex flex-col gap-1 px-3.5 py-2.75 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="font-semibold">
-                {i.payeeName}
-                <span className="font-normal text-muted">, {i.number}</span>
-              </span>
-              <span className="text-sm text-muted">
-                #{i.jobNumber} {i.jobTitle}, {dayLabel(i.jobStartAt)}
-              </span>
-              <span className="flex flex-wrap gap-1.5 pt-0.5 empty:hidden">
-                {i.paid ? <Chip tone="success">Paid, nothing due</Chip> : null}
-                {i.waiting ? <Chip tone="warning">Held for the detail</Chip> : null}
-                {i.attachW9 ? <Chip tone={i.hasW9 ? "neutral" : "danger"}>{i.hasW9 ? "W-9 requested" : "W-9 requested, none can go"}</Chip> : null}
+          <li key={i.id} className="flex flex-col gap-2 px-3.5 py-2.75">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="font-semibold">
+                  {i.payeeName}
+                  <span className="font-normal text-muted">
+                    , <Link href={invoicePath(i.number)}>{i.number}</Link>
+                  </span>
+                </span>
+                <span className="text-sm text-muted">
+                  #{i.jobNumber} {i.jobTitle}, {dayLabel(i.jobStartAt)}
+                </span>
+                <span className="flex flex-wrap gap-1.5 pt-0.5 empty:hidden">
+                  {i.paid ? <Chip tone="success">Paid, nothing due</Chip> : null}
+                  {i.waiting ? <Chip tone="warning">Held for the detail</Chip> : null}
+                  {i.attachW9 ? <Chip tone={i.hasW9 ? "neutral" : "danger"}>{i.hasW9 ? "W-9 requested" : "W-9 requested, none can go"}</Chip> : null}
+                </span>
+              </div>
+              <span className="flex shrink-0 flex-col sm:items-end">
+                <span className="font-semibold sm:text-right" data-numeric>
+                  {dollars(i.totalCents)}
+                </span>
+                <InvoicePdfLink number={i.number} compact />
               </span>
             </div>
-            <span className="flex shrink-0 flex-col sm:items-end">
-              <span className="font-semibold sm:text-right" data-numeric>
-                {dollars(i.totalCents)}
-              </span>
-              <InvoicePdfLink number={i.number} compact />
-            </span>
+            <RowActions i={i} vendorName={b.vendorName} actor={actor} />
           </li>
         ))}
       </ul>
@@ -171,7 +204,7 @@ export default async function SendInvoicesPage() {
       ) : (
         <div className="grid gap-4.5 lg:grid-cols-2 lg:items-start">
           {batches.map((b) => (
-            <BatchCard key={b.vendorId} b={b} w9s={w9s} />
+            <BatchCard key={b.vendorId} b={b} w9s={w9s} actor={actor} />
           ))}
         </div>
       )}

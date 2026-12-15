@@ -66,6 +66,8 @@ const DECISION_3_IN_ACTIONS = [
   "keepItemsAction",
   "reviewChangeAction",
   "decideReviewItemAction",
+  // A sign-in email is changed by coordinators and admins only (owner decision 2026-12-14).
+  "changeEmailAction",
 ];
 
 /** The Management actions assistant coordinators use for their own work (owner decision 2). */

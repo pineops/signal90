@@ -1,6 +1,7 @@
 import { and, asc, count, eq, gt, isNotNull, isNull, like, lt, lte, min, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
-import { accounts, authThrottle, invites, users, vendors, vendorUsers, verifications } from "@/db/schema";
+import { accounts, authThrottle, invites, sessions, users, vendors, vendorUsers, verifications } from "@/db/schema";
+import { lockUser } from "../assignments/person-lock";
 import { managedVendorIdsOf } from "../vendors/managers";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
@@ -219,19 +220,41 @@ export async function recordSignIn(db: Db, userId: string, now = new Date()): Pr
   });
 }
 
+/**
+ * Gives the session a completed sign-in just made its real lifetime (see the sign-in policy plugin). False when the
+ * session ended meanwhile, for example through an email change, so it stays ended and no cookie is issued for it.
+ */
+export async function setNewSessionLifetime(db: Db, sessionId: string, expiresAt: Date): Promise<boolean> {
+  const updated = await db
+    .update(sessions)
+    .set({ expiresAt })
+    .where(and(eq(sessions.id, sessionId), gt(sessions.expiresAt, new Date())))
+    .returning({ id: sessions.id });
+  return updated.length > 0;
+}
+
 /** Forgets every trusted device of the account, so its next sign-in needs the emailed code. */
 export async function forgetTrustedDevices(tx: Db | Tx, userId: string): Promise<void> {
   await tx.delete(verifications).where(and(eq(verifications.value, userId), like(verifications.identifier, "trust-device-%")));
 }
 
 /**
+ * Ends the account's pending sign-in code challenges (the two-factor plugin's `2fa-<random>` rows, valued with the user
+ * id), so a code already sent cannot finish a sign-in.
+ */
+export async function endTwoFactorChallenges(tx: Db | Tx, userId: string): Promise<void> {
+  await tx.delete(verifications).where(and(eq(verifications.value, userId), like(verifications.identifier, "2fa-%")));
+}
+
+/**
  * After a completed password reset: clears an inactivity or forced lock and
  * forgets trusted devices, so the next sign-in needs the emailed code. Every
  * other reset link and every unused invite stops working, so none of them can
- * set the password again.
+ * set the password again. The person's lock comes first, as an email change and deactivation take it.
  */
 export async function completePasswordReset(db: Db, userId: string): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockUser(tx, userId);
     const [u] = await tx
       .select({ lockedAt: users.lockedAt, lockReason: users.lockReason })
       .from(users)

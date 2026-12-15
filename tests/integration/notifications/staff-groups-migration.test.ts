@@ -27,6 +27,9 @@ function moveStatement(): string {
 /** The staff groups the catalog lists for a type, in STAFF_GROUPS order. */
 const staffGroupsOf = (type: CatalogKey) => STAFF_GROUPS.filter((g) => CATALOG[type].groups.includes(g));
 
+/** Types added after migration 0069: no stored switch for them existed to move. */
+const AFTER_0069: ReadonlySet<CatalogKey> = new Set<CatalogKey>(["auth.email_changed"]);
+
 type Channels = Record<string, Record<string, Record<string, boolean>>>;
 
 describe("migration 0069: stored staff notification switches move to the staff groups", () => {
@@ -103,7 +106,7 @@ describe("migration 0069: stored staff notification switches move to the staff g
     const fromCatalog: Record<string, string[]> = {};
     for (const type of Object.keys(CATALOG) as CatalogKey[]) {
       const groups = staffGroupsOf(type);
-      if (!groups.length) continue;
+      if (!groups.length || AFTER_0069.has(type)) continue;
       const key = groups.join(",");
       fromCatalog[key] = [...(fromCatalog[key] ?? []), type];
     }

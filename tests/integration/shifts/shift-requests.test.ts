@@ -58,6 +58,25 @@ describe("shift requests", () => {
     expect(open.find((o) => o.id === r.id)).toMatchObject({ currentShift: "No shift", requested: "Alpha 4 PM to 8 PM", wantedOn: "2035-01-04", note: "Moving to the late car" });
   });
 
+  test("a shift request for Flexible + Flexible reads Flexible", async () => {
+    const [flexTeam] = await get().db.select().from(shiftTeams).where(eq(shiftTeams.flexible, true));
+    const [flexTime] = await get().db.select().from(shiftTimes).where(eq(shiftTimes.flexible, true));
+    const p = await f.person();
+    // Now on Flexible team with a real time, asking for Flexible for both.
+    await get().db.update(users).set({ shiftTeamId: flexTeam.id, shiftTimeId: day }).where(eq(users.id, p.userId));
+    const r = await ask(p, flexTeam.id, flexTime.id);
+    const told = await inbox(f.coord.userId, "shift_request.new");
+    expect(told.some((n) => n.body?.includes(`asks for Flexible, starting`))).toBe(true);
+    const open = await f.run((tx) => openShiftRequests(tx));
+    expect(open.find((o) => o.id === r.id)).toMatchObject({ currentShift: "Flexible, 4 PM to 8 PM", requested: "Flexible" });
+    expect(await f.run((tx) => ownOpenShiftRequest(tx, p.userId))).toMatchObject({ id: r.id, label: "Flexible" });
+    await f.run((tx) => approveShiftRequest(f.coord, tx, r.id, {}, NOW));
+    expect((await inbox(p.userId, "shift_request.approved"))[0].body).toBe("You are on Flexible from today.");
+    const again = await ask(p, alpha, flexTime.id);
+    await f.run((tx) => denyShiftRequest(f.coord, tx, again.id, {}, NOW));
+    expect((await inbox(p.userId, "shift_request.denied"))[0].body).toBe("Your request for Alpha, Flexible was denied.");
+  });
+
   test("a second request replaces the open one", async () => {
     const p = await f.person();
     const first = await ask(p);

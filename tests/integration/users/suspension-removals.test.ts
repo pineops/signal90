@@ -104,7 +104,7 @@ describe("removals caused by a suspension", () => {
     const forLee = await f.run((tx) => jobActivity(lee, tx, jobId));
     expect(forLee.map((r) => r.text)).toContain("Sam Susp had a sign-up canceled");
     const forSam = await f.run((tx) => jobActivity(sam, tx, jobId));
-    expect(forSam.map((r) => r.text)).toContain("You had a sign-up canceled");
+    expect(forSam.map((r) => r.text)).toContain("Sam Susp had a sign-up canceled");
     expect(JSON.stringify([forLee, forSam])).not.toMatch(/suspen/i);
   });
 

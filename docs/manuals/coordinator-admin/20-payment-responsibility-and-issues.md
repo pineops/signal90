@@ -2,9 +2,12 @@
 
 Every unpaid invoice is someone's turn: the vendor's, the deputy's or a coordinator's, until the deputy confirms payment. The deputy's confirmation closes it as paid, shown as **Paid (confirmed by deputy)**; the vendor's own mark is optional.
 
-1. Open **Payments**. The top shows the **Vendor's turn**, **Deputy's turn** and **Coordinator's turn** totals, and **Scheduled to send**: invoices that are approved but not with the vendor yet. These are invoices queued for the vendor's weekly, every-two-weeks or monthly send, and invoices approved without sending. Its **Send invoices** link opens the send page. Nobody's clock runs on these; the vendor's turn starts when the invoice is sent.
+1. Open **Payments**. The top shows the **Vendor's turn**, **Deputy's turn** and **Coordinator's turn** totals, and **Scheduled to send**: invoices that are approved but not with the vendor yet. These are invoices queued for the vendor's weekly, every-two-weeks or monthly send, and invoices approved without sending. Its **Send invoices** link opens the send page. Nobody's clock runs on these; the vendor's turn starts when the invoice is sent. **Not billed yet** is the estimated total of details that were worked (or canceled late with pay) and have no invoice yet, with how many. It is an estimate at the scheduled hours, because the hours worked are known only when the detail is billed.
 
-   Below, **Scheduled to send** lists each queued invoice with its send day ("Sends Fri, Dec 4"), and **Approved, not sent** lists those approved without sending, with **Send now**.
+   Below, **Scheduled to send** lists each queued invoice with its send day ("Sends Fri, Dec 4"), and **Approved, not sent** lists those approved without sending, with **Send now**. At the bottom, **Not billed yet** lists each of those details with the deputy, vendor, detail number, date and estimate, and **Bill for them** (not on your own; bill that from **Billing**). See [Billing for someone](24-users-and-ranks.md#billing-for-someone).
+
+   ![The Not billed yet list on Payments](../images/coordinator-admin/20-payment-responsibility-and-issues-4-desktop.webp)
+
 2. Narrow the lists with **Filters** (on a phone, choose **Filters** to open them), then **Apply**. **Reset** clears them.
    - **Status**: whose turn it is, **Overdue**, **Vendor reports paid**, **Vendor on hold**, **Scheduled to send** (both lists above), or **Vendor not confirmed** (paid invoices the deputy confirmed that the vendor never marked paid; for information only, never overdue and never on the to-do list). Any checked status matches.
    - **Days waiting on this step**: 0 to 7, 8 to 30, over 30, or a custom range.
@@ -24,6 +27,12 @@ Every unpaid invoice is someone's turn: the vendor's, the deputy's or a coordina
 6. An invoice with no open issue, sent or approved without sending, has **Close**. Pick the **Outcome** (**Paid** or **Written off**), give a **Reason** and choose **Close as paid** or **Write off**.
 
 Overdue vendors can be put on a payment hold. See [Vendors and payment holds](16-vendors-and-payment-holds.md).
+
+## Paid invoices
+
+Choose **Paid** above the lists to see paid and written-off invoices, newest first, 50 to a page (**Newer** and **Older** move between pages). Each row has the invoice number, which opens the invoice, the deputy, vendor, detail and its date, the invoice date, the amount, its status (such as **Paid (confirmed by deputy)** or **Written off**), and **View** and **PDF** for its PDF. Its **Filters** are **Invoice number**, **Vendor**, **Deputy** and **Invoice date**. A number finds the invoice with or without its prefix, under an earlier prefix too. Choose **Unpaid** to go back.
+
+![The Paid view](../images/coordinator-admin/20-payment-responsibility-and-issues-3-desktop.webp)
 
 ## Response times and reminders
 

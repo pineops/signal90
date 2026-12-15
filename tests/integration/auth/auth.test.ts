@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test, vi } from "vitest";
-import { and, eq, like, sql } from "drizzle-orm";
+import { and, eq, gt, like, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { accounts, auditLog, authThrottle, invites, ranks, sessions, trainingOut
 import type { Actor } from "@/domain/actor";
 import { acceptInvite, createInvite } from "@/domain/auth/invites";
 import { deactivateUser, reactivateUser } from "@/domain/users/users";
+import { changeUserEmail } from "@/domain/users/email-change";
 import { sendStaffPasswordReset } from "@/domain/users/staff-access";
 import { getActor, requireActor } from "@/domain/auth/session";
 import { ForbiddenError, UnauthenticatedError, ValidationError } from "@/domain/errors";
@@ -279,6 +280,23 @@ describe("authentication", () => {
       expect(u.lastSignInAt!.getTime()).toBeGreaterThanOrEqual(beforeVerify - 1000);
       const audit = await db.select().from(auditLog).where(and(eq(auditLog.entityId, id), eq(auditLog.action, "auth.sign_in")));
       expect(audit).toHaveLength(1);
+    });
+
+    test("a code sent to the old address before staff change the sign-in email no longer signs in; the new address does", async () => {
+      const oldEmail = "tf-change-old@example.test";
+      const newEmail = "tf-change-new@example.test";
+      const id = await makeUser(oldEmail);
+      const { jar } = await passwordStep(auth, oldEmail, PASSWORD);
+      await auth.api.sendTwoFactorOTP({ headers: jar.headers(), body: {} });
+      const oldCode = codeFrom(lastMailTo(oldEmail));
+
+      await get().db.transaction((tx) => changeUserEmail(coordinator, tx, id, { email: newEmail, sendInvite: false }));
+      expect((await authError(verify(auth, jar, oldCode))).status).toBe(401);
+      expect(await getActor(jar.headers())).toBeNull();
+      expect(await get().db.select().from(sessions).where(and(eq(sessions.userId, id), gt(sessions.expiresAt, new Date())))).toEqual([]);
+
+      const fresh = await fullSignIn(newEmail);
+      expect(await getActor(fresh.headers())).toMatchObject({ userId: id, role: "personnel" });
     });
 
     test("lastSignInAt is not set by the password step alone", async () => {

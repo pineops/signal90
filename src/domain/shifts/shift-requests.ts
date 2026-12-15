@@ -15,6 +15,7 @@ import { shiftClashesFor, type ShiftClash } from "./clashes";
 import { writeUserShift } from "./manage";
 import { endRequest, PROFILE_LINK, type ShiftEndReason } from "./shift-request-end";
 import { cleanNote } from "./requests";
+import { shiftLabel } from "./shifts";
 
 /**
  * Shift requests (owner decision 2026-12-03): a deputy asks for a shift team and shift time, or a change of shift, from
@@ -29,7 +30,18 @@ export type ShiftApproveOutcome = { outcome: "approved"; request: ShiftRequest }
 
 const ANSWERED = "This request was already answered.";
 
-const requested = (r: Pick<ShiftRequest, "teamName" | "timeLabel">) => `${r.teamName} ${r.timeLabel}`;
+type Flexible = { team: boolean; time: boolean };
+/** The requested shift as text from the names the request keeps ("Bravo 6 PM to 6 AM", "Flexible"). */
+const requested = (r: Pick<ShiftRequest, "teamName" | "timeLabel">, flexible: Flexible) =>
+  shiftLabel({ name: r.teamName, flexible: flexible.team }, { label: r.timeLabel, flexible: flexible.time });
+
+/** Whether the request's team and time are the built-in Flexible ones (a removed team or time is not). */
+async function flexibleOf(tx: Tx, r: Pick<ShiftRequest, "shiftTeamId" | "shiftTimeId">): Promise<Flexible> {
+  const [team] = r.shiftTeamId ? await tx.select({ flexible: shiftTeams.flexible }).from(shiftTeams).where(eq(shiftTeams.id, r.shiftTeamId)) : [];
+  const [time] = r.shiftTimeId ? await tx.select({ flexible: shiftTimes.flexible }).from(shiftTimes).where(eq(shiftTimes.id, r.shiftTimeId)) : [];
+  return { team: team?.flexible ?? false, time: time?.flexible ?? false };
+}
+
 const withNote = (text: string, note: string | null) => (note ? `${text} Note: ${note}` : text);
 
 /** The deputy asks for a team and shift time. An open request of theirs is withdrawn first. */
@@ -69,7 +81,7 @@ export async function requestShift(
       recipients: (await audienceFor(tx, "shift_request.new")).filter((id) => id !== actor.userId),
       type: "shift_request.new",
       title: `Shift request: ${me.name}`,
-      body: withNote(`${me.name} asks for ${requested(row)}, starting ${dayText(row.wantedOn)}.`, note),
+      body: withNote(`${me.name} asks for ${requested(row, { team: team.flexible, time: time.flexible })}, starting ${dayText(row.wantedOn)}.`, note),
       link: "/coordinate#shift-requests",
     },
     now,
@@ -121,8 +133,8 @@ export async function approveShiftRequest(actor: Actor, tx: Tx, id: string, inpu
   // Lock order: the team and time, the person, then the request. Removing a team or time locks it before the requests
   // on it, so it is waited for here and then reads as gone. The person is locked "no key update" so a denial
   // notifying them at the same moment is not blocked while it holds the request.
-  const [team] = peek.shiftTeamId ? await tx.select({ id: shiftTeams.id }).from(shiftTeams).where(eq(shiftTeams.id, peek.shiftTeamId)).for("share") : [];
-  const [time] = peek.shiftTimeId ? await tx.select({ id: shiftTimes.id }).from(shiftTimes).where(eq(shiftTimes.id, peek.shiftTimeId)).for("share") : [];
+  const [team] = peek.shiftTeamId ? await tx.select({ id: shiftTeams.id, flexible: shiftTeams.flexible }).from(shiftTeams).where(eq(shiftTeams.id, peek.shiftTeamId)).for("share") : [];
+  const [time] = peek.shiftTimeId ? await tx.select({ id: shiftTimes.id, flexible: shiftTimes.flexible }).from(shiftTimes).where(eq(shiftTimes.id, peek.shiftTimeId)).for("share") : [];
   const [user] = await tx.select({ active: users.active, role: users.role }).from(users).where(eq(users.id, peek.userId)).for("no key update");
   const request = await lockOpenRequest(tx, id);
   const reason = endReason(user, !team || !time);
@@ -143,7 +155,7 @@ export async function approveShiftRequest(actor: Actor, tx: Tx, id: string, inpu
       recipients: [request.userId],
       type: "shift_request.approved",
       title: "Your shift request was approved",
-      body: withNote(`You are on ${requested(request)} from today.`, decisionNote),
+      body: withNote(`You are on ${requested(request, { team: team.flexible, time: time.flexible })} from today.`, decisionNote),
       link: PROFILE_LINK,
     },
     now,
@@ -169,7 +181,7 @@ export async function denyShiftRequest(actor: Actor, tx: Tx, id: string, input: 
       recipients: [request.userId],
       type: "shift_request.denied",
       title: "Your shift request was denied",
-      body: withNote(`Your request for ${requested(request)} was denied.`, decisionNote),
+      body: withNote(`Your request for ${requested(request, await flexibleOf(tx, request))} was denied.`, decisionNote),
       link: PROFILE_LINK,
     },
     now,
@@ -177,13 +189,13 @@ export async function denyShiftRequest(actor: Actor, tx: Tx, id: string, input: 
   return after;
 }
 
-/** The person's open request, if any. */
-export async function ownOpenShiftRequest(tx: Tx, userId: string): Promise<ShiftRequest | null> {
+/** The person's open request, if any, with the requested shift as text (`label`). */
+export async function ownOpenShiftRequest(tx: Tx, userId: string): Promise<(ShiftRequest & { label: string }) | null> {
   const [row] = await tx
     .select()
     .from(shiftRequests)
     .where(and(eq(shiftRequests.userId, userId), eq(shiftRequests.status, "open")));
-  return row ?? null;
+  return row ? { ...row, label: requested(row, await flexibleOf(tx, row)) } : null;
 }
 
 export type ShiftRequestRow = {
@@ -203,26 +215,37 @@ export type ShiftRequestRow = {
 
 const currentTeam = alias(shiftTeams, "current_team");
 const currentTime = alias(shiftTimes, "current_time");
+const requestTeam = alias(shiftTeams, "request_team");
+const requestTime = alias(shiftTimes, "request_time");
 
 /** Open shift requests, oldest first, for To-do, each with the sign-ups the requested shift would block. */
 export async function openShiftRequests(tx: Tx, now: Date = new Date()): Promise<ShiftRequestRow[]> {
   const rows = await tx
-    .select({ r: shiftRequests, userName: users.name, teamName: currentTeam.name, timeLabel: currentTime.label })
+    .select({
+      r: shiftRequests,
+      userName: users.name,
+      team: { name: currentTeam.name, flexible: currentTeam.flexible },
+      time: { label: currentTime.label, flexible: currentTime.flexible },
+      teamFlexible: requestTeam.flexible,
+      timeFlexible: requestTime.flexible,
+    })
     .from(shiftRequests)
     .innerJoin(users, eq(users.id, shiftRequests.userId))
     .leftJoin(currentTeam, eq(currentTeam.id, users.shiftTeamId))
     .leftJoin(currentTime, eq(currentTime.id, users.shiftTimeId))
+    .leftJoin(requestTeam, eq(requestTeam.id, shiftRequests.shiftTeamId))
+    .leftJoin(requestTime, eq(requestTime.id, shiftRequests.shiftTimeId))
     .where(eq(shiftRequests.status, "open"))
     .orderBy(asc(shiftRequests.createdAt), asc(shiftRequests.id));
   // Everyone's clashes at once (one open request per person).
   const asks = rows.flatMap(({ r }) => (r.shiftTeamId && r.shiftTimeId ? [{ userId: r.userId, shiftTeamId: r.shiftTeamId, shiftTimeId: r.shiftTimeId }] : []));
   const clashes = await shiftClashesFor(tx, asks, now);
-  return rows.map(({ r, userName, teamName, timeLabel }) => ({
+  return rows.map(({ r, userName, team, time, teamFlexible, timeFlexible }) => ({
     id: r.id,
     userId: r.userId,
     userName,
-    currentShift: teamName && timeLabel ? `${teamName} ${timeLabel}` : "No shift",
-    requested: requested(r),
+    currentShift: team && time ? shiftLabel(team, time) : "No shift",
+    requested: requested(r, { team: teamFlexible ?? false, time: timeFlexible ?? false }),
     wantedOn: r.wantedOn,
     note: r.note,
     requestedAt: r.createdAt,

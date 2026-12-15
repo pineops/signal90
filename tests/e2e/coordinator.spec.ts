@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { PDFParse } from "pdf-parse";
 import { Client } from "pg";
 import { agencyDateParts } from "@/domain/time/agency-time";
 import { COORD } from "./coordinator-fixtures";
@@ -386,6 +388,85 @@ test("a coordinator sends a vendor's due batch with W-9s for all, holding nothin
   expect((await one<{ status: string }>("select status from invoices where id = $1", [await invoiceId(COORD.waitingJob)])).status).toBe("ready_to_send");
 });
 
+test("from Send invoices a coordinator takes an unpaid invoice out of the send, and edits and sends back one paid on the spot", async ({ page, context }) => {
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  const unpaidId = await invoiceId(COORD.queuedJob);
+  const paidId = await invoiceId(COORD.paidQueuedJob);
+
+  // The invoice page of a queued paid-on-the-spot invoice offers the same three steps.
+  await page.goto(`/invoices/${paidId}`);
+  await expect(page.getByRole("heading", { level: 1, name: /^Invoice / })).toBeVisible();
+  for (const name of ["Take out of the send", "Edit", "Send back"]) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+
+  await page.goto("/coordinate/send-invoices");
+  const card = page.getByRole("region", { name: COORD.queueVendor });
+  const unpaid = card.getByRole("listitem").filter({ hasText: COORD.queuedJob });
+  const paid = card.getByRole("listitem").filter({ hasText: "Paid, nothing due" });
+  const total = card.locator("p").filter({ hasText: "ready now" });
+  await expect(total).toHaveText(/^2 invoices ready now\s*\$280$/);
+
+  // Edit the paid one: it stays paid, and nothing is added to the total due.
+  await paid.getByRole("button", { name: /^Edit for invoice/ }).click();
+  await expect(paid).toContainText("It stays paid. The vendor gets the corrected copy with the next send.");
+  await paid.getByLabel("Rate per hour").fill("75");
+  await paid.getByLabel("Reason for the change").fill("Holiday rate");
+  await expectNoSeriousA11yIssues(page);
+  await paid.getByRole("button", { name: "Save invoice" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Invoice corrected." })).toBeVisible();
+  await expect(paid).toContainText("$300");
+  await expect(paid).toContainText("Paid, nothing due");
+  await expect(total).toHaveText(/^2 invoices ready now\s*\$280$/);
+  expect(await one<{ status: string; total_cents: number; paid_send_queued: boolean }>("select status, total_cents, paid_send_queued from invoices where id = $1", [paidId])).toEqual({ status: "paid", total_cents: 30000, paid_send_queued: true });
+
+  // Take the unpaid one out: it goes back to review and leaves the list and its total.
+  await unpaid.getByRole("button", { name: /^Take out of the send for invoice/ }).click();
+  await expect(unpaid).toContainText("It goes back to review");
+  await unpaid.getByRole("button", { name: "Take out of the send", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Taken out of the send and back in review." })).toBeVisible();
+  await expect(unpaid).toHaveCount(0);
+  await expect(total).toHaveText(/^1 invoice ready now\s*\$0$/);
+  expect((await one<{ status: string }>("select status from invoices where id = $1", [unpaidId])).status).toBe("pending_review");
+  expect((await one<{ vendor_visible: boolean }>("select vendor_visible from invoice_events where invoice_id = $1 and event = 'taken_out_of_send'", [unpaidId])).vendor_visible).toBe(false);
+
+  // Send the paid one back: its payment record is cleared, and the vendor's card goes with its last invoice.
+  await paid.getByRole("button", { name: /^Send back for invoice/ }).click();
+  await expect(paid).toContainText("The payment recorded on the spot is cleared.");
+  await paid.getByLabel("Comment for the deputy").fill("Bill the scheduled hours, then record the payment again.");
+  await paid.getByRole("button", { name: "Send back invoice" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `Invoice sent back to ${COORD.queueDeputy.name}.` })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  expect(await one<{ status: string; paid: boolean }>("select status, deputy_paid_at is not null as paid from invoices where id = $1", [paidId])).toEqual({ status: "returned", paid: false });
+
+  // The invoice page shows the take-out on the timeline.
+  await page.goto(`/invoices/${unpaidId}`);
+  await expect(page.getByRole("main")).toContainText("Taken out of the send");
+});
+
+test("a quote with Include W-9s downloads with the deputy's W-9 drawn as a page after theirs", async ({ page, context }) => {
+  // The e2e server is a production build (next build, next start): its bundler once moved the path pdfjs found its
+  // fonts by, and every quote lost its W-9 pages. Only a build like this one catches that.
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto(`/jobs/${await jobId(COORD.quoteJob)}?tab=manage`);
+  await page.getByRole("checkbox", { name: "Include W-9s" }).check();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Print quote" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe(`Quote - Detail ${await jobNumber(COORD.quoteJob)}.pdf`);
+  const body = readFileSync(await file.path());
+  const parsed = new PDFParse({ data: new Uint8Array(body) });
+  try {
+    const { text } = await parsed.getText();
+    expect(text).toContain(COORD.quoteDeputy.name);
+    expect(text).not.toContain("could not be added");
+  } finally {
+    await parsed.destroy();
+  }
+  // The W-9 page is a picture of the form: its text is the figure's alt text, in the structure tree.
+  expect(body.toString("latin1")).toContain(`/Alt (Form W-9 for ${COORD.quoteDeputy.name}, page 1 of 1)`);
+});
+
 test("a coordinator sends a held invoice back from the invoice page", async ({ page, context }) => {
   await signInAs(context, "coordinator");
   await page.setViewportSize(PHONE);
@@ -602,6 +683,129 @@ test("Payments filters live in the address: status, days waiting, vendor search,
   await expectNoSeriousA11yIssues(page);
 });
 
+test("the Payments Paid view finds a paid invoice by number, deputy, vendor and invoice date, with its page and PDF; personnel and vendors cannot reach it", async ({ page, context, browser }) => {
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  const paid = await one<{ number: number; sent: string }>(
+    "select i.number, to_char(i.sent_at at time zone 'America/Chicago', 'YYYY-MM-DD') as sent from invoices i join assignments a on a.id = i.assignment_id join jobs j on j.id = a.job_id where j.title = $1",
+    [COORD.paidJob],
+  );
+  await page.goto("/coordinate/payments");
+  await page.getByRole("navigation", { name: "Payments views" }).getByRole("link", { name: "Paid", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]view=paid/);
+  const panel = page.getByRole("complementary", { name: "Filters" });
+  const table = page.getByRole("table", { name: /^Paid and written off/ });
+  // The unpaid board's filters are not offered here.
+  await expect(panel.getByLabel("Days waiting on this step")).toHaveCount(0);
+
+  // By the bare number, then by the number as written.
+  await panel.getByLabel("Invoice number").fill(String(paid.number));
+  await panel.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/[?&]number=/);
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table).toContainText(COORD.queueDeputy.name);
+  await expect(table).toContainText(COORD.queueVendor);
+  const number = (await table.locator("tbody tr").first().getByRole("link").first().textContent())!.trim();
+  await panel.getByLabel("Invoice number").fill(number);
+  await panel.getByRole("button", { name: "Apply" }).click();
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.getByRole("link", { name: number, exact: true })).toBeVisible();
+  await panel.getByLabel("Invoice number").fill("999999");
+  await panel.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByRole("main")).toContainText("No paid invoices match these filters.");
+  // An unpaid invoice is never in the Paid view.
+  const unpaid = await one<{ number: number }>("select i.number from invoices i where i.status in ('pending_review', 'sent', 'returned') order by i.number limit 1");
+  await page.goto(`/coordinate/payments?view=paid&number=${unpaid.number}`);
+  await expect(page.getByRole("main")).toContainText("No paid invoices match these filters.");
+
+  // By vendor and by deputy, from the filter lists.
+  for (const [legend, name] of [["Vendor", COORD.queueVendor], ["Deputy", COORD.queueDeputy.name]] as const) {
+    await page.goto("/coordinate/payments?view=paid");
+    await panel.locator("summary").filter({ hasText: new RegExp(`^${legend}`) }).click();
+    await panel.getByLabel(name, { exact: true }).check();
+    await panel.getByRole("button", { name: "Apply" }).click();
+    await expect(page).toHaveURL(new RegExp(`[?&]${legend.toLowerCase()}=`));
+    await expect(table.getByRole("link", { name: number, exact: true })).toBeVisible();
+    for (const row of await table.locator("tbody tr").allTextContents()) expect(row).toContain(name);
+  }
+
+  // By invoice date: the day it was sent, and not the day after.
+  await page.goto(`/coordinate/payments?view=paid&from=${paid.sent}&to=${paid.sent}`);
+  await expect(table.getByRole("link", { name: number, exact: true })).toBeVisible();
+  const next = new Date(Date.parse(`${paid.sent}T12:00:00Z`) + 24 * 3_600_000).toISOString().slice(0, 10);
+  await page.goto(`/coordinate/payments?view=paid&from=${next}&number=${paid.number}`);
+  await expect(page.getByRole("main")).toContainText("No paid invoices match these filters.");
+
+  // The row opens the invoice page and its PDF.
+  await page.goto(`/coordinate/payments?view=paid&number=${paid.number}`);
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody tr")).toContainText("Paid");
+  await page.screenshot({ path: `${E2E.screenshotDir}/coordinator-payments-paid-desktop.png`, fullPage: true });
+  await expectNoSeriousA11yIssues(page);
+  const pdf = table.getByRole("link", { name: `PDF for invoice ${number}` });
+  const res = await page.request.get((await pdf.getAttribute("href"))!);
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toContain("application/pdf");
+  await table.getByRole("link", { name: number, exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: new RegExp(`^Invoice ${number}`) })).toBeVisible();
+
+  // Phone: no sideways scroll.
+  await page.setViewportSize(PHONE);
+  await page.goto("/coordinate/payments?view=paid");
+  await expect(table).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
+
+  // Personnel and vendors are sent to their own start page.
+  for (const who of ["deputy", "vendor"] as const) {
+    const other = await browser.newContext({ viewport: DESKTOP });
+    await signInAs(other, who);
+    const p = await other.newPage();
+    await p.goto(`/coordinate/payments?view=paid&number=${paid.number}`);
+    await expect(p).not.toHaveURL(/\/coordinate\/payments/);
+    await expect(p.getByRole("table", { name: /^Paid and written off/ })).toHaveCount(0);
+    await other.close();
+  }
+});
+
+test("Payments shows the work not billed yet: an estimate card that adds up the list, and Bill for them that comes back", async ({ page, context }) => {
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/coordinate/payments");
+  const list = page.getByRole("table", { name: /^Not billed yet/ });
+  await expect(list).toBeVisible();
+  const cents = (text: string) => Math.round(Number(text.replace(/[^\d.]/g, "")) * 100);
+  const estimates = await list.locator("tbody tr td:nth-child(5)").allTextContents();
+  const count = estimates.length;
+  await expect(list.locator("caption")).toHaveText(`Not billed yet (${count})`);
+  // The card: the tile's value beside its label, and the count under it.
+  const value = page.getByText("Not billed yet", { exact: true }).locator("xpath=following-sibling::span[1]");
+  await expect(page.getByText(`${count} detail${count === 1 ? "" : "s"}, an estimate at scheduled hours`, { exact: true })).toBeVisible();
+  expect(cents((await value.textContent())!)).toBe(estimates.reduce((s, t) => s + cents(t), 0));
+
+  // Riley's four-hour gate shift at $65 an hour.
+  const gate = await jobNumber("Old gate shift");
+  const row = list.locator("tbody tr").filter({ has: page.getByRole("link", { name: `#${gate}`, exact: true }) });
+  await expect(row).toContainText(COORD.signed.name);
+  await expect(row).toContainText(COORD.vendor);
+  await expect(row.locator("td").nth(4)).toHaveText("$260");
+  await page.screenshot({ path: `${E2E.screenshotDir}/coordinator-payments-not-billed-desktop.png`, fullPage: true });
+  await expectNoSeriousA11yIssues(page);
+
+  // An invoice status hides it; a vendor narrows it.
+  await page.goto("/coordinate/payments?status=vendor");
+  await expect(page.getByRole("table", { name: /^Not billed yet/ })).toHaveCount(0);
+  await page.goto(`/coordinate/payments?vendor=${await vendorId(COORD.vendor)}`);
+  for (const r of await list.locator("tbody tr").allTextContents()) expect(r).toContain(COORD.vendor);
+
+  // Bill for them opens the bill page for Riley, which goes back to Payments.
+  await page.goto("/coordinate/payments");
+  await row.getByRole("link", { name: new RegExp(`^Bill for them, ${COORD.signed.name}`) }).click();
+  await expect(page).toHaveURL(/\/billing\/bill\/[^?]+\?from=payments$/);
+  await expect(page.getByRole("heading", { level: 1, name: `Bill for ${COORD.signed.name}` })).toBeVisible();
+  await page.getByRole("link", { name: "Back to payments" }).first().click();
+  await expect(page).toHaveURL(/\/coordinate\/payments$/);
+});
+
 test("staff see how and when an invoice goes to the vendor, and where approving sends it", async ({ page, context }) => {
   await signInAs(context, "coordinator");
   await page.setViewportSize(DESKTOP);
@@ -754,4 +958,154 @@ test.describe("staff capabilities on the shared Details pages", () => {
     await expect(page.getByRole("button", { name: "Edit selected" })).toHaveCount(0);
     await expect(page.getByTestId("home-todo")).toHaveCount(0);
   });
+});
+
+test("the built-in Flexible team and time are listed as built in, and a coordinator puts someone on Flexible for both", async ({ page, context }) => {
+  // A team and time of the agency's own, so the user page offers shift choices.
+  const tag = Date.now();
+  const [team] = await rows<{ id: string }>("insert into shift_teams (id, name, cycle, anchor_date) values (gen_random_uuid()::text, $1, '1', '2030-01-01') returning id", [`Alpha ${tag}`]);
+  const [time] = await rows<{ id: string }>("insert into shift_times (id, label, start_time, end_time) values (gen_random_uuid()::text, $1, '06:00', '18:00') returning id", [`Days ${tag}`]);
+  const drew = await userId("devices@e2e.test");
+  try {
+    await signInAs(context, "coordinator");
+    await page.goto("/admin/shifts");
+    for (const [list, none] of [["Teams", "Pattern: None"], ["Shift times", "Hours: None"]] as const) {
+      const row = page.getByRole("region", { name: list }).getByRole("listitem").filter({ has: page.getByText("Flexible", { exact: true }) });
+      await expect(row).toContainText("Built in. For people with no fixed days or hours.");
+      await expect(row).toContainText(none);
+      await expect(row.getByRole("button")).toHaveCount(0);
+    }
+
+    await page.goto(`/admin/users/${drew}#shift`);
+    const form = page.getByRole("form", { name: "Shift" });
+    await expect(form.getByLabel("Team").locator("option").last()).toHaveText("Flexible");
+    await expect(form.getByLabel("Shift time").locator("option").last()).toHaveText("Flexible");
+    await form.getByLabel("Team").selectOption({ label: "Flexible" });
+    await form.getByLabel("Shift time").selectOption({ label: "Flexible" });
+    await form.getByRole("button", { name: "Save shift" }).click();
+    await expect(page.locator("#shift > p").first()).toHaveText("Flexible");
+  } finally {
+    await rows("update users set shift_team_id = null, shift_time_id = null where id = $1", [drew]);
+    await rows("delete from shift_teams where id = $1", [team.id]);
+    await rows("delete from shift_times where id = $1", [time.id]);
+  }
+});
+
+test("a coordinator bills for an active deputy from their Users page and from a detail's Manage tab, and goes back there", async ({ page, context }) => {
+  const deputy = COORD.billForDeputy;
+  const id = await userId(deputy.email);
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+
+  // From the person's Users page.
+  await page.goto(`/admin/users/${id}`);
+  const unbilled = page.getByRole("region", { name: "Not billed yet" });
+  await expect(unbilled.getByRole("listitem")).toHaveCount(2);
+  await unbilled.getByRole("listitem").filter({ hasText: `#${await jobNumber(COORD.billForUsersJob)}` }).getByRole("link", { name: "Bill for them" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Bill for ${deputy.name}` })).toBeVisible();
+  await page.getByRole("button", { name: /^(Send invoice|Submit for review)$/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Invoice/ })).toBeVisible();
+  await page.getByRole("link", { name: `Back to ${deputy.name}` }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/admin/users/${id}$`));
+  await expect(page.getByRole("region", { name: "Not billed yet" }).getByRole("listitem")).toHaveCount(1);
+
+  // From the other detail's Manage tab.
+  const number = await jobNumber(COORD.billForManageJob);
+  await page.goto(`/jobs/${number}?tab=manage`);
+  await page.getByRole("link", { name: `Bill for them, ${deputy.name}` }).click();
+  await expect(page).toHaveURL(new RegExp(`/billing/bill/[^/?]+\\?from=job$`));
+  await expect(page.getByRole("link", { name: `Back to #${number}` }).first()).toBeVisible();
+  await page.getByRole("button", { name: /^(Send invoice|Submit for review)$/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Invoice/ })).toBeVisible();
+  await page.getByRole("link", { name: `Back to #${number}` }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${number}\\?tab=manage$`));
+  await expect(page.getByRole("link", { name: `Bill for them, ${deputy.name}` })).toHaveCount(0);
+
+  // Both timelines say who billed them, and the deputy has an alert for each.
+  const told = await rows<{ title: string }>("select title from notifications where user_id = $1 and type = 'invoice.billed_for_you'", [id]);
+  const numbers = [await jobNumber(COORD.billForUsersJob), number];
+  expect(told.map((t) => t.title).sort((a, b) => a.localeCompare(b))).toEqual(numbers.map((n) => `A coordinator billed #${n} for you`).sort((a, b) => a.localeCompare(b)));
+  expect(await rows("select 1 from invoice_events e join invoices i on i.id = e.invoice_id where i.payee_user_id = $1 and e.event = 'billed_for' and not e.vendor_visible", [id])).toHaveLength(2);
+});
+
+test("a coordinator changes a deputy's sign-in email from their Users page, and a new invite goes to it", async ({ page, context }) => {
+  const tag = Date.now();
+  const [deputy] = await rows<{ id: string }>("insert into users (id, name, email, role) values (gen_random_uuid()::text, $1, $2, 'personnel') returning id", [`Avery Misspelt ${tag}`, `avery.misspelt.${tag}@e2e.test`]);
+  const fixed = `avery.${tag}@e2e.test`;
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto(`/admin/users/${deputy.id}`);
+
+  await page.getByRole("button", { name: "Change email" }).click();
+  const form = page.getByRole("form", { name: "Change email" });
+  await form.getByLabel("New email").fill(` Avery.${tag}@E2E.test `);
+  await expect(form.getByRole("checkbox", { name: /Send a new invite/ })).toBeChecked();
+  await form.getByRole("button", { name: "Continue" }).click();
+  const confirm = page.getByRole("group", { name: "Confirm the new email" });
+  await expect(confirm).toContainText(`from avery.misspelt.${tag}@e2e.test to ${fixed}?`);
+  await confirm.getByRole("button", { name: "Change email" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Invite sent" })).toContainText(`Invite sent to ${fixed}.`);
+  await expect(page.getByRole("link", { name: fixed })).toBeVisible();
+  expect(await rows("select 1 from invites where user_id = $1 and used_at is null and expires_at > now()", [deputy.id])).toHaveLength(1);
+});
+
+test("a coordinator fixes, re-invites, turns off and back on, and changes the email of a vendor's login from the vendor", async ({ page, context }) => {
+  const tag = Date.now();
+  const vendor = await vendorId(COORD.vendor);
+  const [login] = await rows<{ id: string }>("insert into users (id, name, email, role) values (gen_random_uuid()::text, $1, $2, 'vendor') returning id", [`Jordan Elis ${tag}`, `jordan.elis.${tag}@e2e.test`]);
+  await rows("insert into vendor_users (id, user_id, vendor_id) values (gen_random_uuid()::text, $1, $2)", [login.id, vendor]);
+  const status = (text: string) => page.getByRole("status").filter({ hasText: text });
+  const tools = page.getByRole("group", { name: `Jordan Ellis ${tag}` });
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto(`/coordinate/vendors/${vendor}`);
+
+  await page.getByRole("group", { name: `Jordan Elis ${tag}` }).getByRole("button", { name: "Edit name" }).click();
+  await page.getByLabel("Name", { exact: true }).fill(`Jordan Ellis ${tag}`);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText(`Change the name from Jordan Elis ${tag} to Jordan Ellis ${tag}?`)).toBeVisible();
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(status("Name saved.")).toBeVisible();
+
+  // Each confirm step takes focus, and Back puts it on the button that opened it.
+  await tools.getByRole("button", { name: "Resend invite" }).click();
+  const invite = page.getByRole("group", { name: `Confirm sending Jordan Ellis ${tag} a new invite` });
+  await expect(invite).toBeFocused();
+  await invite.getByRole("button", { name: "Back" }).click();
+  await expect(tools.getByRole("button", { name: "Resend invite" })).toBeFocused();
+  await tools.getByRole("button", { name: "Resend invite" }).click();
+  await invite.getByRole("button", { name: "Send invite" }).click();
+  await expect(status("Invite sent")).toContainText(`Invite sent to jordan.elis.${tag}@e2e.test.`);
+
+  await tools.getByRole("button", { name: "Turn off" }).click();
+  await page.getByLabel("Reason").fill("No longer with the school board");
+  await page.getByRole("button", { name: "Continue" }).click();
+  const off = page.getByRole("group", { name: `Confirm turning off Jordan Ellis ${tag}'s login` });
+  await expect(off).toBeFocused();
+  await off.getByRole("button", { name: "Turn off login" }).click();
+  await expect(status("Login turned off")).toBeVisible();
+  await expect(tools.getByRole("button", { name: "Turn on" })).toBeFocused();
+  await expect(page.getByText(`jordan.elis.${tag}@e2e.test. Not signed in yet, deactivated.`)).toBeVisible();
+  expect((await one<{ active: boolean }>("select active from users where id = $1", [login.id])).active).toBe(false);
+
+  await tools.getByRole("button", { name: "Turn on" }).click();
+  await page.getByLabel("Reason").fill("Back with the school board");
+  await page.getByRole("button", { name: "Continue" }).click();
+  // It never set a password: no promise that it signs in with one.
+  const on = page.getByRole("group", { name: `Confirm turning on Jordan Ellis ${tag}'s login` });
+  await expect(on).toContainText(`Turn Jordan Ellis ${tag}'s login back on? They never set a password. Send them a new invite with Resend invite.`);
+  await on.getByRole("button", { name: "Turn on login" }).click();
+  await expect(status("Login turned back on")).toContainText("Login turned back on. They never set a password. Send them a new invite with Resend invite.");
+  expect((await one<{ active: boolean }>("select active from users where id = $1", [login.id])).active).toBe(true);
+
+  const fixed = `jordan.ellis.${tag}@e2e.test`;
+  await tools.getByRole("button", { name: "Change email" }).click();
+  const form = page.getByRole("form", { name: "Change email" });
+  await form.getByLabel("New email").fill(fixed);
+  await form.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("group", { name: "Confirm the new email" })).toContainText(`from jordan.elis.${tag}@e2e.test to ${fixed}?`);
+  await page.getByRole("group", { name: "Confirm the new email" }).getByRole("button", { name: "Change email" }).click();
+  await expect(status("Sign-in email changed")).toContainText(`Invite sent to ${fixed}.`);
+  await expect(page.getByText(`${fixed}. Not signed in yet.`)).toBeVisible();
 });

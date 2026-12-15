@@ -12,8 +12,36 @@
    ![Users](../images/coordinator-admin/24-users-and-ranks-1-desktop.webp)
 
 3. Choose **Invite user**. Enter the name, email, phone, **Role** (Personnel, Assistant coordinator, Coordinator or Admin (admins only); assistant coordinators see no choice and invite only personnel), **Rank** and **Badge number**. Once the agency has shift teams, coordinators and admins can also pick their **Team** and **Shift time**, or leave both on None and set them later. Once the agency's address is set, tick **Use the agency address** to start their mailing address as the agency's; left unchecked, it starts blank. They can change it on their Profile unless **Deputies can change their own mailing address** is off (see below), and a later change to the agency's address does not change theirs. While that setting is off, the box starts ticked. Choose **Send invite**. The link to set a password works for 7 days, and stops working once they set a password another way, such as with a reset link. Someone who already has a password gets no invite; send a password reset instead.
-4. Open a person to edit them, add or fix their **Mailing address** (the same address field as their own Profile), put them on a **Shift** (coordinators and admins; see [Shift teams and sign-up requests](39-shift-teams-and-sign-up-requests.md)), set or correct their **Date of hire** (see below), grant **Special flags** (such as Incident Commander), choose the vendors a deputy manages (see [Vendor managers](34-vendor-managers.md)), review or upload their **W-9** (see [W-9 review and requests](32-w9-review-and-requests.md)), **Resend invite**, suspend them, or **Deactivate user**. Only admins can change admin accounts. Assistant coordinators can change only deputy and assistant coordinator accounts, and never a role. Nothing is deleted; history stays. See [Assistant coordinators](42-assistant-coordinators.md).
+4. Open a person to edit them, add or fix their **Mailing address** (the same address field as their own Profile), put them on a **Shift** (coordinators and admins; see [Shift teams and sign-up requests](39-shift-teams-and-sign-up-requests.md)), set or correct their **Date of hire** (see below), grant **Special flags** (such as Incident Commander), choose the vendors a deputy manages (see [Vendor managers](34-vendor-managers.md)), review or upload their **W-9** (see [W-9 review and requests](32-w9-review-and-requests.md)), **Change email** (see below), **Resend invite**, suspend them, or **Deactivate user**. Only admins can change admin accounts. Assistant coordinators can change only deputy and assistant coordinator accounts, and never a role. Nothing is deleted; history stays. See [Assistant coordinators](42-assistant-coordinators.md).
 5. Under **Access**, **Reset password** emails them the usual link to choose a new password. A new link ends any earlier one they have not used. You never see or set their password. It is not sent to a turned-off account, and only admins can send it to an admin. **Sign them out everywhere** ends their sessions on every device. Both ask first and go in the audit log.
+
+## Changing a sign-in email
+
+Coordinators and admins can change the email someone signs in with, for example when it was misspelled on the invite. It is offered only on an active account, not a turned-off one. Only admins change an admin's email. Assistant coordinators cannot, and nobody changes their own: ask another coordinator or an admin.
+
+1. Open the person and choose **Change email**.
+2. Enter the **New email**. It must not belong to another account. For someone who never set a password, **Send a new invite** starts ticked. Choose **Continue**.
+3. Check the addresses and what will happen, then choose **Change email**, or **Back**.
+
+   ![Change email, the check before it is saved](../images/coordinator-admin/24-users-and-ranks-5-desktop.webp)
+
+The change takes effect at once. The person is signed out everywhere, push alerts stop on every device, no device stays trusted, and every invite and password reset link already sent stops working. Someone with a password keeps it and signs in with the new address; the old and the new address both get "Your Signal 90 sign-in email changed". Someone who never set a password gets a new invite at the new address, unless you untick **Send a new invite**. The change goes in the audit log as **Sign-in email changed**, with the old and the new address. A vendor login's email is changed on the vendor's page (see [Vendors and payment holds](16-vendors-and-payment-holds.md)).
+
+## Billing for someone
+
+Staff can bill a worked detail for a deputy who cannot get to Signal 90, such as someone on leave. Coordinators, admins and assistant coordinators can do it, but never for their own detail: bill that from **Billing**.
+
+1. Choose **Bill for them** beside the detail in one of these places:
+   - the person's page, under **Not billed yet**, which lists their details that ended and have no invoice;
+   - the detail's **Manage this detail**, beside the person under **Sign-up history, oldest first**;
+   - **Payments**, in the **Not billed yet** list (see [Payments and payment issues](20-payment-responsibility-and-issues.md)).
+
+   ![Not billed yet on a person's page](../images/coordinator-admin/24-users-and-ranks-6-desktop.webp)
+
+2. The form reads **Bill for** and the person's name. Enter the hours they worked. Changed hours need a reason, as for a deputy, and the person needs a mailing address on file. **Paid at the detail** is not offered: only the person paid can record that.
+3. Choose **Send invoice** (or **Submit for review**). The link under the result takes you back where you came from, such as **Back to payments**.
+
+The person gets an alert, "A coordinator billed #(detail number) for you", with a link to the invoice. The invoice's timeline shows **Billed by a coordinator** with your name and theirs; vendors do not see that line.
 
 ## Date of hire
 
@@ -71,7 +99,7 @@ Turning the account off signs the person out everywhere, forgets their trusted d
 
 After that, the person's page reads "Deactivated on (date) by (name): (reason). Last day (date)." and lists what is left:
 
-- **Not billed yet**: choose **Bill for them** to bill the detail on their behalf, or **Write off** with a reason. Billing for someone cannot mark it paid at the detail; only the person paid can say that. The same list is on the **To-do** page under **Left the agency: not billed**.
+- **Not billed yet**: choose **Bill for them** to bill the detail on their behalf (see [Billing for someone](#billing-for-someone)), or **Write off** with a reason. Billing for someone cannot mark it paid at the detail; only the person paid can say that. The same list is on the **To-do** page under **Left the agency: not billed**.
 - **Unpaid invoices**: open one to follow the payment as usual.
 
 In the personnel activity report, a sign-up removed this way shows under **Left the agency**. It is not a removal by a coordinator and not a cancellation.

@@ -1,5 +1,5 @@
 import { TZDate } from "@date-fns/tz";
-import { startOfWeek } from "date-fns";
+import { startOfWeek } from "date-fns/startOfWeek";
 import type { Minutes } from "@/domain/types";
 
 /** The agency time zone a new install starts with, and the one used until settings are read. */

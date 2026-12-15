@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/db/client";
-import { assignments, jobPositions, jobs, jobTypes, users, vendorLocations, vendors, vendorTypes } from "@/db/schema";
+import { assignments, jobPositions, jobs, jobTypes, positionTypes, users, vendorLocations, vendors, vendorTypes } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
@@ -15,6 +15,7 @@ import { isReleased } from "../release/release";
 import { hireDateOf, viewerReleaseAt } from "../release/seniority";
 import { getSettings } from "../settings/settings";
 import { keepForYou } from "./for-you";
+import { eligibleDetails } from "../eligibility/eligible-details";
 import { openOffersOf } from "../assignments/giveaway";
 import type { Cents } from "../types";
 import { livePosition } from "@/domain/jobs/live-position";
@@ -41,13 +42,18 @@ export type DetailFilters = {
   vendorIds: string[];
   vendorTypeIds: string[];
   typeIds: string[];
+  /** Details with a live position of one of these types. */
+  positionTypeIds: string[];
   locationIds: string[];
   statuses: CalStatus[];
   personId: string | null;
   jobNumber: number | null;
   q: string;
   mine: boolean;
-  /** Deputy-only (the personnel Details list): open spots I could take, this agency week, flexible times, details my schedule allows, and the order. */
+  /**
+   * Deputy-only (the personnel Details list): open spots I could take, this agency week, flexible times, details I'm
+   * eligible for (`workable`, its saved name: a position my rank and flags fit, and my schedule allows), and the order.
+   */
   openOnly: boolean;
   week: boolean;
   flex: boolean;
@@ -63,6 +69,7 @@ export const NO_FILTERS: DetailFilters = {
   vendorIds: [],
   vendorTypeIds: [],
   typeIds: [],
+  positionTypeIds: [],
   locationIds: [],
   statuses: [],
   personId: null,
@@ -176,6 +183,8 @@ function matchesText(q: string, job: typeof jobs.$inferSelect, vendorName: strin
 
 type EntryFacts = {
   vendorTypeId: string | null | undefined;
+  /** The types of the detail's live positions. */
+  positionTypeIds: string[];
   vendorName: string;
   locationName: string | null;
   on: Array<{ userId: string; status: string }>;
@@ -209,6 +218,7 @@ function keptByFilters(f: DetailFilters, q: string, job: typeof jobs.$inferSelec
     inPicker(f.vendorIds, job.vendorId) &&
     inPicker(f.vendorTypeIds, e.vendorTypeId) &&
     inPicker(f.typeIds, job.typeId) &&
+    (f.positionTypeIds.length === 0 || e.positionTypeIds.some((id) => f.positionTypeIds.includes(id))) &&
     inPicker(f.locationIds, job.locationId) &&
     inPicker(f.statuses, e.status);
   if (!picked) return false;
@@ -233,7 +243,7 @@ export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, 
   const vendorById = new Map(vendorRows.map((v) => [v.id, v]));
   const locIds = [...new Set(rows.map((j) => j.locationId).filter((x): x is string => !!x))];
   const locById = new Map((locIds.length ? await tx.select({ id: vendorLocations.id, name: vendorLocations.name, address: vendorLocations.address, lat: vendorLocations.lat, lng: vendorLocations.lng }).from(vendorLocations).where(inArray(vendorLocations.id, locIds)) : []).map((l) => [l.id, l]));
-  const posRows = await tx.select({ id: jobPositions.id, jobId: jobPositions.jobId, count: jobPositions.count, diff: jobPositions.rateDifferentialCents }).from(jobPositions).where(and(inArray(jobPositions.jobId, ids), livePosition()));
+  const posRows = await tx.select({ id: jobPositions.id, jobId: jobPositions.jobId, typeId: jobPositions.positionTypeId, count: jobPositions.count, diff: jobPositions.rateDifferentialCents }).from(jobPositions).where(and(inArray(jobPositions.jobId, ids), livePosition()));
   const people = await tx
     .select({ id: assignments.id, jobId: assignments.jobId, positionId: assignments.jobPositionId, userId: assignments.userId, status: assignments.status })
     .from(assignments)
@@ -256,7 +266,8 @@ export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, 
     const filled = on.filter((p) => FILLING.has(p.status)).length;
     const status = calStatus({ ...job, releaseAt: viewerReleaseAt(job.releaseAt, opening, settings) }, needed, filled, now);
 
-    if (!keptByFilters(picked, q, job, { vendorTypeId: vendor?.typeId, vendorName: vendor?.name ?? "", locationName, on, mine, status })) continue;
+    const facts = { vendorTypeId: vendor?.typeId, positionTypeIds: positions.map((p) => p.typeId), vendorName: vendor?.name ?? "", locationName, on, mine, status };
+    if (!keptByFilters(picked, q, job, facts)) continue;
     // Open spots only: a spot the person could still take, as the job card counts it (a pending shorter shift does
     // not hold a spot), released, not started and not theirs.
     if (f.openOnly && !openForThem(job, needed, on, offered, mine, status, now)) continue;
@@ -311,7 +322,7 @@ export async function detailCards(
   f: DetailFilters,
   now: Date = new Date(),
   opts: { keepStarted?: boolean } = {},
-): Promise<{ cards: JobCard[]; truncated: boolean; hiddenBySchedule: number; gone: MyDetail[] }> {
+): Promise<{ cards: JobCard[]; truncated: boolean; hiddenNotEligible: number; gone: MyDetail[] }> {
   // With My details only, the person's canceled or removed sign-ups stay listed (30 days) with the reason. A canceled
   // detail does not, apart from a vendor manager's own vendors' (owner decisions 2026-12-10).
   const gone = f.mine ? (await myDetails(actor, tx, now, range)).filter((d) => d.reason !== null && (d.job.state !== "canceled" || seesCanceled(actor, d.job.vendorId))) : [];
@@ -323,26 +334,28 @@ export async function detailCards(
     to = new Date(Math.min(to.getTime(), agencyInstant(p.year, p.month, p.day + 7, 0, 0).getTime()));
   }
   const window = { from: range.from, to, runningAt: range.runningAt };
-  // Workable is applied below with the schedule's own count of what it hid.
+  // "Only details I'm eligible for" is applied below with its own count of what it hid.
   const { entries, truncated } = await calendarEntries(actor, tx, window, { ...f, workable: false }, now);
   const keep = new Set(entries.map((e) => e.id));
-  if (keep.size === 0) return { cards: [], truncated, hiddenBySchedule: 0, gone };
+  if (keep.size === 0) return { cards: [], truncated, hiddenNotEligible: 0, gone };
   const base = { ...window, mine: f.mine || undefined, sort: f.sort, direction: f.sort === "date" ? ("asc" as const) : ("desc" as const) };
-  const shown = (await listAllJobs(actor, tx, { ...base, onlyWorkable: f.workable || undefined })).jobs.filter((j) => keep.has(j.id));
+  const scheduled = (await listAllJobs(actor, tx, { ...base, onlyWorkable: f.workable || undefined })).jobs.filter((j) => keep.has(j.id));
+  const shown = f.workable ? await eligibleDetails(tx, actor.userId, scheduled) : scheduled;
   const toCards = async (rows: typeof shown) =>
     (await loadJobCards(actor, tx, rows, now)).filter(
       (c) => (c.availability !== "started" || c.mine || opts.keepStarted) && (!f.openOnly || (c.availability === "open" && !c.mine)) && (!f.flex || c.flex !== null),
     );
   const cards = await toCards(shown);
-  // "Only details I can work" is the person's private schedule filter: say how many it hid.
-  const hiddenBySchedule = f.workable ? Math.max(0, (await toCards((await listAllJobs(actor, tx, base)).jobs.filter((j) => keep.has(j.id)))).length - cards.length) : 0;
-  return { cards, truncated, hiddenBySchedule, gone };
+  // "Only details I'm eligible for" uses the person's rank, flags and private schedule: say how many it hid.
+  const hiddenNotEligible = f.workable ? Math.max(0, (await toCards((await listAllJobs(actor, tx, base)).jobs.filter((j) => keep.has(j.id)))).length - cards.length) : 0;
+  return { cards, truncated, hiddenNotEligible, gone };
 }
 
 export type FilterOptions = {
   vendors: Array<{ id: string; name: string }>;
   vendorTypes: Array<{ id: string; name: string }>;
   types: Array<{ id: string; name: string }>;
+  positionTypes: Array<{ id: string; name: string }>;
   locations: Array<{ id: string; name: string }>;
   people: Array<{ id: string; name: string }>;
   statuses: CalStatus[];
@@ -357,11 +370,13 @@ export async function filterOptions(actor: Actor, tx: Tx, range: DetailRange): P
   assertCan(actor, "job.read");
   const types = await tx.select({ id: jobTypes.id, name: jobTypes.name }).from(jobTypes).where(eq(jobTypes.active, true)).orderBy(asc(jobTypes.sortOrder), asc(jobTypes.name));
   const vtypes = await tx.select({ id: vendorTypes.id, name: vendorTypes.name }).from(vendorTypes).where(eq(vendorTypes.active, true)).orderBy(asc(vendorTypes.sortOrder), asc(vendorTypes.name));
+  const ptypes = await tx.select({ id: positionTypes.id, name: positionTypes.name }).from(positionTypes).where(eq(positionTypes.active, true)).orderBy(asc(positionTypes.sortOrder), asc(positionTypes.name));
   if (isStaff(actor.role)) {
     return {
       vendors: await tx.select({ id: vendors.id, name: vendors.name }).from(vendors).orderBy(asc(vendors.name)),
       vendorTypes: vtypes,
       types,
+      positionTypes: ptypes,
       locations: await tx.select({ id: vendorLocations.id, name: vendorLocations.name }).from(vendorLocations).where(eq(vendorLocations.active, true)).orderBy(asc(vendorLocations.name)),
       people: await tx.select({ id: users.id, name: users.name }).from(users).where(and(eq(users.active, true), inArray(users.role, ["personnel", "assistant_coordinator", "coordinator", "admin"]))).orderBy(asc(users.name)),
       statuses: [...CAL_STATUSES],
@@ -383,6 +398,7 @@ export async function filterOptions(actor: Actor, tx: Tx, range: DetailRange): P
     vendors: vendorIds.length ? await tx.select({ id: vendors.id, name: vendors.name }).from(vendors).where(inArray(vendors.id, vendorIds)).orderBy(asc(vendors.name)) : [],
     vendorTypes: vtypes,
     types,
+    positionTypes: ptypes,
     locations: locIds.length ? await tx.select({ id: vendorLocations.id, name: vendorLocations.name }).from(vendorLocations).where(inArray(vendorLocations.id, locIds)).orderBy(asc(vendorLocations.name)) : [],
     people: roster,
     // Only a vendor manager has canceled details to filter for (their own vendors').
@@ -394,6 +410,7 @@ const filtersSchema = z.object({
   vendorIds: z.array(z.string().max(64)).max(500).default([]),
   vendorTypeIds: z.array(z.string().max(64)).max(100).default([]),
   typeIds: z.array(z.string().max(64)).max(100).default([]),
+  positionTypeIds: z.array(z.string().max(64)).max(100).default([]),
   locationIds: z.array(z.string().max(64)).max(1000).default([]),
   statuses: z.array(z.enum(CAL_STATUSES)).max(6).default([]),
   personId: z.string().max(64).nullable().default(null),

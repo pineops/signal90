@@ -240,7 +240,7 @@ export class TaggedPdf {
     const room = this.width - this.doc.widthOfString(asideText) - CELL_GAP * 2;
     this.doc.y += st.spaceBefore;
     this.keepWithNext(this.measure(this.shown(text, st), st, room) + AFTER_HEADING);
-    const el = this.child(`H${level}`, replaced(text, st.font) || replaced(aside, as.font) ? { actual: `${text} ${aside}` } : {});
+    const el = this.child(`H${level}`, this.readAs(text, st) || this.readAs(aside, as) ? { actual: `${text} ${aside}` } : {});
     const x = this.x;
     const top = this.doc.y;
     // The trailing space keeps the two texts apart where they are read in a line.
@@ -566,24 +566,33 @@ export class TaggedPdf {
     this.doc.x = this.doc.page.margins.left;
   }
 
-  /** A paragraph of runs in different fonts, some of them links. */
+  /**
+   * A paragraph of runs in different fonts, some of them links. A run drawn other than it reads carries its ActualText
+   * itself (a Span, or its Link), never the P: ActualText on the P would stand for all of it, a Link inside included.
+   */
   private runs(runs: Run[], st: Required<TextStyle>): void {
-    const p = this.child("P", runs.some((r) => this.readAs(r.text, { ...st, font: r.font ?? st.font })) ? { actual: runs.map((r) => r.text).join("") } : {});
+    const p = this.child("P", {});
     const x = this.x;
     const width = this.width;
     runs.forEach((run, i) => {
       const rs = { ...st, font: run.font ?? st.font };
       const shown = this.shown(run.text, rs);
+      const actual = this.readAs(run.text, rs) ? run.text : undefined;
       const options = { width, align: st.align, lineGap: st.lineGap, continued: i < runs.length - 1, ...(run.link ? { link: run.link, underline: true } : {}) };
       // The first run places the paragraph; the rest continue where the previous one stopped.
       const draw = () => (i === 0 ? this.doc.text(shown, x, this.doc.y, options) : this.doc.text(shown, options));
       this.apply(rs);
       if (run.link) {
-        const link = this.doc.struct("Link", { alt: run.text });
+        const link = this.doc.struct("Link", { alt: run.text, ...(actual === undefined ? {} : { actual }) });
         p.add(link);
         // A closure child: pdfkit ties the link annotation to the Link element while it draws the element's content.
         link.add(draw);
         link.end();
+      } else if (actual !== undefined) {
+        const span = this.doc.struct("Span", { actual });
+        p.add(span);
+        this.marked(span, "Span", draw);
+        span.end();
       } else {
         this.marked(p, "P", draw);
       }

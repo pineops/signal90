@@ -12,6 +12,12 @@ export const DAY_PRESETS = { "0-7": { min: 0, max: 7 }, "8-30": { min: 8, max: 3
 export type DayPreset = keyof typeof DAY_PRESETS | "custom" | "";
 
 export type PaymentFilters = {
+  /** Unpaid invoices by whose turn it is (the board), or closed ones: paid and written off. */
+  view: "unpaid" | "paid";
+  /** The Paid view's invoice number search, as typed: "ED-000123", one under an earlier prefix, or "123". */
+  number: string | null;
+  /** The Paid view's page, from 1. */
+  page: number;
   statuses: PaymentStatusFilter[];
   daysPreset: DayPreset;
   days: { min: number | null; max: number | null };
@@ -77,7 +83,12 @@ export function parsePaymentFilters(sp: Params): PaymentFilters {
     days = { min: wholeDays(one(sp.dmin)), max: wholeDays(one(sp.dmax)) };
   }
   const sent = one(sp.sent);
+  const page = one(sp.page);
   return {
+    view: one(sp.view) === "paid" ? "paid" : "unpaid",
+    // 40 characters, counted whole: a slice by code units could keep half of an emoji, which cannot be encoded.
+    number: Array.from(one(sp.number)).slice(0, 40).join("") || null,
+    page: /^\d{1,6}$/.test(page) && Number(page) > 0 ? Number(page) : 1,
     statuses: [...new Set(statuses)],
     daysPreset,
     days,
@@ -91,8 +102,9 @@ export function parsePaymentFilters(sp: Params): PaymentFilters {
   };
 }
 
-/** How many filters are on, for the phone's "Filters (n on)" button. */
+/** How many filters are on, for the phone's "Filters (n on)" button: in the Paid view only those it offers. */
 export function activePaymentFilters(f: PaymentFilters): number {
+  if (f.view === "paid") return [f.number !== null, f.vendorIds.length > 0, f.deputyIds.length > 0, f.from !== null || f.to !== null].filter(Boolean).length;
   return [
     f.statuses.length > 0,
     f.days.min !== null || f.days.max !== null,
@@ -122,8 +134,11 @@ function statusMatches(r: PaymentFilterRow, s: PaymentStatusFilter): boolean {
   }
 }
 
+/** What the filters every list shares are tested against. */
+type CommonRow = Pick<PaymentFilterRow, "vendorId" | "payeeUserId" | "issuedAt" | "totalCents">;
+
 /** The filters every list shares: vendor, deputy, invoice date and amount. */
-function commonMatches(r: PaymentFilterRow, f: PaymentFilters): boolean {
+function commonMatches(r: CommonRow, f: PaymentFilters): boolean {
   if (f.vendorIds.length && !f.vendorIds.includes(r.vendorId)) return false;
   if (f.deputyIds.length && !f.deputyIds.includes(r.payeeUserId)) return false;
   if (f.from && r.issuedAt < agencyDateOnly(f.from)!) return false;
@@ -164,6 +179,15 @@ export function matchesQueuedRow(r: PaymentFilterRow, f: PaymentFilters): boolea
 export function matchesNotConfirmedRow(r: PaymentFilterRow, f: PaymentFilters): boolean {
   if (!f.statuses.includes("not_confirmed")) return false;
   if (f.sent === "unsent") return false;
+  return commonMatches(r, f);
+}
+
+/**
+ * A worked detail not billed yet, tested with its person, vendor, the detail's start as the date and its estimate as
+ * the amount. It is no invoice, so an invoice status, days waiting or sent filter hides it.
+ */
+export function matchesNotBilledRow(r: CommonRow, f: PaymentFilters): boolean {
+  if (f.statuses.length || f.days.min !== null || f.days.max !== null || f.sent !== null) return false;
   return commonMatches(r, f);
 }
 

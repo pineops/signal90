@@ -24,7 +24,7 @@ export async function handleEmailJob(job: QueuedJob<EmailJob>): Promise<void> {
 
 export async function handleInvoiceEmailJob(job: QueuedJob<InvoiceEmailJob>): Promise<void> {
   const limit = job.retryLimit ?? EMAIL_RETRY.retryLimit;
-  await deliverInvoiceEmail(job.data.invoiceId, { finalAttempt: job.retryCount >= limit, to: job.data.to, noW9: job.data.noW9, w9ReadBy: job.data.w9ReadBy, revision: job.data.revision });
+  await deliverInvoiceEmail(job.data.invoiceId, { finalAttempt: job.retryCount >= limit, to: job.data.to, noW9: job.data.noW9, w9ReadBy: job.data.w9ReadBy, revision: job.data.revision, sentFor: job.data.sentFor });
 }
 
 export async function handleInvoiceBatchJob(job: QueuedJob<InvoiceBatchJob>): Promise<void> {

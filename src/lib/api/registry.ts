@@ -194,7 +194,7 @@ export const routes = define({
     tag: "Data",
     summary: "Read every record of a table",
     description:
-      "Admins and API keys with read scope. Rows are ordered by id. Use `limit` (1 to 500, default 100) and pass `nextCursor` back as `cursor` for the next page. `updatedSince` keeps rows changed at or after that instant (a date-only value is agency midnight). Any other query parameter is an equality filter on a column (camelCase name). Secret columns (key and token hashes, encrypted links, push keys, storage keys) are never returned.",
+      "Admins and API keys with read scope. Rows are ordered by id. Use `limit` (1 to 500, default 100) and pass `nextCursor` back as `cursor` for the next page. `updatedSince` keeps rows changed at or after that instant (a date-only value is agency midnight). Any other query parameter is an equality filter on a column (camelCase name). Secret columns (key and token hashes, encrypted links, push keys, storage keys) are never returned. In shift_teams and shift_times, `flexible: true` is the built-in Flexible row; its cycle, anchorDate, startTime and endTime are null.",
     query: z
       .object({
         updatedSince: agencyDate("start").optional(),
@@ -417,10 +417,23 @@ export const routes = define({
   "POST /invoices/{id}/edit": {
     tag: "Billing",
     summary: "Edit an invoice under review",
+    description: "Also an invoice paid on the spot and queued for the next send, until it is sent: it stays paid, and the vendor gets the corrected copy with the batch.",
     body: z.object({ startAt: text.optional(), endAt: text.optional(), rateCents: z.number().optional(), minimumBillableMinutes: z.number().optional(), reason: text.optional(), rateOverrideReason: text.optional() }),
     response: record("The invoice."),
   },
-  "POST /invoices/{id}/send-back": { tag: "Billing", summary: "Send an invoice back to the deputy", body: z.object({ comment: text.optional() }).loose().optional(), response: record("The invoice.") },
+  "POST /invoices/{id}/send-back": {
+    tag: "Billing",
+    summary: "Send an invoice back to the deputy",
+    description: "Also an invoice paid on the spot and queued for the next send, until it is sent: its payment record is cleared, and the deputy records the payment again when billing again.",
+    body: z.object({ comment: text.optional() }).loose().optional(),
+    response: record("The invoice."),
+  },
+  "POST /invoices/{id}/take-out-of-send": {
+    tag: "Billing",
+    summary: "Take a queued invoice out of the next send",
+    description: "Coordinators, admins and assistant coordinators, never on their own invoice. An unpaid invoice goes back to review (status pending_review); one paid on the spot stays paid and closed and is not sent to the vendor. Refused once its batch has been sent.",
+    response: record("The invoice."),
+  },
   "GET /invoices/{id}/pdf": { tag: "Billing", summary: "An invoice PDF", description: "`{id}` is the invoice's id or its number (ED-000004).", invoiceNumber: true, hideForbidden: true, response: file("application/pdf", "The invoice.") },
 
   // Calendar and planning
@@ -624,6 +637,14 @@ export const routes = define({
     summary: "Send a password reset email",
     description: "The standard reset email. Refused for a turned-off account; admins only for an admin account; limited per account like Forgot password. Audited.",
     response: ok,
+  },
+  "POST /users/{id}/email": {
+    tag: "Users",
+    summary: "Change someone's sign-in email",
+    description:
+      "Coordinators and admins; only admins change an admin's, and nobody their own: otherwise 403. The address is trimmed and lowercased, and one another account has is 400. Every invite and password reset link already sent stops working. Someone who never set a password gets a new invite at the new address unless `sendInvite` is false; someone with a password is told at the old and the new address. Every sign-in of the account ends. Audited.",
+    body: z.object({ email: text, sendInvite: z.boolean().default(true) }),
+    response: record("The user."),
   },
   "POST /users/{id}/sign-out": {
     tag: "Users",

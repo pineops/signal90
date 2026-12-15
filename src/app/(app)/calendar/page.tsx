@@ -22,7 +22,7 @@ import { DetailsViews } from "../_shared/DetailsViews";
 import { FilterPanel } from "../_shared/FilterPanel";
 import { SelectableDetails, type SelectableItem } from "../coordinate/_coordinator/SelectableDetails";
 import { CompactEntry, EntryRow, Legend, entryChips, entryHref, withPlace } from "./entries";
-import { isStaff } from "@/domain/auth/roles";
+import { actsAsDeputyOnOwnRecord, isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "Calendar" };
 
@@ -268,7 +268,7 @@ export default async function CalendarPage({ searchParams }: Readonly<Props>) {
 
   const base = await withTx(async (tx) => ({ settings: await getSettings(tx), prefs: await getFilterPrefs(actor, tx) }));
   // One filter set for every view (List, Calendar and Map), the For you filters included.
-  const filters = resolveFilters(sp, base.prefs, { personal: true });
+  const filters = resolveFilters(sp, base.prefs, { personal: true, deputy: actsAsDeputyOnOwnRecord(actor.role) });
   const days = viewDays(view, focus, base.settings.weekStartsOn, now);
   const today = agencyDayKey(now);
   const range = viewRange(view, days, today, now);
@@ -277,7 +277,7 @@ export default async function CalendarPage({ searchParams }: Readonly<Props>) {
     ...(await calendarEntries(actor, tx, range, filters, now)),
     options: await filterOptions(actor, tx, range),
     edit: staff && view === "list" ? await detailFormOptions(actor, tx, now) : null,
-    note: scheduleNoteFor(await getWorkSchedule(actor, tx, actor.userId), (await getCalendarFeedStatus(actor, tx, actor.userId)).connected),
+    note: scheduleNoteFor(await getWorkSchedule(actor, tx, actor.userId), (await getCalendarFeedStatus(actor, tx, actor.userId)).connected, actor.rankId !== null),
   }));
   const byDay = new Map<string, CalEntry[]>();
   for (const e of data.entries) {
@@ -313,7 +313,7 @@ export default async function CalendarPage({ searchParams }: Readonly<Props>) {
       {one(sp.filter_error) ? <Notice tone="danger">Your filters were applied but could not be saved. Try again.</Notice> : null}
 
       <div className="grid gap-4.5 md:grid-cols-[200px_minmax(0,1fr)] md:items-start md:gap-6">
-        <FilterPanel path="/calendar" keep={keep} filters={filters} options={data.options} remember={base.prefs.remember} active={activeCount(filters, true)} staff={staff} scheduleNote={data.note} />
+        <FilterPanel path="/calendar" keep={keep} filters={filters} options={data.options} remember={base.prefs.remember} active={activeCount(filters, true)} staff={staff} deputy={actsAsDeputyOnOwnRecord(actor.role)} scheduleNote={data.note} />
 
         <div className="flex min-w-0 flex-col gap-3">
           <TabLinks label="Calendar range" current={view} items={VIEWS.map((v) => ({ key: v, label: v[0].toUpperCase() + v.slice(1), href: href(v, v === "list" ? undefined : focus) }))} />

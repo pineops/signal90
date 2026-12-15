@@ -8,6 +8,6 @@ import { TrainingBanner } from "@/ui/shell/TrainingSwitch";
 test("a printed page keeps the training banner", () => {
   const css = readFileSync("src/app/globals.css", "utf8");
   expect(css).toContain('[data-shell="app"]:has([data-print-page]) > :not(main, [data-training-banner])');
-  const html = renderToStaticMarkup(<TrainingBanner roleLabel="Deputy" backToLive={() => Promise.resolve({ ok: true })} />);
+  const html = renderToStaticMarkup(<TrainingBanner roleLabel="Personnel" backToLive={() => Promise.resolve({ ok: true })} />);
   expect(html).toContain("data-training-banner");
 });

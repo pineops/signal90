@@ -153,7 +153,7 @@ export function SendBatchForm({
       {confirming ? (
         <ConfirmSend id={id} count={count} total={total} vendorName={vendorName} showW9s={useW9s} w9s={w9s} busy={busy} onBack={() => setConfirming(false)} />
       ) : (
-        <Button type="submit" disabled={count === 0 || reasonMissing} className="w-full md:w-fit">
+        <Button type="submit" disabled={count === 0 || reasonMissing} className="w-full md:w-fit whitespace-normal! text-center h-auto! min-h-11 py-2">
           {early ? "Send early" : "Send"} {plural(count, "invoice")} to {vendorName}
         </Button>
       )}

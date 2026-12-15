@@ -11,6 +11,7 @@ import { RuleViolation } from "@/domain/errors";
 import { getSettings, updateSettings } from "@/domain/settings/settings";
 import { requestSignup } from "@/domain/shifts/requests";
 import { requestShift } from "@/domain/shifts/shift-requests";
+import { missingShiftMessage, personShift } from "@/domain/shifts/shifts";
 
 const PROFILE = "Set your shift on Profile before you sign up.";
 
@@ -36,6 +37,17 @@ describe("a shift required to sign up", () => {
     expect(e).toBeInstanceOf(RuleViolation);
     return (e as RuleViolation).checks;
   };
+
+  /** The rule as sign-up sees it, with the switch on and the person's shift as personShift reads it. */
+  const ruleFor = (p: Actor) => f.run(async (tx) => missingShiftMessage(tx, p.userId, true, (await personShift(tx, p.userId)) !== null));
+  const flexibleRows = async () => ({
+    team: (await get().db.select().from(shiftTeams).where(eq(shiftTeams.flexible, true)))[0].id,
+    time: (await get().db.select().from(shiftTimes).where(eq(shiftTimes.flexible, true)))[0].id,
+  });
+
+  test("only the built-in Flexible rows: the rule does not apply", async () => {
+    expect(await ruleFor(await f.person())).toBeUndefined();
+  });
 
   test("the switch on with no shift times adds no row", async () => {
     const p = await f.person();
@@ -74,6 +86,13 @@ describe("a shift required to sign up", () => {
     } finally {
       await setRequired(false);
     }
+  });
+
+  test("real team and time exist: a person on Flexible meets it", async () => {
+    const p = await f.person();
+    const flex = await flexibleRows();
+    await get().db.update(users).set({ shiftTeamId: flex.team, shiftTimeId: flex.time }).where(eq(users.id, p.userId));
+    expect(await ruleFor(p)).toBeNull();
   });
 
   test("a coordinator with no shift is sent to their user page, not Profile", async () => {

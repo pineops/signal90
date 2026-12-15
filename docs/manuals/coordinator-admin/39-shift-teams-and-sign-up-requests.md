@@ -10,6 +10,18 @@ Shift teams tell Signal 90 when each deputy works for the agency. Sign-up is ref
 4. Under **Shift times**, choose **Add shift time**. Set the **Start** and **End**. An end before the start ends the next day, so 6 PM to 6 AM is a night shift. Leave **Label** blank to use the times, such as "6 AM to 6 PM".
 5. **Edit** changes a team or a shift time. **Remove** asks first. A team or shift time people are on cannot be removed until you move them to another one.
 
+   ![Shift teams and shift times](../images/coordinator-admin/39-shift-teams-and-sign-up-requests-1-desktop.webp)
+
+## Flexible
+
+Every agency has a built-in **Flexible** team and a built-in **Flexible** shift time, last in each list and on every menu where you pick a shift. Use them for people with no fixed days or hours, such as reserve or posse members. They show "Built in. For people with no fixed days or hours." with **Pattern: None** or **Hours: None**, and have no **Edit** or **Remove**. A shift time of your own cannot be named Flexible.
+
+- A person whose team or shift time is Flexible, or both, has a shift, so **Require a shift to sign up** lets them sign up.
+- Signal 90 cannot tell when they are on duty, so sign-up skips the shift check and the rest check for them.
+- You can mix them: the Flexible team with 6 AM to 6 PM, or Alpha with the Flexible time. The shift reads "Flexible" when both are Flexible, otherwise "Alpha, Flexible" or "Flexible, 6 AM to 6 PM".
+- A change to Flexible never lists sign-ups it would block.
+- Deputies can ask for Flexible on **Profile** like any other shift, and you approve it on **To-do**.
+
 > Shift times can be close enough rather than exact. If the agency lists only 6 AM to 6 PM and 6 PM to 6 AM, a deputy who really works 5 AM to 5 PM is checked against 6 to 6. When that blocks a detail they could work, they ask you for approval.
 
 ## Putting deputies on a shift
@@ -17,7 +29,7 @@ Shift teams tell Signal 90 when each deputy works for the agency. Sign-up is ref
 1. When you invite someone, pick their **Team** and **Shift time** on the invite form. For someone already added, open them under **Management**, **Users**. In the **Shift** card pick a **Team** and a **Shift time**, then choose **Save shift**. Choose **None** for both to take them off their shift. A team always needs a shift time, and a shift time a team.
 2. For many people at once, tick them on **Users**, choose **Change selected**, then **Set shift**. Pick the **Team** and **Shift time** and choose **Review change**. People already on that shift are skipped. See [Users and ranks](24-users-and-ranks.md).
 
-The deputy sees "Your shift: Alpha, 6 AM to 6 PM." on **Profile**. Setting their shift yourself ends any shift request they have waiting, and they are told. Their own **My schedule** stays private to them and is not used for these checks.
+The deputy sees "Your shift: Alpha 6 AM to 6 PM." on **Profile**. Setting their shift yourself ends any shift request they have waiting, and they are told. Their own **My schedule** stays private to them and is not used for these checks.
 
 ## Sign-ups a new shift would block
 
@@ -31,7 +43,7 @@ Going ahead leaves those sign-ups as they are. Handle each one on its detail, fo
 
 ## Requiring a shift to sign up
 
-**Management**, **Sign-up**, **Require a shift to sign up** (off by default): while it is on, and the agency has at least one team and one shift time, nobody can sign up, join a backup list or take an offered spot without a shift. The rule reads "Set your shift on Profile before you sign up." (coordinators and admins see "Set your shift on your user page before you sign up."), or "Your shift request is waiting for a coordinator's approval." once they have asked. It cannot be approved past with **Request approval**. Deputies with no shift see the same words on **Home**, with **Open Profile**.
+**Management**, **Sign-up**, **Require a shift to sign up** (off by default): while it is on, and the agency has at least one team and one shift time of its own (the built-in Flexible ones do not count), nobody can sign up, join a backup list or take an offered spot without a shift. The rule reads "Set your shift on Profile before you sign up." (coordinators and admins see "Set your shift on your user page before you sign up."), or "Your shift request is waiting for a coordinator's approval." once they have asked. A person on Flexible has a shift. It cannot be approved past with **Request approval**. Deputies with no shift see the same words on **Home**, with **Open Profile**.
 
 ## Shift requests
 

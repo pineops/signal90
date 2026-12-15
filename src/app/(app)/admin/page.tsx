@@ -159,7 +159,8 @@ export default async function ManagementPage() {
       vendorTypes: (await listVendorTypes(actor, tx)).filter((r) => r.active).length,
       paymentMethods: (await listPaymentMethods(actor, tx)).filter((r) => r.active).length,
       presets: (await listNotePresets(actor, tx)).filter((r) => r.active).length,
-      shiftTeams: (await listShiftSetup(actor, tx)).teams.length,
+      // The agency's own teams: the built-in Flexible team is on every install.
+      shiftTeams: (await listShiftSetup(actor, tx)).teams.filter((t) => !t.flexible).length,
       blocked: actor.role === "admin" ? (await listIpBlocks(actor, tx)).length : 0,
       newReports: actor.role === "admin" ? (await listReports(actor, tx)).filter((r) => r.status === "new").length : 0,
     },

@@ -16,6 +16,7 @@ import { Notice } from "@/ui/components/Notice";
 import { PayLabel, dollars } from "@/ui/components/PayLabel";
 import { StaffingGrid } from "@/ui/components/StaffingGrid";
 import { Icon } from "@/ui/icons";
+import { ButtonLink } from "@/ui/components/Button";
 import { keyedByContent } from "@/lib/list-keys";
 import { clock, dateLabel, dateTime, dayLabel, plural, timeRange, whenText } from "../../../_personnel/format";
 import { DetailInvoiceHold } from "../../../coordinate/_coordinator/ChoiceSave";
@@ -400,6 +401,8 @@ function HistoryEvent({ e }: Readonly<{ e: DetailEvent }>) {
 
 /** One sign-up in the history: who, its status, the position and how it ended, with its actions while open. */
 function HistoryRow({ r, c, canNameIc }: Readonly<{ r: RosterRow; c: DetailContext; canNameIc: boolean }>) {
+  const actions =
+    !c.closed && r.active ? <RosterRowActions assignmentId={r.assignmentId} jobId={c.d.job.id} userId={r.userId} name={r.name} status={r.status} started={c.started} canNameIc={canNameIc} coordinator={c.coordinator} own={r.userId === c.d.ownId} removable={r.removable} offered={r.offeredAt !== null} people={c.d.people} /> : null;
   return (
     <li data-active={r.active} className="flex flex-col gap-2 py-2.5 md:flex-row md:items-start md:justify-between">
       <span className="flex min-w-0 flex-col gap-1">
@@ -433,7 +436,16 @@ function HistoryRow({ r, c, canNameIc }: Readonly<{ r: RosterRow; c: DetailConte
           </span>
         ) : null}
       </span>
-      {!c.closed && r.active ? <RosterRowActions assignmentId={r.assignmentId} jobId={c.d.job.id} userId={r.userId} name={r.name} status={r.status} started={c.started} canNameIc={canNameIc} coordinator={c.coordinator} own={r.userId === c.d.ownId} removable={r.removable} offered={r.offeredAt !== null} people={c.d.people} /> : null}
+      {c.d.billable.includes(r.assignmentId) ? (
+        <span className="flex flex-wrap items-start gap-1.5">
+          {actions}
+          <ButtonLink size="sm" href={`/billing/bill/${r.assignmentId}?from=job`} aria-label={`Bill for them, ${r.name}`}>
+            Bill for them
+          </ButtonLink>
+        </span>
+      ) : (
+        actions
+      )}
     </li>
   );
 }

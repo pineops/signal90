@@ -277,7 +277,7 @@ test("the deputy-only filters sit in the shared panel and are remembered for tha
   await panel.getByLabel("Flexible times").check();
   await panel.getByLabel("Sort by").selectOption("total_pay");
   await panel.getByLabel("Remember my filters").check();
-  await expect(panel.getByText("Only details I can work")).toBeVisible();
+  await expect(panel.getByText("Only details I'm eligible for")).toBeVisible();
   await expectNoSeriousA11yIssues(page);
   await page.screenshot({ path: `${E2E.screenshotDir}/t39a-jobs-filters-phone-day.png`, fullPage: true });
   await panel.getByRole("button", { name: "Apply" }).click();
@@ -295,6 +295,50 @@ test("the deputy-only filters sit in the shared panel and are remembered for tha
   await page.getByRole("complementary", { name: "Filters" }).getByRole("button", { name: /^Filters/ }).click();
   await page.getByRole("complementary", { name: "Filters" }).getByRole("button", { name: "Reset" }).click();
   await expect(page.getByRole("link", { name: new RegExp(FIXTURE.openJob) })).toBeVisible();
+});
+
+test("Only details I'm eligible for hides a detail the deputy's rank cannot fill, and Position type narrows the list", async ({ page, context }) => {
+  await signInAs(context, "deputy");
+  await page.setViewportSize(DESKTOP);
+  const quick = page.getByRole("navigation", { name: "Quick filters" }).getByRole("link", { name: "Only details I'm eligible for" });
+  await page.goto("/home");
+  await expect(quick).toBeVisible();
+  await page.goto("/jobs?f=1");
+  const panel = page.getByRole("complementary", { name: "Filters" });
+  const dispatch = page.getByRole("link", { name: new RegExp(FIXTURE.dispatchJob) });
+  const open = page.getByRole("link", { name: new RegExp(FIXTURE.openJob) });
+  // Box clear: every detail the deputy may see, the Dispatcher-only one included.
+  await expect(dispatch).toBeVisible();
+  const box = panel.getByRole("checkbox", { name: /^Only details I'm eligible for/ });
+  await expect(box).toHaveAccessibleName(/Uses your rank and flags/);
+  await box.check();
+  await panel.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/workable=1/);
+  await expect(open).toBeVisible();
+  await expect(dispatch).toHaveCount(0);
+  await expect(page.getByText(/hidden as not eligible/)).toBeVisible();
+
+  // Position type: only details with a CSO position.
+  await page.goto("/jobs?f=1");
+  await expect(dispatch).toBeVisible();
+  await panel.locator("summary", { hasText: "Position type" }).click();
+  await panel.getByRole("group", { name: "Position type" }).getByLabel("CSO", { exact: true }).check();
+  await panel.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/ptype=/);
+  await expect(page.getByRole("link", { name: new RegExp(FIXTURE.flexJob) })).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await expect(dispatch).toHaveCount(0);
+
+  // Coordinators do not get the box, and a link that asks for it is ignored.
+  await context.clearCookies();
+  await signInAs(context, "coordinator");
+  await page.goto("/jobs?workable=1");
+  await expect(page.getByRole("heading", { level: 1, name: "Details" })).toBeVisible();
+  await expect(panel.getByRole("checkbox", { name: /^Only details I'm eligible for/ })).toHaveCount(0);
+  await expect(dispatch).toBeVisible();
+  await page.goto("/home");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(quick).toHaveCount(0);
 });
 
 test("vendors are sent to their own pages and coordinators get the staff invoice view", async ({ page, context }) => {
@@ -393,5 +437,29 @@ test("Enter on a schedule chip picks it and never saves the half-edited schedule
   } finally {
     // Even after a failure above, leave no schedule in force (what "Turn off schedule" stores).
     await query("update work_schedules set active = false where user_id = (select id from users where email = $1)", [E2E_EXTRA_USERS.capped.email]);
+  }
+});
+
+test("a deputy on Flexible for both sees Flexible on Profile and can ask for Flexible", async ({ page, context }) => {
+  // A team and time of the agency's own, so Profile offers the Request a shift choices.
+  const tag = Date.now();
+  const team = await query<{ id: string }>("insert into shift_teams (id, name, cycle, anchor_date) values (gen_random_uuid()::text, $1, '1', '2030-01-01') returning id", [`Alpha ${tag}`]);
+  const time = await query<{ id: string }>("insert into shift_times (id, label, start_time, end_time) values (gen_random_uuid()::text, $1, '06:00', '18:00') returning id", [`Days ${tag}`]);
+  const sam = await query<{ id: string; team: string | null; time: string | null }>("select id, shift_team_id as team, shift_time_id as time from users where email = $1", ["deputy@e2e.test"]);
+  try {
+    await query(
+      "update users set shift_team_id = (select id from shift_teams where flexible), shift_time_id = (select id from shift_times where flexible) where id = $1",
+      [sam.id],
+    );
+    await signInAs(context, "deputy");
+    await page.goto("/profile#shift");
+    await expect(page.getByText("Your shift: Flexible.")).toBeVisible();
+    const form = page.getByRole("form", { name: "Request a shift" });
+    await expect(form.getByLabel("Team").locator("option", { hasText: /^Flexible$/ })).toHaveCount(1);
+    await expect(form.getByLabel("Shift time").locator("option", { hasText: /^Flexible$/ })).toHaveCount(1);
+  } finally {
+    await query("update users set shift_team_id = $2, shift_time_id = $3 where id = $1", [sam.id, sam.team, sam.time]);
+    await query("delete from shift_teams where id = $1", [team.id]);
+    await query("delete from shift_times where id = $1", [time.id]);
   }
 });

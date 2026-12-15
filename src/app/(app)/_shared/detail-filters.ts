@@ -23,7 +23,7 @@ const asList = (v: Param): string[] => {
 const many = (v: Param) => asList(v).flatMap((x) => x.split(",")).filter(Boolean).slice(0, 500);
 const one = (v: Param) => (Array.isArray(v) ? v[0] : v) ?? "";
 
-const KEYS = ["vendor", "vtype", "type", "loc", "status", "person", "num", "q", "mine", "open", "week", "flex", "workable", "sort", "conf"] as const;
+const KEYS = ["vendor", "vtype", "type", "ptype", "loc", "status", "person", "num", "q", "mine", "open", "week", "flex", "workable", "sort", "conf"] as const;
 
 export function filtersFromParams(p: Params): DetailFilters {
   const num = /^#?(\d{1,9})$/.exec(one(p.num).trim());
@@ -31,6 +31,7 @@ export function filtersFromParams(p: Params): DetailFilters {
     vendorIds: many(p.vendor),
     vendorTypeIds: many(p.vtype),
     typeIds: many(p.type),
+    positionTypeIds: many(p.ptype),
     locationIds: many(p.loc),
     statuses: many(p.status).filter((s): s is CalStatus => (CAL_STATUSES as readonly string[]).includes(s)),
     personId: one(p.person) || null,
@@ -50,24 +51,33 @@ export function filtersFromParams(p: Params): DetailFilters {
 /**
  * The filters a view shows: the address bar's when it carries any (or `f=1`, an explicit choice such as Reset),
  * else the person's remembered filters, else none; "My details only" falls back to the person's last choice. A
- * view without the deputy-only filters (`personal` false) never applies or counts them.
+ * view without the deputy-only filters (`personal` false) never applies or counts them. "Only details I'm eligible
+ * for" (`workable`) is only for people who act as a deputy on their own record (`deputy`); anyone else's saved or
+ * linked choice is ignored.
  */
-export function resolveFilters(p: Params, prefs: FilterPrefs, view: { personal: boolean }): DetailFilters {
+export function resolveFilters(p: Params, prefs: FilterPrefs, view: { personal: boolean; deputy: boolean }): DetailFilters {
   const explicit = one(p.f) === "1" || KEYS.some((k) => p[k] !== undefined && one(p[k]) !== "");
   let f: DetailFilters;
   if (explicit) f = filtersFromParams(p);
   else f = { ...(prefs.remember && prefs.filters ? prefs.filters : { ...NO_FILTERS, mine: prefs.mine }), ...prefs.personal };
+  if (!view.deputy) f = { ...f, workable: false };
   return view.personal ? f : sharedOnly(f);
 }
+
+/** The pickers in the address: a comma-separated list each. */
+const LISTS = [
+  ["vendor", "vendorIds"],
+  ["vtype", "vendorTypeIds"],
+  ["type", "typeIds"],
+  ["ptype", "positionTypeIds"],
+  ["loc", "locationIds"],
+  ["status", "statuses"],
+] as const;
 
 export function filterParams(f: DetailFilters): URLSearchParams {
   const q = new URLSearchParams();
   q.set("f", "1");
-  if (f.vendorIds.length) q.set("vendor", f.vendorIds.join(","));
-  if (f.vendorTypeIds.length) q.set("vtype", f.vendorTypeIds.join(","));
-  if (f.typeIds.length) q.set("type", f.typeIds.join(","));
-  if (f.locationIds.length) q.set("loc", f.locationIds.join(","));
-  if (f.statuses.length) q.set("status", f.statuses.join(","));
+  for (const [key, field] of LISTS) if (f[field].length) q.set(key, f[field].join(","));
   if (f.personId) q.set("person", f.personId);
   if (f.jobNumber !== null) q.set("num", String(f.jobNumber));
   if (f.q) q.set("q", f.q);
@@ -84,5 +94,5 @@ export function filterParams(f: DetailFilters): URLSearchParams {
 /** How many of the view's own filters are on, for the phone's Filters button. */
 export function activeCount(f: DetailFilters, personal: boolean): number {
   if (!personal) f = sharedOnly(f);
-  return [f.vendorIds.length, f.vendorTypeIds.length, f.typeIds.length, f.locationIds.length, f.statuses.length, f.personId ? 1 : 0, f.jobNumber !== null ? 1 : 0, f.q ? 1 : 0, f.mine ? 1 : 0, f.openOnly ? 1 : 0, f.week ? 1 : 0, f.flex ? 1 : 0, f.workable ? 1 : 0, f.sort !== "date" ? 1 : 0, f.confidential ? 1 : 0].filter((n) => n > 0).length;
+  return [f.vendorIds.length, f.vendorTypeIds.length, f.typeIds.length, f.positionTypeIds.length, f.locationIds.length, f.statuses.length, f.personId ? 1 : 0, f.jobNumber !== null ? 1 : 0, f.q ? 1 : 0, f.mine ? 1 : 0, f.openOnly ? 1 : 0, f.week ? 1 : 0, f.flex ? 1 : 0, f.workable ? 1 : 0, f.sort !== "date" ? 1 : 0, f.confidential ? 1 : 0].filter((n) => n > 0).length;
 }

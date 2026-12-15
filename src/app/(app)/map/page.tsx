@@ -17,7 +17,7 @@ import { activeCount, filterParams, listDays, resolveFilters } from "../_shared/
 import { DetailsViews } from "../_shared/DetailsViews";
 import { FilterPanel } from "../_shared/FilterPanel";
 import { MapView, type MapJob } from "./MapView";
-import { isStaff } from "@/domain/auth/roles";
+import { actsAsDeputyOnOwnRecord, isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "Map" };
 
@@ -31,7 +31,7 @@ export default async function MapPage({ searchParams }: Readonly<Props>) {
   const sp = await searchParams;
   const now = new Date();
   const prefs = await withTx((tx) => getFilterPrefs(actor, tx));
-  const filters = resolveFilters(sp, prefs, { personal: true });
+  const filters = resolveFilters(sp, prefs, { personal: true, deputy: actsAsDeputyOnOwnRecord(actor.role) });
   // The Details list's own window.
   const days = listDays(staff, filters);
   const range = { from: filters.mine ? new Date(now.getTime() - DAY_MS) : now, to: new Date(now.getTime() + days * DAY_MS), runningAt: now };
@@ -39,7 +39,7 @@ export default async function MapPage({ searchParams }: Readonly<Props>) {
     const list = await detailCards(actor, tx, range, filters, now, { keepStarted: staff });
     const settings = await getSettings(tx);
     const options = await filterOptions(actor, tx, range);
-    const note = scheduleNoteFor(await getWorkSchedule(actor, tx, actor.userId), (await getCalendarFeedStatus(actor, tx, actor.userId)).connected);
+    const note = scheduleNoteFor(await getWorkSchedule(actor, tx, actor.userId), (await getCalendarFeedStatus(actor, tx, actor.userId)).connected, actor.rankId !== null);
     // Staff see on the map what their Upcoming list shows: vendor requests and canceled details have their own views.
     const cards = staff ? list.cards.filter((c) => c.state === "scheduled" || c.state === "active") : list.cards;
     return { ...list, cards, settings, options, note };
@@ -75,7 +75,7 @@ export default async function MapPage({ searchParams }: Readonly<Props>) {
       </PageTitle>
       {one(sp.filter_error) ? <Notice tone="danger">Your filters were applied but could not be saved. Try again.</Notice> : null}
       <div className="grid gap-4.5 md:grid-cols-[200px_minmax(0,1fr)] md:items-start md:gap-6">
-        <FilterPanel path="/map" keep={{}} filters={filters} options={data.options} remember={prefs.remember} active={activeCount(filters, true)} staff={staff} scheduleNote={data.note} />
+        <FilterPanel path="/map" keep={{}} filters={filters} options={data.options} remember={prefs.remember} active={activeCount(filters, true)} staff={staff} deputy={actsAsDeputyOnOwnRecord(actor.role)} scheduleNote={data.note} />
         <div className="flex min-w-0 flex-col gap-4.5">
           <MapView jobs={jobs} center={data.settings.mapDefaultCenter} />
           <Card pad={false}>
@@ -84,7 +84,7 @@ export default async function MapPage({ searchParams }: Readonly<Props>) {
               <p className="m-0 mt-1 text-sm text-muted">
                 {plural(placed.length, "detail")}
                 {unplaced.length ? `. ${plural(unplaced.length, "detail")} without a map location listed below.` : "."}
-                {data.hiddenBySchedule ? ` ${data.hiddenBySchedule} hidden by your schedule.` : ""}
+                {data.hiddenNotEligible ? ` ${data.hiddenNotEligible} hidden as not eligible.` : ""}
               </p>
             </div>
             <RowList label="Details on the map">

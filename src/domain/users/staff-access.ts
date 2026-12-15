@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, count, eq, gt, gte, inArray, ne } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { auditLog, sessions, users, verifications } from "@/db/schema";
+import { auditLog, pushSubscriptions, sessions, users, verifications } from "@/db/schema";
 import { queueEmail } from "@/jobs/boss";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { afterAddressSave } from "../addresses/review";
+import { lockUser } from "../assignments/person-lock";
 import { lockUsers } from "../assignments/signup";
 import { appUrl } from "../auth/invites";
 import { assertCan } from "../auth/policy";
@@ -68,8 +69,13 @@ export async function sendStaffPasswordReset(actor: Actor, tx: Tx, userId: strin
   await recordAudit(tx, { actor, action: "user.password_reset_sent", entityType: "user", entityId: userId, after: tagged({ email: u.email }, tag) });
 }
 
-/** Ends every open sign-in session of the account (it signs in again with its password). Not for one's own account. */
+/**
+ * Ends every open sign-in session of the account (it signs in again with its password) and removes its push
+ * subscriptions, so a lost device stops showing its alerts. Not for one's own account.
+ * The person's lock comes first, as in deactivation and an email change, so neither runs halfway through this.
+ */
 export async function signOutEverywhere(actor: Actor, tx: Tx, userId: string, now: Date = new Date()): Promise<number> {
+  await lockUser(tx, userId);
   const u = await staffTarget(actor, tx, userId, true);
   if (u.id === actor.userId) throw new ValidationError("This would sign you out too. Sign out on each device instead.");
   const ended = await tx
@@ -77,6 +83,7 @@ export async function signOutEverywhere(actor: Actor, tx: Tx, userId: string, no
     .set({ expiresAt: now })
     .where(and(eq(sessions.userId, userId), gt(sessions.expiresAt, now)))
     .returning({ id: sessions.id });
+  await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
   await recordAudit(tx, { actor, action: "user.sign_out_everywhere", entityType: "user", entityId: userId, after: { sessionsEnded: ended.length } });
   return ended.length;
 }

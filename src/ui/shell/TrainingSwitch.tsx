@@ -8,7 +8,7 @@ import { usePanelFocus } from "../hooks/use-panel-focus";
 type Result = { ok: true } | { ok: false; error: string };
 
 const ROLES: Array<{ value: PracticeRole; label: string }> = [
-  { value: "deputy", label: "Deputy" },
+  { value: "deputy", label: "Personnel" },
   { value: "assistant_coordinator", label: "Assistant coordinator" },
   { value: "coordinator", label: "Coordinator" },
   { value: "admin", label: "Admin" },
@@ -69,7 +69,7 @@ export function TrainingSwitch({ switchMode, roles }: Readonly<{ switchMode: (ro
   );
 }
 
-/** The training banner on every page while practicing ("TRAINING: practicing as Deputy"), with "Back to live". */
+/** The training banner on every page while practicing ("TRAINING: practicing as Personnel"), with "Back to live". */
 export function TrainingBanner({ roleLabel, backToLive }: Readonly<{ roleLabel: string; backToLive: () => Promise<Result> }>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

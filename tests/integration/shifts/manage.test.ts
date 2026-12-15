@@ -3,11 +3,11 @@ import { and, eq, inArray } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { waitForLockWaits } from "../../setup/lock-wait";
 import { makeUser } from "../users/helpers";
-import { auditLog, users } from "@/db/schema";
+import { auditLog, shiftTeams, shiftTimes, users } from "@/db/schema";
 import type { Db } from "@/db/client";
 import type { Actor } from "@/domain/actor";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
-import { addOppositeTeam, listShiftSetup, oppositeAnchor, removeShiftTeam, saveShiftTeam, saveShiftTime, setUserShift } from "@/domain/shifts/manage";
+import { addOppositeTeam, listShiftSetup, oppositeAnchor, removeShiftTeam, removeShiftTime, saveShiftTeam, saveShiftTime, setUserShift } from "@/domain/shifts/manage";
 import { planBulk, runBulk } from "@/domain/users/bulk";
 
 describe("shift teams and times in Management", () => {
@@ -63,8 +63,56 @@ describe("shift teams and times in Management", () => {
     await expect(run((tx) => saveShiftTeam(coord, tx, { name: "Echo", cycle: "11a0", anchorDate: "2027-01-01" }))).rejects.toBeInstanceOf(ValidationError);
     await expect(run((tx) => saveShiftTeam(coord, tx, { name: "Echo", cycle: "0000", anchorDate: "2027-01-01" }))).rejects.toBeInstanceOf(ValidationError);
     const setup = await run((tx) => listShiftSetup(coord, tx));
-    expect(setup.teams.map((t) => t.name)).toEqual(["Alpha", "Charlie"]);
-    expect(setup.times.map((t) => t.label)).toEqual(["6 AM to 6 PM"]);
+    expect(setup.teams.filter((t) => !t.flexible).map((t) => t.name)).toEqual(["Alpha", "Charlie"]);
+    expect(setup.times.filter((t) => !t.flexible).map((t) => t.label)).toEqual(["6 AM to 6 PM"]);
+  });
+
+  const flexibleTeam = async () => (await get().db.select().from(shiftTeams).where(eq(shiftTeams.flexible, true)))[0];
+  const flexibleTime = async () => (await get().db.select().from(shiftTimes).where(eq(shiftTimes.flexible, true)))[0];
+
+  test("saveShiftTeam on the Flexible team is refused", async () => {
+    const flex = await flexibleTeam();
+    await expect(run((tx) => saveShiftTeam(coord, tx, { id: flex.id, name: "Anytime", cycle: "1100", anchorDate: "2027-01-01" }))).rejects.toThrow(new ValidationError("Flexible is built in and cannot be changed."));
+    expect(await flexibleTeam()).toEqual(flex);
+  });
+
+  test("removeShiftTeam on Flexible is refused", async () => {
+    const flex = await flexibleTeam();
+    await expect(run((tx) => removeShiftTeam(coord, tx, flex.id))).rejects.toThrow(new ValidationError("Flexible is built in and cannot be removed."));
+    expect(await flexibleTeam()).toEqual(flex);
+  });
+
+  test("saveShiftTime on the Flexible time is refused", async () => {
+    const flex = await flexibleTime();
+    await expect(run((tx) => saveShiftTime(coord, tx, { id: flex.id, label: "Anytime", startTime: "06:00", endTime: "18:00" }))).rejects.toThrow(new ValidationError("Flexible is built in and cannot be changed."));
+    expect(await flexibleTime()).toEqual(flex);
+  });
+
+  test("removeShiftTime on Flexible is refused", async () => {
+    const flex = await flexibleTime();
+    await expect(run((tx) => removeShiftTime(coord, tx, flex.id))).rejects.toThrow(new ValidationError("Flexible is built in and cannot be removed."));
+    expect(await flexibleTime()).toEqual(flex);
+  });
+
+  test("a shift time cannot be added or renamed as Flexible", async () => {
+    const refused = new ValidationError('A shift time named "Flexible" is built in. Choose another name.');
+    await expect(run((tx) => saveShiftTime(coord, tx, { label: "Flexible", startTime: "05:00", endTime: "13:00" }))).rejects.toThrow(refused);
+    await expect(run((tx) => saveShiftTime(coord, tx, { label: " flexible ", startTime: "05:00", endTime: "13:00" }))).rejects.toThrow(refused);
+    await expect(run((tx) => saveShiftTime(coord, tx, { id: dayId, label: "FLEXIBLE", startTime: "06:00", endTime: "18:00" }))).rejects.toThrow(refused);
+    const [day] = await get().db.select().from(shiftTimes).where(eq(shiftTimes.id, dayId));
+    expect(day.label).toBe("6 AM to 6 PM");
+    expect(await get().db.select().from(shiftTimes).where(eq(shiftTimes.label, "Flexible"))).toHaveLength(1);
+  });
+
+  test("listShiftSetup puts Flexible last", async () => {
+    // A name after "Flexible", and a later sort order, would each put Flexible first without the flexible order.
+    await run((tx) => saveShiftTeam(coord, tx, { name: "Zulu", cycle: "1100", anchorDate: "2027-01-01" }));
+    await get().db.insert(shiftTimes).values({ label: "Nights", startTime: "23:00", endTime: "07:00", sortOrder: 5 });
+    const setup = await run((tx) => listShiftSetup(coord, tx));
+    expect(setup.teams.at(-1)).toMatchObject({ name: "Flexible", flexible: true });
+    expect(setup.times.at(-1)).toMatchObject({ label: "Flexible", flexible: true });
+    expect(setup.teams.filter((t) => t.flexible)).toHaveLength(1);
+    expect(setup.times.filter((t) => t.flexible)).toHaveLength(1);
   });
 
   test("the opposite team works exactly the first team's days off", () => {

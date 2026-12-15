@@ -2,7 +2,7 @@ import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getIP, isAPIError } from "better-auth/api";
 import { whenBusy } from "@/lib/db-errors";
-import { setSessionCookie } from "better-auth/cookies";
+import { deleteSessionCookie, setSessionCookie } from "better-auth/cookies";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { eq } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
@@ -25,6 +25,7 @@ import {
   normalizeEmail,
   recordSignIn,
   revokeEarlierResetTokens,
+  setNewSessionLifetime,
   signInCodeRequired,
   takeAttempt,
   type ThrottleKind,
@@ -130,6 +131,30 @@ async function pendingTwoFactorUser(ctx: HookCtx): Promise<string | null> {
   return v && v.expiresAt > new Date() ? v.value : null;
 }
 
+/**
+ * Gives the session a completed sign-in just made its lifetime and issues its cookie: a browser-session cookie unless
+ * the device is trusted. A session that ended while the sign-in completed (an email change, say) stays ended: false,
+ * with no cookie, and the one Better Auth already set for it removed.
+ */
+async function issueSession(
+  db: Db,
+  ctx: HookCtx,
+  created: NonNullable<HookCtx["context"]["newSession"]>,
+  life: { expiresAt: Date; trusted: boolean; lifetimeS: number },
+): Promise<boolean> {
+  if (!(await setNewSessionLifetime(db, created.session.id, life.expiresAt))) {
+    deleteSessionCookie(ctx);
+    return false;
+  }
+  await setSessionCookie(
+    ctx,
+    { session: { ...created.session, expiresAt: life.expiresAt }, user: created.user },
+    !life.trusted,
+    life.trusted ? { maxAge: life.lifetimeS } : undefined,
+  );
+  return true;
+}
+
 /** The reset link's two steps: opening it (GET /reset-password/:token) and choosing the new password (POST /reset-password). */
 const isResetUse = (path: string | undefined) => path === "/reset-password" || path === "/reset-password/:token" || (path?.startsWith("/reset-password/") ?? false);
 
@@ -215,13 +240,7 @@ function signInPolicy(db: Db, security: AgencySettings["security"]): BetterAuthP
             const trusted = security.trustedDeviceDays > 0 && (viaTrustedDevice || tickedTrust);
             const lifetimeS = trusted ? security.trustedDeviceDays * DAY_S : UNTRUSTED_SESSION_S;
             const expiresAt = new Date(Date.now() + lifetimeS * 1000);
-            await db.update(sessions).set({ expiresAt }).where(eq(sessions.id, created.session.id));
-            await setSessionCookie(
-              ctx,
-              { session: { ...created.session, expiresAt }, user: created.user },
-              !trusted,
-              trusted ? { maxAge: lifetimeS } : undefined,
-            );
+            if (!(await issueSession(db, ctx, created, { expiresAt, trusted, lifetimeS }))) return;
             if (ctx.path === "/two-factor/verify-otp") await clearAttempts(db, "code_verify", created.user.id);
             await recordSignIn(db, created.user.id);
           }),

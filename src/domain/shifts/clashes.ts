@@ -45,7 +45,13 @@ export async function shiftClashesFor(tx: Tx, asks: Array<{ userId: string; shif
   if (!asks.length) return out;
   const teams = new Map((await tx.select().from(shiftTeams).where(inArray(shiftTeams.id, [...new Set(asks.map((a) => a.shiftTeamId))]))).map((t) => [t.id, t]));
   const times = new Map((await tx.select().from(shiftTimes).where(inArray(shiftTimes.id, [...new Set(asks.map((a) => a.shiftTimeId))]))).map((t) => [t.id, t]));
-  const known = asks.filter((a) => teams.has(a.shiftTeamId) && times.has(a.shiftTimeId));
+  // A Flexible team or time has no shift hours to clash with.
+  const known = asks.flatMap((a) => {
+    const team = teams.get(a.shiftTeamId);
+    const time = times.get(a.shiftTimeId);
+    if (!team || !time || team.flexible || time.flexible || !team.cycle || !team.anchorDate || !time.startTime || !time.endTime) return [];
+    return [{ userId: a.userId, team: { cycle: team.cycle, anchorDate: team.anchorDate }, time: { startTime: time.startTime, endTime: time.endTime } }];
+  });
   if (!known.length) return out;
   const startAt = sql<Date>`coalesce(${assignments.plannedStartAt}, ${jobs.startAt})`.mapWith(jobs.startAt);
   const endAt = sql<Date>`coalesce(${assignments.plannedEndAt}, ${jobs.endAt})`.mapWith(jobs.endAt);
@@ -75,7 +81,7 @@ export async function shiftClashesFor(tx: Tx, asks: Array<{ userId: string; shif
     if (!mine) continue;
     const from = new Date(Math.min(...mine.map((r) => r.startAt.getTime())) - DAY_MS);
     const to = new Date(Math.max(...mine.map((r) => r.endAt.getTime())) + DAY_MS + (restHours ?? 0) * HOUR_MS);
-    const intervals = shiftIntervals(teams.get(a.shiftTeamId)!, times.get(a.shiftTimeId)!, from, to);
+    const intervals = shiftIntervals(a.team, a.time, from, to);
     out.set(
       a.userId,
       mine.flatMap((r) => {

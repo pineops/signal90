@@ -9,7 +9,7 @@ import { assertNotOwnRecord } from "@/domain/auth/roles";
 import { applyResponsibility, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } from "@/domain/billing/payments";
 import { appliedMinimumMinutes, billableMinutes, invoiceTotal, lateCancelMinutes, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
-import { isBatched, OWN_INVOICE_SEND, queueForBatch, queuePaidSend } from "@/domain/invoices/batch";
+import { isBatched, isQueued, OWN_INVOICE_SEND, queueForBatch, queuePaidSend } from "@/domain/invoices/batch";
 import { queueInvoiceEmail, queueInvoiceResend, refuseSendWhilePaused } from "@/domain/invoices/email";
 import { normalizeEmail } from "@/domain/auth/sign-in-policy";
 import { formatInvoiceNumber, type Invoice } from "@/domain/invoices/invoices";
@@ -229,9 +229,15 @@ export async function resendInvoice(actor: Actor, tx: Tx, id: string, input: { a
 
 const isWholeNonNegative = (n: number | undefined) => n === undefined || (Number.isInteger(n) && n >= 0);
 
+/**
+ * Paid on the spot (the person recorded the payment) and queued for the vendor's next send, not sent yet: it can still
+ * be edited or sent back. One a coordinator closed as paid cannot: a send back would undo a payment no one re-records.
+ */
+const paidQueued = (inv: Invoice) => inv.status === "paid" && isQueued(inv) && inv.deputyPaidAt !== null;
+
 /** Refuses a correction the invoice's status or kind does not allow, or a rate or minimum that is not a whole, non-negative number. */
 function assertEditable(inv: Invoice, input: EditInvoiceInput): void {
-  if (inv.status !== "pending_review" && inv.status !== "ready_to_send" && inv.status !== "approved_unsent" && inv.status !== "sent") {
+  if (inv.status !== "pending_review" && inv.status !== "ready_to_send" && inv.status !== "approved_unsent" && inv.status !== "sent" && !paidQueued(inv)) {
     throw violation("not_editable", "Only an invoice waiting for review, approved, ready to send or already sent can be edited.");
   }
   if (inv.kind === "late_cancel" && (input.startAt || input.endAt)) throw new ValidationError("A late cancellation has fixed times.");
@@ -278,7 +284,8 @@ function recomputedMinutes(
 
 /**
  * Corrects a pending or sent invoice and recomputes it. A pending invoice stays pending (approve it
- * separately). A sent invoice gets the next revision and is emailed again as Revised.
+ * separately). A sent invoice gets the next revision and is emailed again as Revised. One paid on the spot and
+ * queued stays paid and queued: the vendor gets the corrected copy with the batch.
  */
 export async function editInvoice(actor: Actor, tx: Tx, id: string, input: EditInvoiceInput, confirm: SendConfirm = {}): Promise<Invoice> {
   assertCan(actor, "invoice.review");
@@ -478,7 +485,8 @@ export async function sendBackInvoice(actor: Actor, tx: Tx, id: string, comment?
   if (owner) await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, owner.jobId)).for("update");
   const inv = await lockInvoice(tx, id);
   assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator sends back your invoice.");
-  if (inv.status !== "pending_review" && inv.status !== "ready_to_send" && inv.status !== "approved_unsent" && inv.status !== "sent") {
+  const paid = paidQueued(inv);
+  if (inv.status !== "pending_review" && inv.status !== "ready_to_send" && inv.status !== "approved_unsent" && inv.status !== "sent" && !paid) {
     throw violation("not_returnable", "Only an invoice waiting for review, approved, ready to send or already sent can be sent back.");
   }
   const [a] = await tx.select().from(assignments).where(eq(assignments.id, inv.assignmentId)).for("update");
@@ -486,14 +494,18 @@ export async function sendBackInvoice(actor: Actor, tx: Tx, id: string, comment?
   const note = comment?.trim() || null;
   // A late cancellation re-bills as one: it goes back to late_canceled, a worked detail to signed_up.
   const restored = inv.kind === "late_cancel" ? "late_canceled" : "signed_up";
+  // Paid on the spot and queued: the payment record goes (the audit keeps it), and the person records it again when
+  // they bill again.
+  if (paid) await tx.update(invoices).set({ deputyPaidAt: null, deputyMethodId: null, deputyReference: null, closedByDeputy: false }).where(eq(invoices.id, id));
   const updated = await returnForRebill(actor, tx, inv, { assignmentId: a.id, restored, event: "returned", note }, now);
+  const payment = { paidSendQueued: inv.paidSendQueued, deputyPaidAt: inv.deputyPaidAt, deputyMethodId: inv.deputyMethodId, deputyReference: inv.deputyReference };
   await recordAudit(tx, {
     actor,
     action: "invoice.send_back",
     entityType: "invoice",
     entityId: id,
-    before: { ...snapshot(inv), assignmentStatus: a.status, startAt: a.actualStartAt, endAt: a.actualEndAt, billedAt: a.billedAt, vendorPaidAt: inv.vendorPaidAt },
-    after: { ...snapshot(updated), assignmentStatus: restored, ...ownRecord(actor, inv.payeeUserId) },
+    before: { ...snapshot(inv), assignmentStatus: a.status, startAt: a.actualStartAt, endAt: a.actualEndAt, billedAt: a.billedAt, vendorPaidAt: inv.vendorPaidAt, ...payment },
+    after: { ...snapshot(updated), assignmentStatus: restored, ...(paid ? { deputyPaidAt: null } : {}), ...ownRecord(actor, inv.payeeUserId) },
     reason: note ?? undefined,
   });
   const { invoiceNumberPrefix } = await getSettings(tx);
@@ -505,6 +517,36 @@ export async function sendBackInvoice(actor: Actor, tx: Tx, id: string, comment?
     link: await jobHrefById(tx, a.jobId),
   });
   return updated;
+}
+
+/**
+ * Takes an invoice queued for the vendor's next send out of it, before the batch goes. An unpaid one goes back to
+ * review (the coordinator's turn), to be edited, approved again or sent back. One paid on the spot stays paid and
+ * closed, and the vendor gets no copy. A staff-only event and an audit entry record it. Refused for anything not
+ * queued, one a batch send has already taken included: the row lock orders this against a send at the same moment.
+ */
+export async function takeOutOfSend(actor: Actor, tx: Tx, id: string, now: Date = new Date()): Promise<Invoice> {
+  assertCan(actor, "invoice.review");
+  const inv = await lockInvoice(tx, id);
+  assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator takes your invoice out of the send.");
+  if (!isQueued(inv) || inv.batchId) throw violation("not_queued", "Only an invoice waiting for the next send can be taken out of it.");
+  if (inv.status === "paid") {
+    await tx.update(invoices).set({ paidSendQueued: false, readyAt: null }).where(eq(invoices.id, id));
+  } else {
+    await tx.update(invoices).set({ status: "pending_review", readyAt: null, batchId: null, emailStatus: "not_queued" }).where(eq(invoices.id, id));
+    await applyResponsibility(tx, id, now, actor);
+  }
+  await tx.insert(invoiceEvents).values({ invoiceId: id, actorUserId: actor.userId, event: "taken_out_of_send", vendorVisible: false, at: now });
+  const [after] = await tx.select().from(invoices).where(eq(invoices.id, id));
+  await recordAudit(tx, {
+    actor,
+    action: "invoice.take_out_of_send",
+    entityType: "invoice",
+    entityId: id,
+    before: { ...snapshot(inv), readyAt: inv.readyAt, paidSendQueued: inv.paidSendQueued },
+    after: { ...snapshot(after), readyAt: after.readyAt, paidSendQueued: after.paidSendQueued, ...ownRecord(actor, inv.payeeUserId) },
+  });
+  return after;
 }
 
 /** Invoices waiting for review, oldest first. */

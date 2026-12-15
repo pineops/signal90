@@ -12,6 +12,9 @@ import { agencyInstant } from "@/domain/time/agency-time";
 import { POST as approve } from "@/app/api/v1/invoices/[id]/approve/route";
 import { POST as send } from "@/app/api/v1/invoices/[id]/send/route";
 import { POST as resend } from "@/app/api/v1/invoices/[id]/resend/route";
+import { POST as edit } from "@/app/api/v1/invoices/[id]/edit/route";
+import { POST as sendBack } from "@/app/api/v1/invoices/[id]/send-back/route";
+import { POST as takeOut } from "@/app/api/v1/invoices/[id]/take-out-of-send/route";
 
 describe("approve without sending, and send later, over the API", () => {
   const get = useApiDb();
@@ -87,5 +90,40 @@ describe("approve without sending, and send later, over the API", () => {
     const res = await post(resend, `/api/v1/invoices/${inv.id}/resend`, write, inv.id, { alsoTo: "owner@vendor.example" });
     expect(res.status, await res.clone().text()).toBe(200);
     expect((await res.json()).data.to).toEqual(["ap@vendor.example", "owner@vendor.example"]);
+  });
+  test("POST /take-out-of-send returns a queued invoice to review; a read key gets 403; one not queued gets 409", async () => {
+    const { db } = get();
+    await db.update(vendors).set({ emailApprovedInvoices: true, invoiceSendSchedule: "weekly" }).where(eq(vendors.id, f.vendorId));
+    try {
+      const write = await key(["write"]);
+      const inv = await held();
+      await post(approve, `/api/v1/invoices/${inv.id}/approve`, write, inv.id, { send: true });
+      expect(await status(inv.id)).toBe("ready_to_send");
+      expect((await post(takeOut, `/api/v1/invoices/${inv.id}/take-out-of-send`, await key(["read"]), inv.id)).status).toBe(403);
+      const res = await post(takeOut, `/api/v1/invoices/${inv.id}/take-out-of-send`, write, inv.id);
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect((await res.json()).data.status).toBe("pending_review");
+      expect((await post(takeOut, `/api/v1/invoices/${inv.id}/take-out-of-send`, write, inv.id)).status).toBe(409);
+    } finally {
+      await db.update(vendors).set({ invoiceSendSchedule: null }).where(eq(vendors.id, f.vendorId));
+    }
+  });
+
+  test("POST /edit and POST /send-back accept a paid-on-the-spot invoice queued for the next send", async () => {
+    const { db } = get();
+    const write = await key(["write"]);
+    const queuedPaid = async () => {
+      const inv = await held();
+      await db.update(invoices).set({ status: "paid", deputyPaidAt: new Date("2035-12-31T15:00:00Z"), paidSendQueued: true, readyAt: new Date("2035-12-31T15:00:00Z"), responsibleParty: null }).where(eq(invoices.id, inv.id));
+      return inv;
+    };
+    const a = await queuedPaid();
+    const edited = await post(edit, `/api/v1/invoices/${a.id}/edit`, write, a.id, { rateCents: a.rateCents + 500, reason: "Holiday rate" });
+    expect(edited.status, await edited.clone().text()).toBe(200);
+    expect((await edited.json()).data).toMatchObject({ status: "paid", paidSendQueued: true });
+    const b = await queuedPaid();
+    const back = await post(sendBack, `/api/v1/invoices/${b.id}/send-back`, write, b.id, { comment: "Wrong hours" });
+    expect(back.status, await back.clone().text()).toBe(200);
+    expect((await back.json()).data).toMatchObject({ status: "returned", deputyPaidAt: null });
   });
 });

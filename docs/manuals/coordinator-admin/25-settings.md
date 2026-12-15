@@ -45,7 +45,7 @@ Set dates of hire on each person's page; see [Users and ranks](24-users-and-rank
 - **Billing and invoices**, **Note on invoices that the payee's W-9 address may differ** (off by default): while W-9s are in use, invoices and the vendor's invoice page say under **Pay to**: "The mailing address shown may differ from the address on the payee's Form W-9. Please refer to the W-9 on file for the payee's address of record." Useful when mailing addresses are set to the agency's.
 - **Agency profile**, **Deputies can change their own mailing address** (on by default): off means only admins and coordinators set mailing addresses. See [Users and ranks](24-users-and-ranks.md).
 - **Reminders and locks**, **Billing reminder** (every day by default): how often each person gets one reminder listing their details to bill and the payments the vendor reported that are past their time to confirm. It goes out whether or not the locks are on.
-- **Sign-up**, **Require a shift to sign up** (off by default): on means everyone who signs up needs a shift team and shift time. See [Shift teams and sign-up requests](39-shift-teams-and-sign-up-requests.md).
+- **Sign-up**, **Require a shift to sign up** (off by default): on means everyone who signs up needs a shift team and shift time. The built-in **Flexible** team or time counts as a shift. See [Shift teams and sign-up requests](39-shift-teams-and-sign-up-requests.md).
 
 ## Backup turns and given-away spots
 

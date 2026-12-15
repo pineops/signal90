@@ -140,10 +140,10 @@ test.describe("assistant coordinator", () => {
     await expect(billing.getByRole("rowheader", { name: "Invoice waiting for review" })).toBeVisible();
   });
 
-  test("practices in training as a deputy, an assistant coordinator or a vendor only", async ({ page }) => {
+  test("practices in training as personnel, an assistant coordinator or a vendor only", async ({ page }) => {
     await page.goto("/coordinate");
     await page.getByRole("button", { name: "Switch to training" }).click();
-    await expect(page.getByRole("group", { name: "Practice as" }).locator("label")).toHaveText(["Deputy", "Assistant coordinator", "Vendor"]);
+    await expect(page.getByRole("group", { name: "Practice as" }).locator("label")).toHaveText(["Personnel", "Assistant coordinator", "Vendor"]);
     await page.getByRole("radio", { name: "Assistant coordinator", exact: true }).check();
     await page.getByRole("button", { name: "Start training" }).click();
     const banner = page.getByRole("region", { name: "Training mode" });

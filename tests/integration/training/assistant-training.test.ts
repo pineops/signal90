@@ -17,7 +17,7 @@ import { resetTrainingData } from "@/domain/training/reset";
 import { updateUser } from "@/domain/users/users";
 
 const DAY = 86_400_000;
-const REFUSED = "Assistant coordinators practice as a deputy, an assistant coordinator or a vendor.";
+const REFUSED = "Assistant coordinators practice as personnel, an assistant coordinator or a vendor.";
 
 describe("training mode for assistant coordinators", () => {
   const get = useTestDb();
@@ -62,7 +62,7 @@ describe("training mode for assistant coordinators", () => {
     return s;
   }
 
-  test("coordinators and admins practice as every role; assistants as a deputy, an assistant coordinator or a vendor", () => {
+  test("coordinators and admins practice as every role; assistants as personnel, an assistant coordinator or a vendor", () => {
     expect(practiceRolesFor("coordinator")).toEqual(["deputy", "assistant_coordinator", "coordinator", "admin", "vendor"]);
     expect(practiceRolesFor("admin")).toEqual(["deputy", "assistant_coordinator", "coordinator", "admin", "vendor"]);
     expect(practiceRolesFor("assistant_coordinator")).toEqual(["deputy", "assistant_coordinator", "vendor"]);

@@ -99,6 +99,8 @@ export const NOTIFICATION_TYPES = [
   "hire_date_request.approved",
   "hire_date_request.denied",
   "hire_date_request.ended",
+  // Staff billing a detail for an active deputy (owner, 2026-12-14)
+  "invoice.billed_for_you",
   // Server health, to admins (go-live)
   "server.backup_overdue",
   "server.disk_low",

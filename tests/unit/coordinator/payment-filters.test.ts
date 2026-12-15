@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { activePaymentFilters, matchesBoardRow, matchesNotConfirmedRow, matchesQueuedRow, parsePaymentFilters, type PaymentFilterRow } from "@/domain/coordinator/payment-filters";
+import { activePaymentFilters, matchesBoardRow, matchesNotBilledRow, matchesNotConfirmedRow, matchesQueuedRow, parsePaymentFilters, type PaymentFilterRow } from "@/domain/coordinator/payment-filters";
 
 const row = (o: Partial<PaymentFilterRow> = {}): PaymentFilterRow => ({
   party: "vendor",
@@ -100,5 +100,34 @@ describe("Payments filters", () => {
     expect(matchesQueuedRow(queued, parsePaymentFilters({ days: "0-7" }))).toBe(false);
     expect(matchesQueuedRow(queued, parsePaymentFilters({ vendor: "v2" }))).toBe(false);
     expect(matchesQueuedRow(queued, parsePaymentFilters({ vendor: "v1", status: "scheduled" }))).toBe(true);
+  });
+
+  test("the Paid view: chosen by view=paid, with an invoice number search and a page from 1", () => {
+    expect(parsePaymentFilters({})).toMatchObject({ view: "unpaid", number: null, page: 1 });
+    const f = parsePaymentFilters({ view: "paid", number: " ED-000123 ", page: "3" });
+    expect(f).toMatchObject({ view: "paid", number: "ED-000123", page: 3 });
+    expect(activePaymentFilters(f)).toBe(1);
+    // Only the filters the Paid view offers count there; the number search is the Paid view's alone.
+    expect(activePaymentFilters(parsePaymentFilters({ view: "paid", status: "vendor", sent: "sent", vendor: "v1" }))).toBe(1);
+    expect(activePaymentFilters(parsePaymentFilters({ number: "123" }))).toBe(0);
+    for (const page of ["0", "-1", "x", "1.5", "9999999"]) expect(parsePaymentFilters({ view: "paid", page }).page).toBe(1);
+    expect(parsePaymentFilters({ view: "other" }).view).toBe("unpaid");
+  });
+
+  test("the number search keeps 40 characters, never half of one: 39 letters and an emoji keep the whole emoji", () => {
+    const number = parsePaymentFilters({ view: "paid", number: `${"a".repeat(39)}\u{1F600}` }).number!;
+    expect(number).toBe(`${"a".repeat(39)}\u{1F600}`);
+    expect(() => encodeURIComponent(number)).not.toThrow();
+    expect(Array.from(parsePaymentFilters({ view: "paid", number: "\u{1F600}".repeat(50) }).number!)).toHaveLength(40);
+  });
+
+  test("a detail not billed yet: vendor, person, date and amount narrow it; an invoice status, days waiting or sent hides it", () => {
+    const r = { vendorId: "v1", payeeUserId: "d1", issuedAt: new Date("2026-11-10T18:00:00Z"), totalCents: 28000 };
+    expect(matchesNotBilledRow(r, parsePaymentFilters({}))).toBe(true);
+    expect(matchesNotBilledRow(r, parsePaymentFilters({ vendor: "v1", deputy: "d1", amin: "200" }))).toBe(true);
+    expect(matchesNotBilledRow(r, parsePaymentFilters({ vendor: "v2" }))).toBe(false);
+    expect(matchesNotBilledRow(r, parsePaymentFilters({ deputy: "d2" }))).toBe(false);
+    expect(matchesNotBilledRow(r, parsePaymentFilters({ to: "2026-11-09" }))).toBe(false);
+    for (const sp of [{ status: "coordinator" }, { status: "scheduled" }, { days: "0-7" }, { sent: "sent" }, { sent: "unsent" }]) expect(matchesNotBilledRow(r, parsePaymentFilters(sp))).toBe(false);
   });
 });

@@ -69,7 +69,7 @@ export function AgencyAddressReset({ agencyAddress, viewer }: Readonly<{ agencyA
   if (!agencyAddress) return null;
   if (target === null)
     return (
-      <Button ref={trigger} variant="secondary" className="w-fit" busy={busy} onClick={() => run(agencyAddressPreviewAction, (r) => setTarget(JSON.parse(r.value ?? "null")), { refresh: false, quiet: true })}>
+      <Button ref={trigger} variant="secondary" className="w-full sm:w-fit whitespace-normal! text-left h-auto! min-h-11 py-2" busy={busy} onClick={() => run(agencyAddressPreviewAction, (r) => setTarget(JSON.parse(r.value ?? "null")), { refresh: false, quiet: true })}>
         {label}
       </Button>
     );

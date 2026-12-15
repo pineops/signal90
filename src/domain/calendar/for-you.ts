@@ -1,5 +1,6 @@
 import type { Tx } from "@/db/client";
 import type { jobs } from "@/db/schema";
+import { eligibleDetails } from "../eligibility/eligible-details";
 import { fitsSchedule, loadDuty } from "../planning/schedule";
 import { agencyDateOnly, agencyDateParts, agencyInstant, agencyWeekKey } from "../time/agency-time";
 
@@ -14,8 +15,8 @@ export function agencyWeek(now: Date, weekStartsOn: number): { from: Date; to: D
 
 /**
  * The "For you" filters every Details view shares (List, Calendar and Map): this agency week, flexible times, and
- * only details the person's own schedule allows. "Open spots only" needs each detail's staffing and is applied where
- * that is known.
+ * only details the person is eligible for (`workable`: a position their rank and flags fit, and their own schedule
+ * and calendar allow). "Open spots only" needs each detail's staffing and is applied where that is known.
  */
 export async function keepForYou(tx: Tx, userId: string, rows: Row[], f: { week: boolean; flex: boolean; workable: boolean }, now: Date, weekStartsOn: number): Promise<Row[]> {
   let out = rows;
@@ -24,6 +25,7 @@ export async function keepForYou(tx: Tx, userId: string, rows: Row[], f: { week:
     out = out.filter((j) => j.startAt >= w.from && j.startAt < w.to);
   }
   if (f.flex) out = out.filter((j) => j.flexEarliestStartAt !== null && j.flexLatestEndAt !== null);
+  if (f.workable) out = await eligibleDetails(tx, userId, out);
   if (f.workable && out.length) {
     let lo = Infinity;
     let hi = -Infinity;

@@ -73,7 +73,7 @@ describe("email messages", () => {
       .filter(([, d]) => d.adminOnly)
       .map(([k]) => k)
       .toSorted(byText);
-    expect(adminOnly).toEqual(["auth.invite", "auth.password_reset", "auth.sign_in_code", "settings.email_replaced", "settings.test_email"]);
+    expect(adminOnly).toEqual(["auth.email_changed", "auth.invite", "auth.password_reset", "auth.sign_in_code", "settings.email_replaced", "settings.test_email"]);
   });
 
   test("every alert type that can email has a message, and every default passes its own checks", () => {

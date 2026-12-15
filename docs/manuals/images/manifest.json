@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-13",
+  "capturedAt": "2026-12-15",
   "source": "staging",
   "shots": [
     {
@@ -303,10 +303,19 @@
       "file": "coordinator-admin/16-vendors-and-payment-holds-2-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/coordinate/vendors/01a24c49-4632-7b34-a150-536ae053f461",
+      "path": "/coordinate/vendors/01a27849-0421-7c29-983f-5755e48f8c36",
       "size": "desktop",
       "width": 1280,
       "height": 800
+    },
+    {
+      "file": "coordinator-admin/16-vendors-and-payment-holds-3-desktop.webp",
+      "source": "staging",
+      "role": "coordinator",
+      "path": "/coordinate/vendors/01a27849-0421-7c29-983f-57491d377af2",
+      "size": "desktop",
+      "width": 360,
+      "height": 296
     },
     {
       "file": "coordinator-admin/17-locations-and-pins-1-desktop.webp",
@@ -357,10 +366,10 @@
       "file": "coordinator-admin/19-sending-invoices-2-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/coordinate/vendors/01a25826-752a-7f80-bf4e-75a4e181d622",
+      "path": "/coordinate/vendors/01a27849-0421-7c29-983f-5755e48f8c36",
       "size": "desktop",
       "width": 1192,
-      "height": 723
+      "height": 752
     },
     {
       "file": "coordinator-admin/20-payment-responsibility-and-issues-1-desktop.webp",
@@ -379,6 +388,24 @@
       "size": "desktop",
       "width": 1280,
       "height": 800
+    },
+    {
+      "file": "coordinator-admin/20-payment-responsibility-and-issues-3-desktop.webp",
+      "source": "staging",
+      "role": "coordinator",
+      "path": "/coordinate/payments",
+      "size": "desktop",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "coordinator-admin/20-payment-responsibility-and-issues-4-desktop.webp",
+      "source": "staging",
+      "role": "coordinator",
+      "path": "/coordinate/payments",
+      "size": "desktop",
+      "width": 902,
+      "height": 1073
     },
     {
       "file": "coordinator-admin/21-ops-plan-review-and-library-1-desktop.webp",
@@ -429,16 +456,34 @@
       "file": "coordinator-admin/24-users-and-ranks-3-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/admin/users/01a24c49-4631-7949-ad15-4d6f402a75a9",
+      "path": "/admin/users/01a27849-041f-7bdc-89f7-b69a56e0c1a8",
       "size": "desktop",
       "width": 511,
-      "height": 953
+      "height": 988
     },
     {
       "file": "coordinator-admin/24-users-and-ranks-4-desktop.webp",
       "source": "staging",
       "role": "coordinator",
       "path": "/admin/users",
+      "size": "desktop",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "coordinator-admin/24-users-and-ranks-5-desktop.webp",
+      "source": "staging",
+      "role": "coordinator",
+      "path": "/admin/users/01a27849-041f-7bdc-89f7-b69576b88fdc",
+      "size": "desktop",
+      "width": 664,
+      "height": 621
+    },
+    {
+      "file": "coordinator-admin/24-users-and-ranks-6-desktop.webp",
+      "source": "staging",
+      "role": "coordinator",
+      "path": "/admin/users/01a27849-0420-70e0-a468-55a8e87ec4df",
       "size": "desktop",
       "width": 1280,
       "height": 800
@@ -723,6 +768,15 @@
       "height": 800
     },
     {
+      "file": "coordinator-admin/39-shift-teams-and-sign-up-requests-1-desktop.webp",
+      "source": "staging",
+      "role": "coordinator",
+      "path": "/admin/shifts",
+      "size": "desktop",
+      "width": 1280,
+      "height": 1125
+    },
+    {
       "file": "coordinator-admin/41-accessibility-reports-1-desktop.webp",
       "source": "staging",
       "role": "admin",
@@ -900,7 +954,16 @@
       "path": "/profile",
       "size": "phone",
       "width": 700,
-      "height": 496
+      "height": 498
+    },
+    {
+      "file": "deputy/05-work-schedule-and-calendar-link-4-phone.webp",
+      "source": "staging",
+      "role": "deputy",
+      "path": "/profile",
+      "size": "phone",
+      "width": 632,
+      "height": 954
     },
     {
       "file": "deputy/06-hidden-vendors-1-desktop.webp",

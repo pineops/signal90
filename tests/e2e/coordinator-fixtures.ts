@@ -10,6 +10,7 @@ import {
   invoiceEvents,
   invoices,
   jobPositions,
+  paymentMethods,
   jobs,
   jobTypes,
   opsPlans,
@@ -25,6 +26,7 @@ import {
 } from "@/db/schema";
 import { updateSettings } from "@/domain/settings/settings";
 import { agencyDateParts, agencyInstant } from "@/domain/time/agency-time";
+import { drawableW9, seedApprovedW9 } from "./w9-seed";
 
 export const COORD = {
   vendor: "Bayside County School Board",
@@ -56,6 +58,20 @@ export const COORD = {
     { email: "taylor.backon@e2e.test", name: "Taylor Brooks" },
     { email: "sam.backon@e2e.test", name: "Sam Okafor" },
   ],
+  /** A coming detail whose one deputy has a W-9 a PDF reader can draw, for a quote with W-9s (none of the seeded W-9s can be drawn). */
+  quoteJob: "Stadium lot, quote with W-9",
+  quoteDeputy: { email: "jordan.quote@e2e.test", name: "Jordan Quote" },
+  /** An active deputy with two details worked yesterday and not billed: staff bill one from Users, one from Manage. */
+  billForDeputy: { email: "morgan.billfor@e2e.test", name: "Morgan Billfor" },
+  billForUsersJob: "Boardwalk patrol, bill for them",
+  billForManageJob: "Pier lot, bill for them",
+  /** A vendor sent weekly with two invoices queued: one unpaid, one paid on the spot. Taken out of the send, edited and sent back from Send invoices. */
+  queueVendor: "Driftwood Pier Shops",
+  queueDeputy: { email: "pat.queue@e2e.test", name: "Pat Lee" },
+  queuedJob: "Driftwood pier, take out",
+  paidQueuedJob: "Driftwood pier, paid on the spot",
+  /** Sent last month and paid since, by the vendor and confirmed by the deputy: found in the Payments Paid view. */
+  paidJob: "Driftwood pier, paid last month",
 } as const;
 
 const HOUR = 3_600_000;
@@ -183,6 +199,40 @@ export async function seedCoordinator(db: Db): Promise<void> {
     const [u] = await db.insert(users).values({ ...d, emailVerified: true, role: "personnel", rankId: rank.id }).returning();
     await db.insert(assignments).values({ jobId: backOn.job.id, jobPositionId: backOn.positionId, userId: u.id, status: "signed_up", requestedAt: new Date(Date.now() - (3 - i) * DAY), plannedStartAt: backOn.job.startAt, plannedEndAt: backOn.job.endAt });
   }
+
+  // A deputy with a W-9 that can be drawn, on a coming detail: not given the seeded W-9 (tests/e2e/server.ts).
+  const quoted = await job({ vendorId: school.id, locationId: gym.id, title: COORD.quoteJob, startAt: at(5, 9), endAt: at(5, 13), rateCents: 6500 });
+  const [jordan] = await db.insert(users).values({ ...COORD.quoteDeputy, emailVerified: true, role: "personnel", rankId: rank.id }).returning();
+  await db.insert(assignments).values({ jobId: quoted.job.id, jobPositionId: quoted.positionId, userId: jordan.id, status: "signed_up", plannedStartAt: quoted.job.startAt, plannedEndAt: quoted.job.endAt });
+  await seedApprovedW9(db, jordan.id, undefined, await drawableW9(COORD.quoteDeputy.name));
+
+  // An active deputy who worked two details yesterday and billed neither.
+  const [morgan] = await db.insert(users).values({ ...COORD.billForDeputy, emailVerified: true, role: "personnel", rankId: rank.id, mailingAddress: "8 Dune Rd, Pine Harbor, FL 32401" }).returning();
+  for (const [i, title] of [COORD.billForUsersJob, COORD.billForManageJob].entries()) {
+    const worked = await job({ vendorId: school.id, locationId: gym.id, title, startAt: at(-1, 8 + 5 * i), endAt: at(-1, 12 + 5 * i), rateCents: 6500 });
+    await db.insert(assignments).values({ jobId: worked.job.id, jobPositionId: worked.positionId, userId: morgan.id, status: "signed_up", plannedStartAt: worked.job.startAt, plannedEndAt: worked.job.endAt });
+  }
+
+  // Two invoices queued for a weekly vendor's next send: one unpaid, one paid on the spot ("Paid, nothing due").
+  const [driftwood] = await db.insert(vendors).values({ name: COORD.queueVendor, billingEmails: ["ap@driftwood.example"], defaultRateCents: 7000, invoiceSendSchedule: "weekly" }).returning();
+  const [pat] = await db.insert(users).values({ ...COORD.queueDeputy, emailVerified: true, role: "personnel", rankId: rank.id, mailingAddress: "3 Pier Rd, Pine Harbor, FL 32401" }).returning();
+  const [cash] = await db.select().from(paymentMethods).where(eq(paymentMethods.active, true)).limit(1);
+  for (const [title, paid] of [[COORD.queuedJob, false], [COORD.paidQueuedJob, true]] as const) {
+    const j = await job({ vendorId: driftwood.id, title, startAt: at(-1, 8), endAt: at(-1, 12), rateCents: 7000 });
+    const [a] = await db
+      .insert(assignments)
+      .values({ jobId: j.job.id, jobPositionId: j.positionId, userId: pat.id, status: paid ? "paid" : "billed", billedAt: at(-1, 13), plannedStartAt: j.job.startAt, plannedEndAt: j.job.endAt, actualStartAt: j.job.startAt, actualEndAt: j.job.endAt })
+      .returning();
+    const spot = paid ? { deputyPaidAt: at(-1, 13), deputyMethodId: cash.id, deputyReference: "cash", paidSendQueued: true } : {};
+    await db.insert(invoices).values({ assignmentId: a.id, vendorId: driftwood.id, payeeUserId: pat.id, minutes: 240, rateCents: 7000, totalCents: 28000, status: paid ? "paid" : "ready_to_send", readyAt: at(-1, 14), emailStatus: "not_queued", ...spot });
+  }
+  // Paid and closed: on no list but the Paid view.
+  const closed = await job({ vendorId: driftwood.id, title: COORD.paidJob, startAt: at(-40, 8), endAt: at(-40, 12), rateCents: 7000 });
+  const [ca] = await db
+    .insert(assignments)
+    .values({ jobId: closed.job.id, jobPositionId: closed.positionId, userId: pat.id, status: "paid", billedAt: at(-40, 13), plannedStartAt: closed.job.startAt, plannedEndAt: closed.job.endAt, actualStartAt: closed.job.startAt, actualEndAt: closed.job.endAt })
+    .returning();
+  await db.insert(invoices).values({ assignmentId: ca.id, vendorId: driftwood.id, payeeUserId: pat.id, minutes: 240, rateCents: 7000, totalCents: 28000, status: "paid", sentAt: at(-40, 14), vendorPaidAt: at(-30, 9), deputyPaidAt: at(-29, 9), deputyMethodId: cash.id, emailStatus: "sent" });
 
   // A deputy note and a flag request to review.
   await db.insert(deputyNotes).values({ vendorId: school.id, body: COORD.note, status: "pending", submittedBy: riley.id, submittedFromJobId: issued.job.id, submittedAt: at(-1, 8) });

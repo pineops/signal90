@@ -38,6 +38,9 @@ import type { Role } from "@/domain/actor";
 import { actsAsDeputyOnOwnRecord, isAgencyStaff } from "@/domain/auth/roles";
 import { ASSISTANT_ACCOUNTS } from "@/domain/users/users";
 import { HireDateCard, ShiftCard } from "./ShiftHireDateCards";
+import { EmailChangeForm } from "./EmailChangeForm";
+import { hasPassword } from "@/domain/auth/invites";
+import { mayChangeEmail } from "@/domain/users/email-change";
 
 
 /** "Deactivated on Nov 25, 2026 by Pat Lee: Moved away. Last day Nov 20, 2026." */
@@ -91,35 +94,52 @@ function LeftAgency({ rec }: Readonly<{ rec: UserRec }>) {
   );
 }
 
+/** Details the person worked and has not billed, with Bill for them; Write off too for someone who left. */
+function NotBilledYet({ rec }: Readonly<{ rec: UserRec }>) {
+  return (
+    <CountSection title="Not billed yet" count={rec.unbilled.length}>
+      {rec.unbilled.length ? (
+        <Rows tone="warning">
+          {rec.unbilled.map((b) => (
+            <Row
+              key={b.assignmentId}
+              title={`#${b.jobNumber} ${b.vendorName}`}
+              href={jobHref({ number: b.jobNumber }, "?tab=manage")}
+              meta={`${dayLabel(b.startAt)}${b.lateCancel ? ". Late cancel pay" : ""}`}
+              actions={
+                <>
+                  <ButtonLink size="sm" href={`/billing/bill/${b.assignmentId}`}>
+                    Bill for them
+                  </ButtonLink>
+                  {rec.user.active ? null : <WriteOffDetail assignmentId={b.assignmentId} label={`#${b.jobNumber}`} />}
+                </>
+              }
+            />
+          ))}
+        </Rows>
+      ) : (
+        <p className="m-0 text-muted">Nothing waiting to be billed.</p>
+      )}
+    </CountSection>
+  );
+}
+
+/** An active account's details not billed yet, for staff to bill for them; nothing while there are none. */
+function ActiveUnbilled({ rec }: Readonly<{ rec: UserRec }>) {
+  if (!rec.user.active || rec.unbilled.length === 0) return null;
+  return (
+    <div className="grid items-start gap-4.5 md:grid-cols-2">
+      <NotBilledYet rec={rec} />
+    </div>
+  );
+}
+
 /** What a turned-off account still has open: details not billed yet and invoices not paid. */
 function LeftOpenWork({ rec }: Readonly<{ rec: UserRec }>) {
   if (rec.user.active || !(rec.unbilled.length || rec.unpaid.length)) return null;
   return (
     <div className="grid items-start gap-4.5 md:grid-cols-2">
-      <CountSection title="Not billed yet" count={rec.unbilled.length}>
-        {rec.unbilled.length ? (
-          <Rows tone="warning">
-            {rec.unbilled.map((b) => (
-              <Row
-                key={b.assignmentId}
-                title={`#${b.jobNumber} ${b.vendorName}`}
-                href={jobHref({ number: b.jobNumber }, "?tab=manage")}
-                meta={`${dayLabel(b.startAt)}${b.lateCancel ? ". Late cancel pay" : ""}`}
-                actions={
-                  <>
-                    <ButtonLink size="sm" href={`/billing/bill/${b.assignmentId}`}>
-                      Bill for them
-                    </ButtonLink>
-                    <WriteOffDetail assignmentId={b.assignmentId} label={`#${b.jobNumber}`} />
-                  </>
-                }
-              />
-            ))}
-          </Rows>
-        ) : (
-          <p className="m-0 text-muted">Nothing waiting to be billed.</p>
-        )}
-      </CountSection>
+      <NotBilledYet rec={rec} />
       <CountSection title="Unpaid invoices" count={rec.unpaid.length}>
         {rec.unpaid.length ? (
           <Rows>
@@ -138,8 +158,9 @@ function LeftOpenWork({ rec }: Readonly<{ rec: UserRec }>) {
 /**
  * The account's facts and status, with the edit form for those who may change it. `own`: no Rank (owner decision 10).
  * `addressLocked`: their own address while the agency keeps addresses to coordinators and admins, as on Profile.
+ * `emailChange`: set when the viewer may change the sign-in email (mayChangeEmail), with whether they set a password.
  */
-function AccountCard({ rec, ranks, roleChoices, own, addressLocked }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; roleChoices: Role[]; own: boolean; addressLocked: boolean }>) {
+function AccountCard({ rec, ranks, roleChoices, own, addressLocked, emailChange }: Readonly<{ rec: UserRec; ranks: Array<{ id: string; name: string }>; roleChoices: Role[]; own: boolean; addressLocked: boolean; emailChange: { hasPassword: boolean } | null }>) {
   const u = rec.user;
   const status = accountStatus(rec);
   return (
@@ -171,6 +192,7 @@ function AccountCard({ rec, ranks, roleChoices, own, addressLocked }: Readonly<{
       />
       {rec.canChange && u.active && !addressLocked ? <EditMailingAddress userId={u.id} mailingAddress={u.mailingAddress ?? ""} /> : null}
       {addressLocked ? <OwnRequestNote text="Your coordinator manages your mailing address. It prints on your invoices." /> : null}
+      {emailChange && u.active ? <EmailChangeForm userId={u.id} name={u.name} email={u.email} hasPassword={emailChange.hasPassword} /> : null}
       {rec.canChange && u.active ? (
         <EditAccount
           userId={u.id}
@@ -287,14 +309,15 @@ export default async function UserPage({ params }: Readonly<Props>) {
         request: await ownOpenShiftRequest(tx, id),
       };
       const hireRequest = await ownOpenHireDateRequest(tx, id);
-      return { rec, apiKeys, w9, w9mode, addressSelfEdit: settings.staffAddressSelfEdit, vendorList, managed, shift, hireRequest, ranks: (await listRanks(tx)).filter((r) => r.active), flags: (await listQualifications(actor, tx)).filter((f) => f.active) };
+      const emailChange = mayChangeEmail(actor, rec.user) ? { hasPassword: await hasPassword(tx, id) } : null;
+      return { rec, apiKeys, emailChange, w9, w9mode, addressSelfEdit: settings.staffAddressSelfEdit, vendorList, managed, shift, hireRequest, ranks: (await listRanks(tx)).filter((r) => r.active), flags: (await listQualifications(actor, tx)).filter((f) => f.active) };
     } catch (e) {
       if (e instanceof NotFoundError) return null;
       throw e;
     }
   });
   if (!data || data.rec.user.role === "vendor") notFound();
-  const { rec, apiKeys, ranks, flags, w9, w9mode, addressSelfEdit, vendorList, managed, shift, hireRequest } = data;
+  const { rec, apiKeys, emailChange, ranks, flags, w9, w9mode, addressSelfEdit, vendorList, managed, shift, hireRequest } = data;
   const u = rec.user;
   // An assistant coordinator's own shift, date of hire, rank, flags and W-9 are someone else's to change (owner decision 10).
   const own = actsAsDeputyOnOwnRecord(actor.role) && u.id === actor.userId;
@@ -308,9 +331,10 @@ export default async function UserPage({ params }: Readonly<Props>) {
       {!rec.canChange ? <Notice tone="info">{actor.role === "assistant_coordinator" ? ASSISTANT_ACCOUNTS : "Only admins can change admin accounts."}</Notice> : null}
       <LeftAgency rec={rec} />
       <LeftOpenWork rec={rec} />
+      {u.id === actor.userId ? null : <ActiveUnbilled rec={rec} />}
       <div className="grid items-start gap-4.5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-4.5">
-          <AccountCard rec={rec} ranks={ranks} roleChoices={roleChoices(actor.role)} own={own} addressLocked={own && !addressSelfEdit} />
+          <AccountCard rec={rec} ranks={ranks} roleChoices={roleChoices(actor.role)} own={own} addressLocked={own && !addressSelfEdit} emailChange={emailChange} />
           <FlagsCard rec={rec} flags={flags} own={own} />
           <ShiftCard rec={rec} shift={shift} own={own} setsShifts={isAgencyStaff(actor.role)} />
           <HireDateCard rec={rec} request={hireRequest} today={agencyDayKey(now)} now={now} own={own} />

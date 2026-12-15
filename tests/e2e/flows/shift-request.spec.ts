@@ -74,7 +74,7 @@ test("a deputy requests a shift from Profile and a coordinator approves it", asy
       await form.getByLabel("Shift time").selectOption({ label: time });
       await form.getByLabel("Note").fill("Moving to nights");
       await form.getByRole("button", { name: "Request shift" }).click();
-      await expect(page.getByText(`Requested: ${team}, ${time}`)).toBeVisible();
+      await expect(page.getByText(`Requested: ${team} ${time}`)).toBeVisible();
       await expect(page.getByRole("button", { name: "Withdraw request" })).toBeVisible();
     });
 
@@ -91,7 +91,7 @@ test("a deputy requests a shift from Profile and a coordinator approves it", asy
     await test.step("Riley's Profile shows the new shift", async () => {
       const page = await session(riley, { viewport: PHONE });
       await page.goto("/profile#shift");
-      await expect(page.getByText(`Your shift: ${team}, ${time}.`)).toBeVisible();
+      await expect(page.getByText(`Your shift: ${team} ${time}.`)).toBeVisible();
     });
   } finally {
     await sql("update users set shift_team_id = null, shift_time_id = null where id = $1", [riley.id]);

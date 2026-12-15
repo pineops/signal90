@@ -36,6 +36,8 @@ export const FIXTURE = {
   pastJob: "RV lot security",
   invoicedJob: "Arts festival gate",
   requestedJob: "Unapproved festival request",
+  /** Only a Dispatcher may fill it: the deputy (a Deputy Sheriff) is not eligible. */
+  dispatchJob: "Dispatch desk relief",
   alert: "Spot opened: Town center patrol",
   capped: { email: "capped@e2e.test", name: "Casey Capped" },
   /** A deputy whose sign-up a suspension removed (the suspension itself has since been lifted). */
@@ -84,6 +86,8 @@ export async function seedPersonnel(db: Db): Promise<void> {
     for (const [name, count] of positions) ps.push((await db.insert(jobPositions).values({ jobId: j.id, positionTypeId: pos[name], count }).returning())[0]);
     return { job: j, positions: ps };
   };
+
+  await job({ vendorId: harborfront.id, locationId: plaza.id, title: FIXTURE.dispatchJob, startAt: at(5, 9), endAt: at(5, 13), rateCents: 7000 }, [["Dispatcher", 1]]);
 
   await job(
     { vendorId: harborfront.id, locationId: plaza.id, title: FIXTURE.openJob, description: "Foot patrol around the square during the evening market.", startAt: at(3, 14), endAt: at(3, 18), rateCents: 7000 },

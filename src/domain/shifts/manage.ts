@@ -9,7 +9,7 @@ import { NotFoundError, ValidationError } from "../errors";
 import { agencyDateOnly } from "../time/agency-time";
 import { assertCanTouchRole } from "../users/users";
 import { endOpenShiftRequests } from "./shift-request-end";
-import { clockLabel, type TeamPattern } from "./shifts";
+import { clockLabel, offeredShifts, shiftLabel, type TeamPattern } from "./shifts";
 
 /**
  * Management, Shift teams (coordinators and admins): the agency's shift teams and shift times, and which one each
@@ -23,19 +23,37 @@ export type ShiftChoice = { shiftTeamId: string | null; shiftTimeId: string | nu
 const MAX_NAME = 60;
 const MAX_CYCLE = 60;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const BUILT_IN_CHANGED = "Flexible is built in and cannot be changed.";
+const BUILT_IN_REMOVED = "Flexible is built in and cannot be removed.";
 
+/** Refuses the built-in Flexible team (`table` shiftTeams) or time (shiftTimes) with `message`; other ids pass. */
+async function refuseFlexible(tx: Tx, table: typeof shiftTeams | typeof shiftTimes, id: string | undefined, message: string): Promise<void> {
+  if (!id) return;
+  const [row] = await tx.select({ flexible: table.flexible }).from(table).where(eq(table.id, id));
+  if (row?.flexible) throw new ValidationError(message);
+}
+
+/** Every team and shift time, the built-in Flexible ones last. */
 export async function listShiftSetup(actor: Actor, tx: Tx): Promise<{ teams: ShiftTeam[]; times: ShiftTime[] }> {
   assertCan(actor, "shiftTeams.manage");
-  return shiftChoices(tx);
+  return allShifts(tx);
 }
 
 /**
  * The teams and shift times to choose from, without the Shift teams rule: for pages that only pick one, such as an
  * assistant coordinator inviting someone. Changing the lists stays with listShiftSetup and the save functions.
+ * Flexible comes last; nothing is offered until the agency has a team and a shift time of its own (offeredShifts).
  */
 export async function shiftChoices(tx: Tx): Promise<{ teams: ShiftTeam[]; times: ShiftTime[] }> {
-  const teams = await tx.select().from(shiftTeams).orderBy(asc(shiftTeams.sortOrder), asc(shiftTeams.name));
-  const times = await tx.select().from(shiftTimes).orderBy(asc(shiftTimes.sortOrder), asc(shiftTimes.startTime), asc(shiftTimes.endTime));
+  return offeredShifts(await allShifts(tx));
+}
+
+async function allShifts(tx: Tx): Promise<{ teams: ShiftTeam[]; times: ShiftTime[] }> {
+  const teams = await tx.select().from(shiftTeams).orderBy(asc(shiftTeams.flexible), asc(shiftTeams.sortOrder), asc(shiftTeams.name));
+  const times = await tx
+    .select()
+    .from(shiftTimes)
+    .orderBy(asc(shiftTimes.flexible), asc(shiftTimes.sortOrder), asc(shiftTimes.startTime), asc(shiftTimes.endTime));
   return { teams, times };
 }
 
@@ -53,6 +71,7 @@ function cleanTeam(input: { name: string; cycle: string; anchorDate: string }): 
 
 export async function saveShiftTeam(actor: Actor, tx: Tx, input: { id?: string; name: string; cycle: string; anchorDate: string }): Promise<ShiftTeam> {
   assertCan(actor, "shiftTeams.manage");
+  await refuseFlexible(tx, shiftTeams, input.id, BUILT_IN_CHANGED);
   const v = cleanTeam(input);
   const same = await tx.select({ id: shiftTeams.id }).from(shiftTeams).where(eq(shiftTeams.name, v.name));
   if (same.some((r) => r.id !== input.id)) throw new ValidationError(`A team named "${v.name}" already exists.`);
@@ -82,6 +101,7 @@ export async function addOppositeTeam(actor: Actor, tx: Tx, input: { name: strin
 
 export async function removeShiftTeam(actor: Actor, tx: Tx, id: string): Promise<void> {
   assertCan(actor, "shiftTeams.manage");
+  await refuseFlexible(tx, shiftTeams, id, BUILT_IN_REMOVED);
   // Locked first, so someone being put on the team right now is waited for and then counted.
   const [before] = await tx.select().from(shiftTeams).where(eq(shiftTeams.id, id)).for("update");
   if (!before) throw new NotFoundError("Team not found.");
@@ -99,15 +119,18 @@ export function shiftTimeLabel(startTime: string, endTime: string): string {
 
 export async function saveShiftTime(actor: Actor, tx: Tx, input: { id?: string; label?: string; startTime: string; endTime: string }): Promise<ShiftTime> {
   assertCan(actor, "shiftTeams.manage");
+  await refuseFlexible(tx, shiftTimes, input.id, BUILT_IN_CHANGED);
   if (!TIME.test(input.startTime ?? "") || !TIME.test(input.endTime ?? "")) throw new ValidationError("Enter a start and an end time.");
   if (input.startTime === input.endTime) throw new ValidationError("A shift cannot start and end at the same time.");
   const before = input.id ? (await tx.select().from(shiftTimes).where(eq(shiftTimes.id, input.id)))[0] : undefined;
   if (input.id && !before) throw new NotFoundError("Shift time not found.");
   // A label left as the one made from the old hours is renewed from the new hours.
   const typed = input.label?.trim();
-  const generated = before && typed === shiftTimeLabel(before.startTime, before.endTime);
+  const generated = before?.startTime && before.endTime && typed === shiftTimeLabel(before.startTime, before.endTime);
   const label = (!generated && typed) || shiftTimeLabel(input.startTime, input.endTime);
   if (label.length > MAX_NAME) throw new ValidationError(`The label must be ${MAX_NAME} characters or fewer.`);
+  // A second "Flexible" would read as the built-in one in the lists and in shift texts.
+  if (label.trim().toLowerCase() === "flexible") throw new ValidationError('A shift time named "Flexible" is built in. Choose another name.');
   const v = { label, startTime: input.startTime, endTime: input.endTime };
   if (!before) {
     const [row] = await tx.insert(shiftTimes).values(v).returning();
@@ -121,6 +144,7 @@ export async function saveShiftTime(actor: Actor, tx: Tx, input: { id?: string; 
 
 export async function removeShiftTime(actor: Actor, tx: Tx, id: string): Promise<void> {
   assertCan(actor, "shiftTeams.manage");
+  await refuseFlexible(tx, shiftTimes, id, BUILT_IN_REMOVED);
   const [before] = await tx.select().from(shiftTimes).where(eq(shiftTimes.id, id)).for("update");
   if (!before) throw new NotFoundError("Shift time not found.");
   const [{ n }] = await tx.select({ n: count() }).from(users).where(eq(users.shiftTimeId, id));
@@ -157,15 +181,15 @@ export async function shiftChoiceText(tx: Tx, s: ShiftChoice): Promise<string> {
   const [team] = await tx.select().from(shiftTeams).where(eq(shiftTeams.id, s.shiftTeamId!)).for("share");
   const [time] = await tx.select().from(shiftTimes).where(eq(shiftTimes.id, s.shiftTimeId!)).for("share");
   if (!team || !time) throw new ValidationError("Choose a team and a shift time from the lists.");
-  return `${team.name} ${time.label}`;
+  return shiftLabel(team, time);
 }
 
 /** The person's current shift as text, for a confirm step ("No shift" when on none). */
 export async function currentShiftText(tx: Tx, u: { shiftTeamId: string | null; shiftTimeId: string | null }): Promise<string> {
   if (!u.shiftTeamId || !u.shiftTimeId) return "No shift";
-  const [team] = await tx.select({ name: shiftTeams.name }).from(shiftTeams).where(eq(shiftTeams.id, u.shiftTeamId));
-  const [time] = await tx.select({ label: shiftTimes.label }).from(shiftTimes).where(eq(shiftTimes.id, u.shiftTimeId));
-  return team && time ? `${team.name} ${time.label}` : "No shift";
+  const [team] = await tx.select({ name: shiftTeams.name, flexible: shiftTeams.flexible }).from(shiftTeams).where(eq(shiftTeams.id, u.shiftTeamId));
+  const [time] = await tx.select({ label: shiftTimes.label, flexible: shiftTimes.flexible }).from(shiftTimes).where(eq(shiftTimes.id, u.shiftTimeId));
+  return team && time ? shiftLabel(team, time) : "No shift";
 }
 
 /** currentShiftText for many people at once (two queries whatever their number), by user id. */
@@ -173,13 +197,15 @@ export async function currentShiftTexts(tx: Tx, people: Array<{ id: string; shif
   const on = people.filter((p) => p.shiftTeamId && p.shiftTimeId);
   const teamIds = [...new Set(on.map((p) => p.shiftTeamId!))];
   const timeIds = [...new Set(on.map((p) => p.shiftTimeId!))];
-  const teams = new Map<string, string>(teamIds.length ? (await tx.select({ id: shiftTeams.id, name: shiftTeams.name }).from(shiftTeams).where(inArray(shiftTeams.id, teamIds))).map((t) => [t.id, t.name]) : []);
-  const times = new Map<string, string>(timeIds.length ? (await tx.select({ id: shiftTimes.id, label: shiftTimes.label }).from(shiftTimes).where(inArray(shiftTimes.id, timeIds))).map((t) => [t.id, t.label]) : []);
+  type Team = { name: string; flexible: boolean };
+  type Time = { label: string; flexible: boolean };
+  const teams = new Map<string, Team>(teamIds.length ? (await tx.select({ id: shiftTeams.id, name: shiftTeams.name, flexible: shiftTeams.flexible }).from(shiftTeams).where(inArray(shiftTeams.id, teamIds))).map((t) => [t.id, t]) : []);
+  const times = new Map<string, Time>(timeIds.length ? (await tx.select({ id: shiftTimes.id, label: shiftTimes.label, flexible: shiftTimes.flexible }).from(shiftTimes).where(inArray(shiftTimes.id, timeIds))).map((t) => [t.id, t]) : []);
   return new Map(
     people.map((p) => {
       const team = p.shiftTeamId ? teams.get(p.shiftTeamId) : undefined;
       const time = p.shiftTimeId ? times.get(p.shiftTimeId) : undefined;
-      return [p.id, team !== undefined && time !== undefined ? `${team} ${time}` : "No shift"];
+      return [p.id, team !== undefined && time !== undefined ? shiftLabel(team, time) : "No shift"];
     }),
   );
 }

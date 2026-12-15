@@ -4,13 +4,16 @@ import { useEmailQueue } from "../../setup/email-queue";
 import { waitForLockWaits } from "../../setup/lock-wait";
 import { useTestDb } from "../../setup/test-db";
 import { makeUser } from "./helpers";
-import { auditLog, invites, qualifications, ranks, sessions, userQualifications, users, verifications, w9RequestPeople, w9Requests, w9s } from "@/db/schema";
+import { setupFixture } from "../assignments/helpers";
+import { auditLog, invites, qualifications, ranks, sessions, shiftTeams, shiftTimes, userQualifications, users, verifications, w9RequestPeople, w9Requests, w9s } from "@/db/schema";
 import { seed } from "@/db/seed";
 import type { Actor } from "@/domain/actor";
 import { userDirectory } from "@/domain/admin/views";
+import { signUp } from "@/domain/assignments/signup";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { planBulk, runBulk, type BulkUserAction } from "@/domain/users/bulk";
 import { RESET_LIMIT_MESSAGE, sendStaffPasswordReset, signOutEverywhere, updateMailingAddressFor } from "@/domain/users/staff-access";
+import { getSettings } from "@/domain/settings/settings";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
 import { createInvite } from "@/domain/auth/invites";
@@ -164,6 +167,39 @@ describe("Users list statuses, bulk changes and staff account actions", () => {
     const fresh = (await makeUser(db, "personnel", "assist-bulk-fresh@example.test")).actor.userId;
     const plan = await db.transaction((tx) => planBulk(assistant, tx, [...people, fresh], { kind: "flag_add", qualificationId: motors }));
     expect(plan.apply.map((p) => p.id)).toContain(fresh);
+  });
+
+  test("bulk change to Flexible with upcoming details lists no clashes and saves", async () => {
+    const { db } = get();
+    const f = await setupFixture(db, "bulkflex");
+    // Alpha works every day, 4 PM to 8 PM: the 5 PM to 11 PM details below fall inside it.
+    const [alpha] = await db.insert(shiftTeams).values({ name: "Alpha", cycle: "1", anchorDate: "2035-01-01" }).returning();
+    const [evening] = await db.insert(shiftTimes).values({ label: "4 PM to 8 PM", startTime: "16:00", endTime: "20:00" }).returning();
+    const [flexTeam] = await db.select().from(shiftTeams).where(eq(shiftTeams.flexible, true));
+    const [flexTime] = await db.select().from(shiftTimes).where(eq(shiftTimes.flexible, true));
+    const busy = [await f.person(), await f.person()];
+    for (const p of busy) {
+      const d = await f.mkJob();
+      await f.run(async (tx) => signUp(p, tx, d.positionId, { warningVersion: (await getSettings(tx)).signupWarningVersion, jobId: d.job.id }));
+    }
+    const ids = busy.map((p) => p.userId);
+    // The real shift would block both sign-ups.
+    const real = await db.transaction((tx) => planBulk(coordinator, tx, ids, { kind: "shift", shiftTeamId: alpha.id, shiftTimeId: evening.id }));
+    expect(real.apply.map((p) => p.clashes.length)).toEqual([1, 1]);
+    const action: BulkUserAction = { kind: "shift", shiftTeamId: flexTeam.id, shiftTimeId: flexTime.id };
+    const plan = await db.transaction((tx) => planBulk(coordinator, tx, ids, action));
+    expect(plan.summary).toBe("Set shift to Flexible");
+    expect(plan.apply.map((p) => [p.change, p.clashes])).toEqual([
+      ["No shift to Flexible", []],
+      ["No shift to Flexible", []],
+    ]);
+    const result = await run(coordinator, ids, action);
+    expect(result.changed).toHaveLength(2);
+    const rows = await db.select({ team: users.shiftTeamId, time: users.shiftTimeId }).from(users).where(inArray(users.id, ids));
+    expect(rows).toEqual([
+      { team: flexTeam.id, time: flexTime.id },
+      { team: flexTeam.id, time: flexTime.id },
+    ]);
   });
 
   test("a staff password reset sends the standard reset email with a working link, audited, rate limited and never to a turned-off account", async () => {

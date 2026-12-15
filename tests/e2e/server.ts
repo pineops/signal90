@@ -17,7 +17,7 @@ import { seedDemo } from "@/db/demo-seed";
 import { ranks, settings, users, vendors, vendorUsers } from "@/db/schema";
 import { DEFAULT_SETTINGS } from "@/domain/settings/defaults";
 import { E2E, E2E_USERS } from "./env";
-import { seedCoordinator } from "./coordinator-fixtures";
+import { COORD, seedCoordinator } from "./coordinator-fixtures";
 import { seedPersonnel } from "./personnel-fixtures";
 import { seedAdmin } from "./admin-fixtures";
 import { seedVendor } from "./vendor-fixtures";
@@ -63,9 +63,9 @@ async function seedE2E(): Promise<void> {
   await seedAdmin(db);
   await seedVendor(db);
   await seedAssistant(db);
-  // Everyone who works details has an approved W-9, except the two people the specs need without one and the deputy
-  // whose W-9 waits for review.
-  const noW9 = new Set(["capped@e2e.test", "riley@e2e.test", ASSIST.deputy.email]);
+  // Everyone who works details has an approved W-9, except the two people the specs need without one, the deputy
+  // whose W-9 waits for review and the deputy the coordinator fixtures give a W-9 that can be drawn.
+  const noW9 = new Set(["capped@e2e.test", "riley@e2e.test", ASSIST.deputy.email, COORD.quoteDeputy.email]);
   const people = await db.select({ id: users.id, email: users.email }).from(users).where(sql`${users.role} <> 'vendor'`);
   // Sequential: each W-9 is stored and recorded in its own transaction.
   for (const p of people) if (!noW9.has(p.email)) await seedApprovedW9(db, p.id);

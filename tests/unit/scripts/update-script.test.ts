@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -923,4 +923,52 @@ describe("scripts/update.sh", () => {
     });
   });
 
+  describe("a dry run where Docker is not installed", () => {
+    const IMAGE = `ghcr.io/example/extra-duty@sha256:${"cd34".repeat(16)}`;
+
+    /** A PATH with every program the tests' PATH has but docker: a link to each, in one folder. WSL's Windows folders are left out. */
+    function pathWithoutDocker(): string {
+      const bin = join(root, "no-docker-bin");
+      mkdirSync(bin);
+      const linked = new Set<string>();
+      for (const dir of (process.env.PATH ?? "").split(":")) {
+        if (!dir.startsWith("/") || dir.startsWith("/mnt/") || !existsSync(dir)) continue;
+        for (const name of readdirSync(dir)) {
+          if (name === "docker" || linked.has(name)) continue;
+          linked.add(name);
+          symlinkSync(join(dir, name), join(bin, name));
+        }
+      }
+      expect(spawnSync("bash", ["-c", "command -v docker"], { env: { ...process.env, PATH: bin } }).status).not.toBe(0);
+      return bin;
+    }
+
+    test("lists what would change, keeps the files folder from .env, says what it would pull, and exits 0", () => {
+      makeInstall();
+      const r = run(["--dry-run", "--source", makeTarball()], "", install, { PATH: pathWithoutDocker() });
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain("Docker is not installed here");
+      expect(r.out).toContain("+ src/app/new-page/page.tsx");
+      expect(r.out).not.toContain("uploads/");
+      expect(r.out).toContain("Pulls the Postgres and Caddy images the release's compose file names");
+      expect(r.out).toContain("Dry run: nothing was changed.");
+      expect(read("src/app/old-page/page.tsx")).toBe("removed in the new release\n");
+    });
+
+    test("in image mode says the image it would pull", () => {
+      makeInstall();
+      writeFileSync(join(install, ".env"), `FILES_PATH=${join(install, "uploads")}\nUPDATE_FROM=image\n`);
+      const r = run(["--dry-run", "--source", makeTarball({ "release-image": `${IMAGE}\n` })], "", install, { PATH: pathWithoutDocker() });
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain(`Then pulls ${IMAGE}`);
+    });
+
+    test("an update that is not a dry run still stops and changes nothing", () => {
+      makeInstall();
+      const r = run(["--yes", "--source", makeTarball()], "", install, { PATH: pathWithoutDocker() });
+      expect(r.code).not.toBe(0);
+      expect(read("src/app/old-page/page.tsx")).toBe("removed in the new release\n");
+      expect(existsSync(join(install, "src/app/new-page"))).toBe(false);
+    });
+  });
 });

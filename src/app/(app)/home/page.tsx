@@ -120,6 +120,25 @@ function TodoCard({ count, items }: Readonly<{ count: number; items: TodoItem[] 
 }
 
 /** Why the person cannot sign up for want of a shift (Require a shift to sign up), or null. Not for coordinators and admins. */
+/** Open for you's quick filters; "Only details I'm eligible for" only for people who act as a deputy on their own record. */
+function QuickFilters({ deputy }: Readonly<{ deputy: boolean }>) {
+  return (
+    <nav aria-label="Quick filters" className="flex flex-wrap gap-2">
+      <Link href="/jobs?open=1&week=1" data-button-link className="inline-flex min-h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink no-underline hover:bg-subtle hover:text-ink pointer-coarse:min-h-11">
+        This week
+      </Link>
+      <Link href="/jobs?open=1&flex=1" data-button-link className="inline-flex min-h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink no-underline hover:bg-subtle hover:text-ink pointer-coarse:min-h-11">
+        Flexible times
+      </Link>
+      {deputy ? (
+        <Link href="/jobs?open=1&workable=1" data-button-link className="inline-flex min-h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink no-underline hover:bg-subtle hover:text-ink pointer-coarse:min-h-11">
+          Only details I&apos;m eligible for
+        </Link>
+      ) : null}
+    </nav>
+  );
+}
+
 async function shiftNotice(actor: Actor, tx: Tx): Promise<string | null> {
   if (!actsAsDeputyOnOwnRecord(actor.role)) return null;
   const required = (await getSettings(tx)).shiftRequired;
@@ -336,17 +355,7 @@ export default async function HomePage() {
               </Link>
             }
           >
-            <nav aria-label="Quick filters" className="flex flex-wrap gap-2">
-              <Link href="/jobs?open=1&week=1" data-button-link className="inline-flex min-h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink no-underline hover:bg-subtle hover:text-ink pointer-coarse:min-h-11">
-                This week
-              </Link>
-              <Link href="/jobs?open=1&flex=1" data-button-link className="inline-flex min-h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink no-underline hover:bg-subtle hover:text-ink pointer-coarse:min-h-11">
-                Flexible times
-              </Link>
-              <Link href="/jobs?open=1&workable=1" data-button-link className="inline-flex min-h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink no-underline hover:bg-subtle hover:text-ink pointer-coarse:min-h-11">
-                Only details I can work
-              </Link>
-            </nav>
+            <QuickFilters deputy={actsAsDeputyOnOwnRecord(actor.role)} />
             <Card pad={false}>
               {data.open.length === 0 ? (
                 <EmptyState title="No open details">New details appear here when they are released.</EmptyState>
