@@ -285,6 +285,22 @@ describe("staff change an account's sign-in email", () => {
     expect(await trusted(bystander.id)).toBe(1);
   });
 
+  test("ends the person's pending sign-in code challenges, and no one else's", async () => {
+    const { db } = get();
+    const deputy = await person("personnel");
+    const bystander = await person("personnel");
+    const expiresAt = new Date(Date.now() + 600_000);
+    // The two-factor plugin's pending challenge: identifier `2fa-<random>`, value the user id.
+    await db.insert(verifications).values([
+      { identifier: `2fa-ec-${seq++}`, value: deputy.id, expiresAt },
+      { identifier: `2fa-ec-${seq++}`, value: bystander.id, expiresAt },
+    ]);
+    await run((tx) => changeUserEmail(coord, tx, deputy.id, { email: fresh(), sendInvite: false }));
+    const pending = async (userId: string) => (await db.select().from(verifications).where(and(eq(verifications.value, userId), like(verifications.identifier, "2fa-%")))).length;
+    expect(await pending(deputy.id)).toBe(0);
+    expect(await pending(bystander.id)).toBe(1);
+  });
+
   /**
    * While the test holds `hold`, starts `other` (its own transaction) and, once it waits, the change of the person's
    * email; then lets both run. Both must finish: neither is aborted as a deadlock.

@@ -9,7 +9,7 @@ import { recordAudit } from "../audit/audit";
 import { createInvite, hasPassword } from "../auth/invites";
 import { assertCan } from "../auth/policy";
 import { isAgencyStaff } from "../auth/roles";
-import { forgetTrustedDevices, normalizeEmail, revokeResetTokens } from "../auth/sign-in-policy";
+import { endTwoFactorChallenges, forgetTrustedDevices, normalizeEmail, revokeResetTokens } from "../auth/sign-in-policy";
 import { buildEmail } from "../email-messages/store";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { getSettings } from "../settings/settings";
@@ -86,10 +86,10 @@ async function checkedEmail(tx: Tx, before: User, raw: string): Promise<string> 
 
 /**
  * Staff change someone's sign-in email. Every invite and password reset link already sent stops working, as they went
- * to the old address, every sign-in session of the account ends, no device stays trusted and push alerts stop on every
- * device (each turns push on again after signing in). Someone who never set a password gets a new invite at the new
- * address when `sendInvite` is set; someone with a password is told at both addresses, keeps the password and signs in
- * again with the new address. Refused for a turned-off account.
+ * to the old address, every sign-in session of the account ends, a sign-in code already sent stops working, no device
+ * stays trusted and push alerts stop on every device (each turns push on again after signing in). Someone who never set
+ * a password gets a new invite at the new address when `sendInvite` is set; someone with a password is told at both
+ * addresses, keeps the password and signs in again with the new address. Refused for a turned-off account.
  */
 export async function changeUserEmail(actor: Actor, tx: Tx, userId: string, input: { email: string; sendInvite: boolean }): Promise<User> {
   assertCan(actor, "user.manage");
@@ -108,6 +108,8 @@ export async function changeUserEmail(actor: Actor, tx: Tx, userId: string, inpu
   await tx.update(sessions).set({ expiresAt: now }).where(and(eq(sessions.userId, userId), gt(sessions.expiresAt, now)));
   // No device stays trusted, so the next sign-in needs a code sent to the new address.
   await forgetTrustedDevices(tx, userId);
+  // A code already sent to the old address cannot finish a sign-in.
+  await endTwoFactorChallenges(tx, userId);
   // The devices signed in are signed out, so none of them keeps showing the person's alerts.
   await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
   await recordAudit(tx, { actor, action: "user.email_change", entityType: "user", entityId: userId, before: { email: before.email }, after: { email } });

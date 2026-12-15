@@ -226,6 +226,14 @@ export async function forgetTrustedDevices(tx: Db | Tx, userId: string): Promise
 }
 
 /**
+ * Ends the account's pending sign-in code challenges (the two-factor plugin's `2fa-<random>` rows, valued with the user
+ * id), so a code already sent cannot finish a sign-in.
+ */
+export async function endTwoFactorChallenges(tx: Db | Tx, userId: string): Promise<void> {
+  await tx.delete(verifications).where(and(eq(verifications.value, userId), like(verifications.identifier, "2fa-%")));
+}
+
+/**
  * After a completed password reset: clears an inactivity or forced lock and
  * forgets trusted devices, so the next sign-in needs the emailed code. Every
  * other reset link and every unused invite stops working, so none of them can
