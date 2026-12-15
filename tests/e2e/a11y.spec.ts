@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { controlsWithoutText } from "./a11y-checks";
+import { controlsWithoutText, fits } from "./a11y-checks";
 import { one, sql } from "./fixtures";
+import { COORD } from "./coordinator-fixtures";
 import { FIXTURE } from "./personnel-fixtures";
 import { VENDOR } from "./vendor-fixtures";
 import { E2E, E2E_USERS, type E2EUser } from "./env";
@@ -9,52 +10,6 @@ import { signInAs } from "./session";
 
 /** Accessibility checks (WCAG 2.1 AA): reflow, short screens, titles, not-found pages, and axe on every role's pages. */
 
-/**
- * What sticks out of the viewport sideways: [] when main fits, else the innermost elements past the right edge (outside
- * scroll regions, which may scroll), so a failure names the culprit.
- */
-const overflow = (page: Page) =>
-  page.evaluate(() => {
-    const width = document.documentElement.clientWidth + 1;
-    const main = document.querySelector("main");
-    if (!main || main.scrollWidth <= width) return [];
-    const scrolls = (el: Element) => ["auto", "scroll"].includes(getComputedStyle(el).overflowX);
-    function* ancestors(el: Element) {
-      for (let p = el.parentElement; p && p !== main; p = p.parentElement) yield p;
-    }
-    // An absolutely placed element (such as screen reader text) escapes a scroll region that is not its containing block.
-    const escapes = (el: Element) => ["absolute", "fixed"].includes(getComputedStyle(el).position);
-    const pastEdge = (edge: number) => {
-      const past = [...main.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().right > edge && (escapes(el) || ![...ancestors(el)].some(scrolls)));
-      const innermost = past.filter((el) => !past.some((o) => o !== el && el.contains(o)));
-      return innermost.slice(0, 5).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} "${(el.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(el.getBoundingClientRect().right)}`);
-    };
-    // Text that spills out of a box too narrow for it, which no element's own box shows. Clipped text (screen reader text) never shows.
-    const clips = (el: Element) => ["auto", "scroll", "hidden", "clip"].includes(getComputedStyle(el).overflowX);
-    const textPast = (edge: number) => {
-      const out: string[] = [];
-      const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
-      for (let n = walker.nextNode(); n && out.length < 5; n = walker.nextNode()) {
-        const range = document.createRange();
-        range.selectNodeContents(n);
-        const right = range.getBoundingClientRect().right;
-        const parent = n.parentElement;
-        if (parent && right > edge && ![parent, ...ancestors(parent)].some(clips)) {
-          out.push(`text in ${parent.tagName.toLowerCase()}.${String(parent.className).slice(0, 60)} "${(n.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(right)}`);
-        }
-      }
-      return out;
-    };
-    const named = [...pastEdge(width), ...textPast(width)];
-    if (named.length) return named;
-    // Nothing passes the screen edge, so something reaches into main's own padding: name what passes its content edge.
-    const contentEdge = main.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(main).paddingRight) + 1;
-    return [`main is ${main.scrollWidth} px wide`, ...pastEdge(contentEdge), ...textPast(contentEdge)];
-  });
-const fits = async (page: Page) => {
-  const out = await overflow(page);
-  return out.length === 0 || out;
-};
 const jobNumber = async (title: string) => (await one<{ number: number }>("select number from jobs where title = $1", [title])).number;
 const invoiceNumber = async () =>
   (await one<{ n: string }>("select i.number::text as n from invoices i join assignments a on a.id = i.assignment_id join jobs j on j.id = a.job_id where j.title = $1", [FIXTURE.invoicedJob])).n;
@@ -288,7 +243,7 @@ export const A11Y_PAGES: Record<"signed-out" | E2EUser, string[]> = {
   themeDeputy: [],
   devices: [],
   vendor: ["/vendor", "/vendor/invoices", "/vendor/invoices/:vendorInvoice", "/vendor/locations", "/vendor/details/:vendorJob"],
-  coordinator: ["/coordinate", "/coordinate/payments", "/coordinate/send-invoices", "/coordinate/vendors", "/coordinate/vendors/:vendor", "/invoices/:invoice", "/calendar?view=month"],
+  coordinator: ["/coordinate", "/coordinate/payments", "/coordinate/send-invoices", "/coordinate/vendors", "/coordinate/vendors/:vendor", "/invoices/:invoice", "/calendar?view=month", "/jobs/:undoJob?tab=manage"],
   // The assistant coordinator's pages are checked in assistant.spec.ts.
   assistant: [],
   admin: ["/admin", "/admin/settings/billing", "/admin/settings/map", "/admin/users", "/admin/users/:deputy", "/admin/ranks", "/admin/audit", "/admin/accessibility-reports"],
@@ -296,6 +251,7 @@ export const A11Y_PAGES: Record<"signed-out" | E2EUser, string[]> = {
 
 const RECORDS: Record<string, () => Promise<string>> = {
   openJob: async () => String(await jobNumber(FIXTURE.openJob)),
+  undoJob: async () => String(await jobNumber(COORD.undoNoShowJob)),
   vendorJob: async () => String(await jobNumber(VENDOR.filledJob)),
   vendorInvoice: async () =>
     (await one<{ n: string }>("select i.number::text as n from invoices i join assignments a on a.id = i.assignment_id join jobs j on j.id = a.job_id where j.title = $1", [VENDOR.invoicedJob])).n,
