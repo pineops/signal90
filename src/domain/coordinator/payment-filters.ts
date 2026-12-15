@@ -14,7 +14,7 @@ export type DayPreset = keyof typeof DAY_PRESETS | "custom" | "";
 export type PaymentFilters = {
   /** Unpaid invoices by whose turn it is (the board), or closed ones: paid and written off. */
   view: "unpaid" | "paid";
-  /** The Paid view's invoice number search, as typed: "ED-000123" or "123". */
+  /** The Paid view's invoice number search, as typed: "ED-000123", one under an earlier prefix, or "123". */
   number: string | null;
   /** The Paid view's page, from 1. */
   page: number;
@@ -188,18 +188,6 @@ export function matchesNotConfirmedRow(r: PaymentFilterRow, f: PaymentFilters): 
 export function matchesNotBilledRow(r: CommonRow, f: PaymentFilters): boolean {
   if (f.statuses.length || f.days.min !== null || f.days.max !== null || f.sent !== null) return false;
   return commonMatches(r, f);
-}
-
-/**
- * The invoice number the Paid view's search names: the number as written ("ED-000123", any case) or bare ("123").
- * Null when the text names no invoice, so nothing matches.
- */
-export function invoiceNumberSearch(text: string, prefix: string): number | null {
-  const t = text.trim().toUpperCase();
-  const p = prefix.toUpperCase();
-  let digits = t;
-  if (!/^\d+$/.test(t)) digits = p && t.startsWith(p) ? t.slice(p.length) : "";
-  return /^\d{1,9}$/.test(digits) ? Number(digits) : null;
 }
 
 /** The Payments address with the same filters, opening one invoice beside the list (or none). */

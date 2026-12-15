@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { activePaymentFilters, invoiceNumberSearch, matchesBoardRow, matchesNotBilledRow, matchesNotConfirmedRow, matchesQueuedRow, parsePaymentFilters, type PaymentFilterRow } from "@/domain/coordinator/payment-filters";
+import { activePaymentFilters, matchesBoardRow, matchesNotBilledRow, matchesNotConfirmedRow, matchesQueuedRow, parsePaymentFilters, type PaymentFilterRow } from "@/domain/coordinator/payment-filters";
 
 const row = (o: Partial<PaymentFilterRow> = {}): PaymentFilterRow => ({
   party: "vendor",
@@ -112,16 +112,6 @@ describe("Payments filters", () => {
     expect(activePaymentFilters(parsePaymentFilters({ number: "123" }))).toBe(0);
     for (const page of ["0", "-1", "x", "1.5", "9999999"]) expect(parsePaymentFilters({ view: "paid", page }).page).toBe(1);
     expect(parsePaymentFilters({ view: "other" }).view).toBe("unpaid");
-  });
-
-  test("an invoice number is found written out in any case or bare, never by other text", () => {
-    expect(invoiceNumberSearch("ED-000123", "ED-")).toBe(123);
-    expect(invoiceNumberSearch("ed-000123", "ED-")).toBe(123);
-    expect(invoiceNumberSearch("123", "ED-")).toBe(123);
-    expect(invoiceNumberSearch("000123", "")).toBe(123);
-    // A prefix with digits in it is not read as part of the number.
-    expect(invoiceNumberSearch("S90-000123", "S90-")).toBe(123);
-    for (const t of ["", "ED-", "XX-000123", "ED-12a", "Avery"]) expect(invoiceNumberSearch(t, "ED-")).toBeNull();
   });
 
   test("a detail not billed yet: vendor, person, date and amount narrow it; an invoice status, days waiting or sent hides it", () => {

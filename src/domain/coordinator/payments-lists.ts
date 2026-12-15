@@ -8,11 +8,11 @@ import { loadUnbilledWhere } from "../billing/lock";
 import { paidLabel } from "../billing/payments";
 import { invoiceTotal } from "../billing/rules";
 import { positionRateCents } from "../jobs/rate";
-import { formatInvoiceNumber } from "../links";
+import { formatInvoiceNumber, parseInvoiceRef } from "../links";
 import { getSettings } from "../settings/settings";
 import { agencyDateOnly } from "../time/agency-time";
 import type { Cents } from "../types";
-import { invoiceNumberSearch, type PaymentFilters } from "./payment-filters";
+import type { PaymentFilters } from "./payment-filters";
 
 /**
  * Two lists on Payments beside the unpaid board (release 0.22.0, sections 11 and 12): closed invoices, for court and
@@ -58,11 +58,13 @@ const PAGE_SIZE = 50;
 export async function paidInvoices(actor: Actor, tx: Tx, f: PaymentFilters, opts: { pageSize?: number } = {}): Promise<PaidList> {
   assertCan(actor, "invoice.review");
   const size = opts.pageSize ?? PAGE_SIZE;
-  const { invoiceNumberPrefix } = await getSettings(tx);
+  const { invoiceNumberPrefix, earlierInvoicePrefixes } = await getSettings(tx);
   const issued = sql<Date>`coalesce(${invoices.sentAt}, ${invoices.createdAt})`;
   const where: SQL[] = [inArray(invoices.status, [...CLOSED])];
   if (f.number !== null) {
-    const n = invoiceNumberSearch(f.number, invoiceNumberPrefix);
+    // Read as the invoice page reads its address: the current prefix, an earlier one, or a bare number. The text is typed,
+    // not an address, so it is encoded first: parseInvoiceRef decodes it, and a stray "%" must not throw.
+    const n = parseInvoiceRef(encodeURIComponent(f.number), invoiceNumberPrefix, earlierInvoicePrefixes);
     where.push(n === null ? sql`false` : eq(invoices.number, n));
   }
   if (f.vendorIds.length) where.push(inArray(invoices.vendorId, f.vendorIds));

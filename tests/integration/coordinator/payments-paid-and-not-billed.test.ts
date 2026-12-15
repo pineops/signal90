@@ -137,6 +137,25 @@ describe("Payments: paid invoices and work not billed yet", () => {
       await expect(paid(avery, {})).rejects.toBeInstanceOf(ForbiddenError);
       await expect(paid(vendorActor, {})).rejects.toBeInstanceOf(ForbiddenError);
     });
+
+    test("a number printed under an earlier prefix still finds the invoice after the prefix changes", async () => {
+      const setPrefix = (invoiceNumberPrefix: string) => get().db.transaction((tx) => updateSettings(admin, tx, { invoiceNumberPrefix }));
+      try {
+        // A prefix only the earlier-prefix rule can read back: not letters, so not the general "AB-123" form.
+        await setPrefix("2035/");
+        const printed = formatInvoiceNumber("2035/", found.inv.number);
+        expect(ids(await paid(fx.coord, { number: printed }))).toEqual([found.inv.id]);
+        await setPrefix("PN-");
+        expect(ids(await paid(fx.coord, { number: printed }))).toEqual([found.inv.id]);
+        expect(ids(await paid(fx.coord, { number: found.number }))).toEqual([found.inv.id]);
+        expect(ids(await paid(fx.coord, { number: formatInvoiceNumber("PN-", found.inv.number) }))).toEqual([found.inv.id]);
+        expect(ids(await paid(fx.coord, { number: String(found.inv.number) }))).toEqual([found.inv.id]);
+        // Text that names no invoice still finds nothing, a stray "%" included.
+        for (const text of ["no such invoice", "50%"]) expect(ids(await paid(fx.coord, { number: text }))).toEqual([]);
+      } finally {
+        await setPrefix(prefix);
+      }
+    });
   });
 
   describe("Not billed yet", () => {
