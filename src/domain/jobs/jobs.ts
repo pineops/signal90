@@ -317,10 +317,12 @@ export async function createJobInSeries(actor: Actor, tx: Tx, input: JobInput, s
 
 async function syncPositions(tx: Tx, jobId: string, wanted: Normalized[]): Promise<boolean> {
   const existing = await positionRows(tx, jobId);
+  // A no-show holds no spot (owner 2026-12-15): it neither counts against a smaller headcount nor keeps a position from
+  // being taken off. Taking the position off retires it (takeOffPositions), so the no-show row stays for the history.
   const held = await tx
     .select({ positionId: assignments.jobPositionId })
     .from(assignments)
-    .where(and(eq(assignments.jobId, jobId), notInArray(assignments.status, ["canceled", "removed"])));
+    .where(and(eq(assignments.jobId, jobId), notInArray(assignments.status, ["canceled", "removed", "no_show"])));
   const used = new Map<string, number>();
   for (const h of held) used.set(h.positionId, (used.get(h.positionId) ?? 0) + 1);
 

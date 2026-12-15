@@ -11,7 +11,7 @@ import { signUp } from "@/domain/assignments/signup";
 import { billAssignment } from "@/domain/billing/bill";
 import { loadUnbilled, lockedPeople, realBillingLockReader } from "@/domain/billing/lock";
 import { ForbiddenError, RuleViolation, ValidationError } from "@/domain/errors";
-import { cancelJob } from "@/domain/jobs/jobs";
+import { cancelJob, updateJob } from "@/domain/jobs/jobs";
 import { updateSettings } from "@/domain/settings/settings";
 import { suspendUser } from "@/domain/users/suspension";
 import { billingReadyTick, unbilledRemindersTick } from "@/jobs/unbilled-reminders";
@@ -389,6 +389,27 @@ describe("a deputy reports a detail they did not work, and staff undo a no-show"
       const [told] = await inbox(who.userId, "assignment.no_show_undone");
       expect(told.body).not.toContain("You can bill it now.");
       expect(told.body).toContain(`Reason: ${REASON}`);
+    });
+  });
+
+  describe("editing a detail that has a no-show", () => {
+    const deputyPosition = (count: number) => [{ positionTypeId: f.pos["Deputy Sheriff"], count }];
+    const edit = (jobId: string, positions: Array<{ positionTypeId: string; count: number }>) => f.run((tx) => updateJob(f.coord, tx, jobId, { positions }, "one"));
+
+    test("a no-show and a replacement on a one-spot position: an edit that keeps the count succeeds", async () => {
+      const { who, job, positionId, a } = await signedUp({ count: 1 });
+      await report(who, a.id, during(job));
+      const cover = await f.person();
+      await f.run((tx) => assignPerson(f.coord, tx, positionId, cover.userId, { overrideReason: "Covered the shift", notify: false, now: during(job) }));
+      await edit(job.id, deputyPosition(1));
+      expect((await row(a.id)).status).toBe("no_show");
+    });
+
+    test("a position holding only a no-show can be taken off: the row stays, as a no-show", async () => {
+      const { who, job, a } = await signedUp({ count: 1 });
+      await report(who, a.id, during(job));
+      await edit(job.id, [{ positionTypeId: Object.values(f.pos).find((id) => id !== f.pos["Deputy Sheriff"])!, count: 1 }]);
+      expect((await row(a.id)).status).toBe("no_show");
     });
   });
 });
