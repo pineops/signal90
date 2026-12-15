@@ -4,6 +4,7 @@ import { useTestDb } from "../../setup/test-db";
 import { makeUser } from "./helpers";
 import { auditLog, pushSubscriptions, sessions, verifications } from "@/db/schema";
 import { listOwnSessions, signOutOtherDevices } from "@/domain/users/own-sessions";
+import { signOutEverywhere } from "@/domain/users/staff-access";
 
 const CHROME_ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
 const FIREFOX_WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0";
@@ -79,6 +80,27 @@ describe("the person's own sign-ins", () => {
     ]);
 
     expect(await db.transaction((tx) => signOutOtherDevices(a.actor, tx, current.id, null))).toEqual({ sessionsEnded: 0, pushRemoved: 2 });
+    expect(await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, a.actor.userId))).toEqual([]);
+    expect(await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, b.actor.userId))).toHaveLength(1);
+  });
+
+  test("staff Sign out everywhere ends every sign-in and removes every push subscription of the person, and no one else's", async () => {
+    const { db } = get();
+    const coord = await makeUser(db, "coordinator", "own-all-coord@example.test");
+    const a = await makeUser(db, "personnel", "own-all-a@example.test");
+    const b = await makeUser(db, "personnel", "own-all-b@example.test");
+    await session(a.actor.userId, "all-1");
+    await session(a.actor.userId, "all-2");
+    await session(b.actor.userId, "all-b");
+    await db.insert(pushSubscriptions).values([
+      { userId: a.actor.userId, endpoint: "https://fcm.googleapis.com/fcm/send/all-1", keys },
+      { userId: a.actor.userId, endpoint: "https://fcm.googleapis.com/fcm/send/all-2", keys },
+      { userId: b.actor.userId, endpoint: "https://fcm.googleapis.com/fcm/send/all-b", keys },
+    ]);
+
+    expect(await db.transaction((tx) => signOutEverywhere(coord.actor, tx, a.actor.userId))).toBe(2);
+    expect(await open(a.actor.userId)).toEqual([]);
+    expect(await open(b.actor.userId)).toHaveLength(1);
     expect(await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, a.actor.userId))).toEqual([]);
     expect(await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, b.actor.userId))).toHaveLength(1);
   });

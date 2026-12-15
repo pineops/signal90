@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { invites, sessions, users } from "@/db/schema";
+import { invites, pushSubscriptions, sessions, users } from "@/db/schema";
 import { queueEmail } from "@/jobs/boss";
 import { isEmail } from "@/lib/is-email";
 import type { Actor, Role } from "../actor";
@@ -40,9 +40,9 @@ function assertMayChangeEmail(actor: Actor, target: User): void {
  * 1. The person's advisory lock (lockUser). Deactivation, Sign out everywhere, accepting an invite and finishing a
  *    password reset take it first too, so each of them runs wholly before or after the change: an invite being
  *    accepted is used before the change sees it, or waits and then finds it expired.
- * 2. The person's unused invites, then their open sessions, in id order. Signing out other devices (the person's own,
- *    no advisory lock) ends the sessions before its audit entry refers to the person's row, so the sessions come
- *    before the row.
+ * 2. The person's unused invites, then their open sessions, then their push subscriptions, each in id order. Signing
+ *    out other devices (the person's own, no advisory lock) ends the sessions and removes the push subscriptions before
+ *    its audit entry refers to the person's row, so both come before the row.
  * 3. In id order, the person's row FOR UPDATE (the lock an UPDATE of a unique column takes anyway) and the actor's
  *    FOR KEY SHARE (what the audit entry's reference to them takes), so two staff changing each other's email at once
  *    wait for each other rather than deadlock.
@@ -61,6 +61,7 @@ async function lockForEmailChange(tx: Tx, actorId: string, userId: string, now: 
     .where(and(eq(sessions.userId, userId), gt(sessions.expiresAt, now)))
     .orderBy(asc(sessions.id))
     .for("update");
+  await tx.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).orderBy(asc(pushSubscriptions.id)).for("update");
   const lockActor = () => tx.select({ id: users.id }).from(users).where(eq(users.id, actorId)).for("key share");
   if (actorId < userId) await lockActor();
   const [row] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
@@ -84,9 +85,10 @@ async function checkedEmail(tx: Tx, before: User, raw: string): Promise<string> 
 
 /**
  * Staff change someone's sign-in email. Every invite and password reset link already sent stops working, as they went
- * to the old address, every sign-in session of the account ends and no device stays trusted. Someone who never set a password gets a new
- * invite at the new address when `sendInvite` is set; someone with a password is told at both addresses, keeps the
- * password and signs in again with the new address.
+ * to the old address, every sign-in session of the account ends, no device stays trusted and push alerts stop on every
+ * device (each turns push on again after signing in). Someone who never set a password gets a new invite at the new
+ * address when `sendInvite` is set; someone with a password is told at both addresses, keeps the password and signs in
+ * again with the new address.
  */
 export async function changeUserEmail(actor: Actor, tx: Tx, userId: string, input: { email: string; sendInvite: boolean }): Promise<User> {
   assertCan(actor, "user.manage");
@@ -104,6 +106,8 @@ export async function changeUserEmail(actor: Actor, tx: Tx, userId: string, inpu
   await tx.update(sessions).set({ expiresAt: now }).where(and(eq(sessions.userId, userId), gt(sessions.expiresAt, now)));
   // No device stays trusted, so the next sign-in needs a code sent to the new address.
   await forgetTrustedDevices(tx, userId);
+  // The devices signed in are signed out, so none of them keeps showing the person's alerts.
+  await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
   await recordAudit(tx, { actor, action: "user.email_change", entityType: "user", entityId: userId, before: { email: before.email }, after: { email } });
 
   if (await hasPassword(tx, userId)) await tellBothAddresses(tx, before.email, email);

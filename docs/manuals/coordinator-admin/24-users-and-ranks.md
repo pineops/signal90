@@ -25,7 +25,7 @@ Coordinators and admins can change the email someone signs in with, for example 
 
    ![Change email, the check before it is saved](../images/coordinator-admin/24-users-and-ranks-5-desktop.webp)
 
-The change takes effect at once. The person is signed out everywhere, no device stays trusted, and every invite and password reset link already sent stops working. Someone with a password keeps it and signs in with the new address; the old and the new address both get "Your Signal 90 sign-in email changed". Someone who never set a password gets a new invite at the new address, unless you untick **Send a new invite**. The change goes in the audit log as **Sign-in email changed**, with the old and the new address. A vendor login's email is changed on the vendor's page (see [Vendors and payment holds](16-vendors-and-payment-holds.md)).
+The change takes effect at once. The person is signed out everywhere, push alerts stop on every device, no device stays trusted, and every invite and password reset link already sent stops working. Someone with a password keeps it and signs in with the new address; the old and the new address both get "Your Signal 90 sign-in email changed". Someone who never set a password gets a new invite at the new address, unless you untick **Send a new invite**. The change goes in the audit log as **Sign-in email changed**, with the old and the new address. A vendor login's email is changed on the vendor's page (see [Vendors and payment holds](16-vendors-and-payment-holds.md)).
 
 ## Billing for someone
 

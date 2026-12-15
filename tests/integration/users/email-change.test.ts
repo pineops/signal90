@@ -6,7 +6,7 @@ import { useEmailQueue } from "../../setup/email-queue";
 import { waitForLockWaits } from "../../setup/lock-wait";
 import { makeUser } from "./helpers";
 import type { Tx } from "@/db/client";
-import { accounts, auditLog, invites, sessions, users, verifications } from "@/db/schema";
+import { accounts, auditLog, invites, pushSubscriptions, sessions, users, verifications } from "@/db/schema";
 import type { Actor, Role } from "@/domain/actor";
 import { acceptInvite, createInvite } from "@/domain/auth/invites";
 import { completePasswordReset, RESET_TOKEN_PREFIX } from "@/domain/auth/sign-in-policy";
@@ -35,6 +35,8 @@ describe("staff change an account's sign-in email", () => {
   const fresh = () => `ec-new-${seq++}@example.test`;
   const emailOf = async (id: string) => (await get().db.select({ email: users.email }).from(users).where(eq(users.id, id)))[0].email;
   const mailTo = (email: string) => mail.sent.filter((m) => m.to.includes(email));
+  const keys = { p256dh: "k", auth: "a" };
+  const pushOf = async (userId: string) => (await get().db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId))).length;
   const givePassword = (userId: string) => get().db.insert(accounts).values({ id: randomUUID(), accountId: userId, providerId: "credential", userId, password: "hashed" });
 
   beforeAll(async () => {
@@ -205,6 +207,50 @@ describe("staff change an account's sign-in email", () => {
     });
     expect(await change).toBe("done");
     expect(await db.select().from(sessions).where(and(eq(sessions.userId, deputy.id), gt(sessions.expiresAt, new Date())))).toHaveLength(0);
+  });
+
+  test("removes every push subscription of the person, and no one else's", async () => {
+    const { db } = get();
+    const deputy = await person("personnel");
+    const bystander = await person("personnel");
+    await db.insert(pushSubscriptions).values([
+      { userId: deputy.id, endpoint: `https://push.example.test/ec-${seq++}`, keys },
+      { userId: deputy.id, endpoint: `https://push.example.test/ec-${seq++}`, keys },
+      { userId: bystander.id, endpoint: `https://push.example.test/ec-${seq++}`, keys },
+    ]);
+    await run((tx) => changeUserEmail(coord, tx, deputy.id, { email: fresh(), sendInvite: false }));
+    expect(await pushOf(deputy.id)).toBe(0);
+    expect(await pushOf(bystander.id)).toBe(1);
+  });
+
+  test("a change that is refused leaves the person's push subscriptions", async () => {
+    const { db } = get();
+    const deputy = await person("personnel");
+    const other = await person("personnel");
+    await db.insert(pushSubscriptions).values({ userId: deputy.id, endpoint: `https://push.example.test/ec-${seq++}`, keys });
+    await expect(run((tx) => changeUserEmail(coord, tx, deputy.id, { email: other.email, sendInvite: false }))).rejects.toBeInstanceOf(ValidationError);
+    expect(await pushOf(deputy.id)).toBe(1);
+  });
+
+  test("the person signing out their other devices from their only session at the same moment never deadlocks with the change", async () => {
+    const { db } = get();
+    const { row: deputy, actor: self } = await makeUser(db, "personnel", `ec-self-${seq++}@example.test`);
+    const [here] = await db.insert(sessions).values({ token: `ec-s-${seq++}`, userId: deputy.id, expiresAt: new Date(Date.now() + 3_600_000) }).returning();
+    await db.insert(pushSubscriptions).values({ userId: deputy.id, endpoint: `https://push.example.test/ec-${seq++}`, keys });
+    let change: Promise<unknown> | undefined;
+    // With no other session to end, signing out other devices takes the push subscriptions first and audits (a
+    // reference to the person's row) last.
+    await db.transaction(async (tx) => {
+      await tx.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, deputy.id)).for("update");
+      change = run((tx2) => changeUserEmail(coord, tx2, deputy.id, { email: fresh(), sendInvite: false })).then(
+        () => "done",
+        (e: unknown) => e,
+      );
+      await waitForLockWaits(db, 1);
+      await signOutOtherDevices(self, tx, here.id, null);
+    });
+    expect(await change).toBe("done");
+    expect(await pushOf(deputy.id)).toBe(0);
   });
 
   test("forgets the person's trusted devices, and no one else's", async () => {
