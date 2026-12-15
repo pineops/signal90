@@ -265,7 +265,7 @@ for (const theme of THEMES) {
 /** The maps menu's right edge and main's sideways overflow, after opening it. */
 async function menuFits(page: Page) {
   return page.evaluate(() => {
-    const menu = document.querySelector('fieldset[aria-label="Open with"]')!.getBoundingClientRect();
+    const menu = [...document.querySelectorAll("fieldset")].find((f) => f.querySelector(":scope > legend")?.textContent === "Open with")!.getBoundingClientRect();
     const main = document.getElementById("main")!;
     return { right: Math.round(menu.right), left: Math.round(menu.left), sideways: main.scrollWidth - main.clientWidth };
   });

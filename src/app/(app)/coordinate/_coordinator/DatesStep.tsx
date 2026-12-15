@@ -30,7 +30,8 @@ const TABS: Array<{ key: DateMode; label: string }> = [
 /** Toggle chips for weekdays: real buttons with aria-pressed. */
 function WeekdayChips({ value, onChange, label }: Readonly<{ value: number[]; onChange: (v: number[]) => void; label: string }>) {
   return (
-    <fieldset aria-label={label} className="min-w-0 flex flex-wrap gap-1.5">
+    <fieldset className="m-0 flex min-w-0 flex-wrap gap-1.5 border-0 p-0">
+      <legend className="mb-1.5 p-0 text-sm font-medium text-muted">{label}</legend>
       {WEEKDAYS.map((w, i) => {
         const on = value.includes(i);
         return (
@@ -275,8 +276,7 @@ export function DatesStep({
               </FormField>
             </div>
             <div className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium text-muted">Only on these days (optional)</span>
-              <WeekdayChips label="Only on these days" value={range.weekdays} onChange={(w) => setRange({ ...range, weekdays: w })} />
+              <WeekdayChips label="Only on these days (optional)" value={range.weekdays} onChange={(w) => setRange({ ...range, weekdays: w })} />
             </div>
           </>
         ) : null}
@@ -313,7 +313,6 @@ export function DatesStep({
             </FormField>
             {repeat.kind === "weekly" ? (
               <div className="flex flex-col gap-1.5 sm:col-span-2">
-                <span className="text-sm font-medium text-muted">On</span>
                 <WeekdayChips label="Repeat on" value={repeat.weekdays} onChange={(w) => setRepeat({ ...repeat, weekdays: w })} />
               </div>
             ) : null}

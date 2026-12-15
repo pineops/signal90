@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { controlsWithoutText } from "./a11y-checks";
-import { one } from "./fixtures";
+import { one, sql } from "./fixtures";
 import { FIXTURE } from "./personnel-fixtures";
 import { VENDOR } from "./vendor-fixtures";
 import { E2E, E2E_USERS, type E2EUser } from "./env";
@@ -51,6 +51,20 @@ test("pages reflow at 320 px without scrolling sideways", async ({ page, context
     await signInAs(context, who);
     await page.goto(path);
     expect(await fits(page), path).toBe(true);
+  }
+});
+
+test("the agency address button on Users reflows at 320 px without scrolling sideways", async ({ page, context }) => {
+  const before = await one<{ value: Record<string, unknown> }>("select value from settings");
+  try {
+    await sql("update settings set value = value || jsonb_build_object('agency', (value->'agency') || jsonb_build_object('address', '1 Agency Way, Bayside, FL 32400'))");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await signInAs(context, "admin");
+    await page.goto("/admin/users");
+    await expect(page.getByRole("button", { name: /to the agency address$/ })).toBeVisible();
+    expect(await fits(page)).toBe(true);
+  } finally {
+    await sql("update settings set value = $1::jsonb", [JSON.stringify(before.value)]);
   }
 });
 
