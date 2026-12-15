@@ -12,7 +12,7 @@ A deputy who did not work a detail can also report it themselves, from the detai
 ## Undoing a no-show
 
 1. Open the detail, choose **Manage this detail** and find the person's row under **Staffing**. Any no-show can be undone, whether you marked it or the person reported it.
-2. Choose **Undo no-show** on their row. Enter **Why undo the no-show for** them (required) and choose **Undo no-show**. They are signed up for the detail again and get an alert with your reason. Once the detail has ended they can bill it, unless it was written off or the vendor has a payment hold; undo does not reverse a write-off. If they can bill it and the detail ended longer ago than the billing grace period, their billing lock comes back until they bill it.
+2. Choose **Undo no-show** on their row. Enter **Why undo the no-show for** them (required) and choose **Undo no-show**. They are signed up for the detail again and get an alert with your reason. Once the detail has ended they can bill it, unless it was written off or a vendor payment hold locks it (a hold placed before the detail started); undo does not reverse a write-off. If they can bill it and the detail ended longer ago than the billing grace period, their billing lock comes back until they bill it, unless the billing lock is turned off or lifted for them.
 
    ![Staffing with Undo no-show on a no-show row](../images/coordinator-admin/15-no-shows-and-suspensions-3-desktop.webp)
 

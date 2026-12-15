@@ -44,7 +44,7 @@ If you signed up for a detail but did not work it, such as when you were sick or
 
 It is recorded as a no-show, and it counts the same as a no-show a coordinator marks. The detail leaves **To bill**, the billing reminders for it stop, and a lock it caused lifts at once. The coordinators get an alert with your note.
 
-You cannot undo it yourself. If it was a mistake, ask a coordinator. If a coordinator undoes it, you get an alert, "Your no-show on #(detail number) was undone", and once the detail has ended you can bill it as usual, unless it was written off.
+You cannot undo it yourself. If it was a mistake, ask a coordinator. If a coordinator undoes it, you get an alert, "Your no-show on #(detail number) was undone", and once the detail has ended you can bill it as usual, unless it was written off. If the vendor's payment hold locks the detail, billing waits until the hold ends.
 
 ## Notes for future deputies
 
