@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Disclosure } from "@/ui/components/Disclosure";
 import { CheckList, type CheckItem } from "@/ui/components/CheckList";
 import { FormField, Select, TextArea } from "@/ui/components/FormField";
@@ -218,7 +219,20 @@ function LeaveForm({ mine, act }: Readonly<{ mine: Mine; act: ActionState }>) {
 
 /** What the person can do from their state before the detail starts. */
 function MyActions({ mine, act }: Readonly<{ mine: Mine; act: ActionState }>) {
-  if (mine.started) return <p className="m-0 text-sm text-muted">This detail has started. Ask a coordinator if you need to be removed.</p>;
+  if (mine.started) {
+    // A no-show has no action: only a coordinator can undo it.
+    if (mine.status === "no_show") return null;
+    const started = <p className="m-0 text-sm text-muted">This detail has started. Ask a coordinator if you need to be removed.</p>;
+    if (mine.status !== "signed_up") return started;
+    return (
+      <>
+        {started}
+        <Link href={`/billing/bill/${mine.assignmentId}`} className="inline-flex min-h-11 items-center font-semibold">
+          Didn&apos;t work this detail?
+        </Link>
+      </>
+    );
+  }
   if (mine.offered) return <OfferOpen mine={mine} act={act} />;
   if (mine.status === "signed_up") return <GiveAway mine={mine} act={act} />;
   return <LeaveForm mine={mine} act={act} />;

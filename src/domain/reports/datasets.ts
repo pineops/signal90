@@ -346,7 +346,8 @@ export const DATASETS: Record<DatasetName, Dataset> = {
     statuses: ["requested", "declined", "canceled", "open", "filled", "expired"],
     async load(tx, spec, now) {
       const needed = sql`coalesce((select sum(p.count) from job_positions p where p.job_id = ${jobs.id} and p.retired_at is null), 0)::int`;
-      const filled = sql`(select count(*) from assignments a where a.job_id = ${jobs.id} and a.status in ('signed_up', 'billed', 'paid', 'no_show'))::int`;
+      // A no-show fills no spot, as on the staffing grid (owner 2026-12-15).
+      const filled = sql`(select count(*) from assignments a where a.job_id = ${jobs.id} and a.status in ('signed_up', 'billed', 'paid'))::int`;
       const status = sql<string>`case when ${jobs.state} in ('requested', 'declined', 'canceled') then ${jobs.state}::text when ${needed} > 0 and ${filled} >= ${needed} then 'filled' when ${jobs.startAt} < ${now.toISOString()}::timestamptz then 'expired' else 'open' end`;
       const wanted = spec.filters.statuses ?? [];
       // The status filter is applied in SQL so the row limit never drops matching rows.

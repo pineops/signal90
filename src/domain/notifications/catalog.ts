@@ -122,6 +122,8 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
   "assignment.removed": { category: "Sign-ups", label: "Removed by a coordinator", description: "A coordinator removes the person from a detail.", groups: P, note: "Ignores personal choices and quiet hours." },
   "signup.short_confirmed": { category: "Sign-ups", label: "Shorter shift confirmed", description: "A request to work part of a detail is confirmed.", groups: P },
   "signup.short_declined": { category: "Sign-ups", label: "Shorter shift declined", description: "A request to work part of a detail is declined, or the detail is canceled.", groups: P },
+  "assignment.not_worked_reported": { category: "Sign-ups", label: "Reported not working", description: "A person reports they did not work a detail they were signed up for, with their note.", groups: STAFF },
+  "assignment.no_show_undone": { category: "Sign-ups", label: "No-show undone", description: "A coordinator undoes the person's no-show. They are signed up for the detail again.", groups: P },
 
   // Billing and invoices
   "billing.ready": { category: "Billing and invoices", label: "Detail ready to bill", description: "A worked detail has ended and can be billed.", groups: P },

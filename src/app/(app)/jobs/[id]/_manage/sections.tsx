@@ -39,6 +39,7 @@ import {
   RequestDecision,
   RosterRowActions,
   SafetyEditor,
+  UndoNoShow,
   WaiveLateCancel,
 } from "./DetailActions";
 import { BackupTurns } from "./BackupTurns";
@@ -399,10 +400,17 @@ function HistoryEvent({ e }: Readonly<{ e: DetailEvent }>) {
   );
 }
 
+/** The row's actions while the detail is open: the roster actions, or Undo no-show (coordinators, never an assistant's own). */
+function rowActions(r: RosterRow, c: DetailContext, canNameIc: boolean) {
+  if (c.closed) return null;
+  if (r.active) return <RosterRowActions assignmentId={r.assignmentId} jobId={c.d.job.id} userId={r.userId} name={r.name} status={r.status} started={c.started} canNameIc={canNameIc} coordinator={c.coordinator} own={r.userId === c.d.ownId} removable={r.removable} offered={r.offeredAt !== null} people={c.d.people} />;
+  if (c.coordinator && r.status === "no_show" && r.userId !== c.d.ownId) return <UndoNoShow assignmentId={r.assignmentId} name={r.name} />;
+  return null;
+}
+
 /** One sign-up in the history: who, its status, the position and how it ended, with its actions while open. */
 function HistoryRow({ r, c, canNameIc }: Readonly<{ r: RosterRow; c: DetailContext; canNameIc: boolean }>) {
-  const actions =
-    !c.closed && r.active ? <RosterRowActions assignmentId={r.assignmentId} jobId={c.d.job.id} userId={r.userId} name={r.name} status={r.status} started={c.started} canNameIc={canNameIc} coordinator={c.coordinator} own={r.userId === c.d.ownId} removable={r.removable} offered={r.offeredAt !== null} people={c.d.people} /> : null;
+  const actions = rowActions(r, c, canNameIc);
   return (
     <li data-active={r.active} className="flex flex-col gap-2 py-2.5 md:flex-row md:items-start md:justify-between">
       <span className="flex min-w-0 flex-col gap-1">

@@ -156,8 +156,8 @@ async function signedUpCounts(tx: Tx, jobIds: string[]): Promise<Map<string, num
   return new Map(rows.map((r) => [r.jobId, r.n]));
 }
 
-/** Statuses that hold a spot: the same list the detail page's staffing grid counts as filled. */
-const HOLDING_STATUSES = ["signed_up", "pending_short", "billed", "paid", "no_show"] as const;
+/** Statuses that hold a spot. A no-show holds none (owner 2026-12-15). */
+const HOLDING_STATUSES = ["signed_up", "pending_short", "billed", "paid"] as const;
 
 async function holdingCounts(tx: Tx, jobIds: string[]): Promise<Map<string, number>> {
   if (jobIds.length === 0) return new Map();

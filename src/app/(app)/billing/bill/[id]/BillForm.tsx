@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { w9BillWarning } from "@/domain/w9/email-warning";
 import { billableMinutes, invoiceTotal, reviewDecision } from "@/domain/billing/rules";
 import { Button } from "@/ui/components/Button";
@@ -13,6 +13,7 @@ import { W9EmailConfirm } from "../../../invoices/[id]/W9EmailConfirm";
 import { billAction } from "../../../_personnel/actions";
 import { fromLocalInput } from "../../../_personnel/format";
 import { ActionStatus, useAction } from "../../../_personnel/use-action";
+import { BilledContext } from "./NotWorked";
 
 const REASONS = ["Vendor asked me to stay", "Started late", "Ended early"];
 
@@ -226,6 +227,8 @@ export function BillForm(p: Readonly<Props>) {
   const [done, setDone] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const { run, busy, result } = useAction();
+  // Inside "Didn't work this detail?": once billed, that card goes too.
+  const onBilled = useContext(BilledContext);
 
   const changed = !p.lateCancel && (start !== p.plannedStart || end !== p.plannedEnd);
   const worked = p.lateCancel ? p.lateCancelMinutes : Math.round((instant(end) - instant(start)) / 60_000);
@@ -241,7 +244,10 @@ export function BillForm(p: Readonly<Props>) {
     setConfirming(false);
     run(
       () => billAction({ assignmentId: p.assignmentId, start, end, reason, attachW9, paidOnSpot: paid ? { methodId, reference } : null, w9Confirmed }),
-      () => setDone(true),
+      () => {
+        setDone(true);
+        onBilled?.();
+      },
       false,
     );
   };

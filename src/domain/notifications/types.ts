@@ -101,6 +101,9 @@ export const NOTIFICATION_TYPES = [
   "hire_date_request.ended",
   // Staff billing a detail for an active deputy (owner, 2026-12-14)
   "invoice.billed_for_you",
+  // A deputy reports a detail they did not work; staff undo a no-show (owner, 2026-12-15)
+  "assignment.not_worked_reported",
+  "assignment.no_show_undone",
   // Server health, to admins (go-live)
   "server.backup_overdue",
   "server.disk_low",
@@ -128,6 +131,8 @@ DEFAULT_CHANNELS["message.received"] = { email: false, push: true };
 DEFAULT_CHANNELS["deputyNote.submitted"] = { email: true, push: false };
 DEFAULT_CHANNELS["deputyNote.approved"] = { email: false, push: true };
 DEFAULT_CHANNELS["deputyNote.denied"] = { email: false, push: true };
+// A report of a detail not worked is informational, read at the office: inbox and email.
+DEFAULT_CHANNELS["assignment.not_worked_reported"] = { email: true, push: false };
 
 export function isNotificationType(value: string): value is NotificationType {
   return (NOTIFICATION_TYPES as readonly string[]).includes(value);

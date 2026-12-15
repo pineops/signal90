@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import {
   assignments,
+  auditLog,
   deputyNotes,
   invoiceEvents,
   invoices,
@@ -72,6 +73,21 @@ export const COORD = {
   paidQueuedJob: "Driftwood pier, paid on the spot",
   /** Sent last month and paid since, by the vendor and confirmed by the deputy: found in the Payments Paid view. */
   paidJob: "Driftwood pier, paid last month",
+  /**
+   * I didn't work it: a deputy signed up on a detail that ended 2 hours ago (inside the billing grace, so no lock) and
+   * on one that started an hour ago. Owned by not-worked.spec.ts.
+   */
+  notWorkedDeputy: { email: "rowan.notworked@e2e.test", name: "Rowan Notworked" },
+  notWorkedEndedJob: "Boat ramp watch, not worked",
+  notWorkedLiveJob: "Library lot watch, not worked",
+  /** A self-reported no-show on a detail that ended yesterday, for Undo no-show. */
+  undoNoShowDeputy: { email: "skyler.undo@e2e.test", name: "Skyler Undo" },
+  undoNoShowJob: "Marina lot watch, no-show",
+  undoNoShowReason: "Sick, called the office",
+  /** A one-spot detail that ended yesterday with a coordinator's no-show on it, and the person who covered it, not on it yet. */
+  coveredJob: "Pier lot watch, covered",
+  coveredNoShow: { email: "jesse.absent@e2e.test", name: "Jesse Absent" },
+  coveredBy: { email: "remy.cover@e2e.test", name: "Remy Cover" },
 } as const;
 
 const HOUR = 3_600_000;
@@ -233,6 +249,32 @@ export async function seedCoordinator(db: Db): Promise<void> {
     .values({ jobId: closed.job.id, jobPositionId: closed.positionId, userId: pat.id, status: "paid", billedAt: at(-40, 13), plannedStartAt: closed.job.startAt, plannedEndAt: closed.job.endAt, actualStartAt: closed.job.startAt, actualEndAt: closed.job.endAt })
     .returning();
   await db.insert(invoices).values({ assignmentId: ca.id, vendorId: driftwood.id, payeeUserId: pat.id, minutes: 240, rateCents: 7000, totalCents: 28000, status: "paid", sentAt: at(-40, 14), vendorPaidAt: at(-30, 9), deputyPaidAt: at(-29, 9), deputyMethodId: cash.id, emailStatus: "sent" });
+
+  // I didn't work it: Rowan on a detail that ended 2 hours ago and on one that started an hour ago.
+  const [rowan] = await db.insert(users).values({ ...COORD.notWorkedDeputy, emailVerified: true, role: "personnel", rankId: rank.id, mailingAddress: "21 Ramp Rd, Pine Harbor, FL 32401" }).returning();
+  for (const [title, start, end] of [[COORD.notWorkedEndedJob, -6, -2], [COORD.notWorkedLiveJob, -1, 3]] as const) {
+    const j = await job({ vendorId: school.id, locationId: gym.id, title, startAt: new Date(Date.now() + start * HOUR), endAt: new Date(Date.now() + end * HOUR), rateCents: 6500 });
+    await db.insert(assignments).values({ jobId: j.job.id, jobPositionId: j.positionId, userId: rowan.id, status: "signed_up", plannedStartAt: j.job.startAt, plannedEndAt: j.job.endAt });
+  }
+
+  // Undo no-show: Skyler reported yesterday's detail as not worked.
+  const [skyler] = await db.insert(users).values({ ...COORD.undoNoShowDeputy, emailVerified: true, role: "personnel", rankId: rank.id, mailingAddress: "4 Marina Way, Pine Harbor, FL 32401" }).returning();
+  const marina = await job({ vendorId: school.id, locationId: gym.id, title: COORD.undoNoShowJob, startAt: at(-1, 6), endAt: at(-1, 10), rateCents: 6500 });
+  const [reported] = await db
+    .insert(assignments)
+    .values({ jobId: marina.job.id, jobPositionId: marina.positionId, userId: skyler.id, status: "no_show", plannedStartAt: marina.job.startAt, plannedEndAt: marina.job.endAt })
+    .returning();
+  await db.insert(auditLog).values({ actorUserId: skyler.id, action: "assignment.no_show_reported", entityType: "assignment", entityId: reported.id, after: reported, reason: COORD.undoNoShowReason, at: at(-1, 7) });
+
+  // A no-show holds no spot: Jesse was marked a no-show on a one-spot detail; Remy covered it and is not on it yet.
+  const [jesse] = await db.insert(users).values({ ...COORD.coveredNoShow, emailVerified: true, role: "personnel", rankId: rank.id }).returning();
+  await db.insert(users).values({ ...COORD.coveredBy, emailVerified: true, role: "personnel", rankId: rank.id });
+  const pier = await job({ vendorId: school.id, locationId: gym.id, title: COORD.coveredJob, startAt: at(-1, 14), endAt: at(-1, 18), rateCents: 6500 });
+  const [absent] = await db
+    .insert(assignments)
+    .values({ jobId: pier.job.id, jobPositionId: pier.positionId, userId: jesse.id, status: "no_show", plannedStartAt: pier.job.startAt, plannedEndAt: pier.job.endAt })
+    .returning();
+  await db.insert(auditLog).values({ actorUserId: coordinator.id, action: "assignment.no_show", entityType: "assignment", entityId: absent.id, after: absent, reason: "Did not arrive", at: at(-1, 15) });
 
   // A deputy note and a flag request to review.
   await db.insert(deputyNotes).values({ vendorId: school.id, body: COORD.note, status: "pending", submittedBy: riley.id, submittedFromJobId: issued.job.id, submittedAt: at(-1, 8) });

@@ -63,6 +63,7 @@ type BillRoute = { send: boolean; batched: boolean; unsent: boolean };
 function assertBillableStatus(a: Assignment): void {
   if (a.status === "billed" || a.status === "paid") throw violation("already_billed", "This detail is already billed");
   if (a.writtenOffAt) throw violation("written_off", "This detail was written off and cannot be billed");
+  if (a.status === "no_show") throw violation("no_show", "This detail is recorded as a no-show. Only a coordinator can undo it.");
   if (a.status !== "signed_up" && a.status !== "late_canceled") {
     throw violation("status", "Only a detail you worked or a late cancellation can be billed.");
   }

@@ -17,8 +17,12 @@ test("non-payment report, coordinator note, then paid", async ({ agency, session
   await test.step("the deputy bills the detail and it goes to the vendor", async () => {
     await deputy.goto("/billing");
     await deputy.getByRole("article", { name: `${agency.vendor.name}, ${title}` }).getByRole("link", { name: "Review and send invoice" }).click();
+    // Their own signed-up detail: the bill page also offers "Didn't work this detail?", gone once it is billed.
+    const notWorked = deputy.getByRole("heading", { name: "Didn't work this detail?" });
+    await expect(notWorked).toBeVisible();
     await deputy.getByRole("button", { name: "Send invoice" }).click();
     await expect(deputy.getByRole("status").filter({ hasText: "Invoice sent to the vendor." })).toBeVisible();
+    await expect(notWorked).toHaveCount(0);
     await clock.deliver();
   });
   const inv = await one<{ id: string; sent_at: Date }>("select i.id, i.sent_at from invoices i join assignments a on a.id = i.assignment_id where a.job_id = $1", [job.id]);
