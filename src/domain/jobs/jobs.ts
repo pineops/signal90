@@ -315,10 +315,12 @@ export async function createJobInSeries(actor: Actor, tx: Tx, input: JobInput, s
   return row;
 }
 
-async function syncPositions(tx: Tx, jobId: string, wanted: Normalized[]): Promise<boolean> {
-  const existing = await positionRows(tx, jobId);
-  // A no-show holds no spot (owner 2026-12-15), so it does not count against a smaller headcount. It still keeps its
-  // position from being taken off: undo puts the person back on that same position.
+/**
+ * Per position: `used` counts the sign-ups holding a spot; `occupied` holds every position with a sign-up row. A no-show
+ * holds no spot (owner 2026-12-15), so it does not count against a smaller headcount, but it still keeps its position
+ * from being taken off: undo puts the person back on that same position.
+ */
+async function positionUse(tx: Tx, jobId: string): Promise<{ used: Map<string, number>; occupied: Set<string> }> {
   const held = await tx
     .select({ positionId: assignments.jobPositionId, status: assignments.status })
     .from(assignments)
@@ -329,6 +331,12 @@ async function syncPositions(tx: Tx, jobId: string, wanted: Normalized[]): Promi
     occupied.add(h.positionId);
     if (h.status !== "no_show") used.set(h.positionId, (used.get(h.positionId) ?? 0) + 1);
   }
+  return { used, occupied };
+}
+
+async function syncPositions(tx: Tx, jobId: string, wanted: Normalized[]): Promise<boolean> {
+  const existing = await positionRows(tx, jobId);
+  const { used, occupied } = await positionUse(tx, jobId);
 
   const claimed = new Set<string>();
   const plan = wanted.map((w) => {
