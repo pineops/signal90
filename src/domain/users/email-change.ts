@@ -4,11 +4,12 @@ import { invites, sessions, users } from "@/db/schema";
 import { queueEmail } from "@/jobs/boss";
 import { isEmail } from "@/lib/is-email";
 import type { Actor, Role } from "../actor";
+import { lockUser } from "../assignments/person-lock";
 import { recordAudit } from "../audit/audit";
 import { createInvite, hasPassword } from "../auth/invites";
 import { assertCan } from "../auth/policy";
 import { isAgencyStaff } from "../auth/roles";
-import { normalizeEmail, revokeResetTokens } from "../auth/sign-in-policy";
+import { forgetTrustedDevices, normalizeEmail, revokeResetTokens } from "../auth/sign-in-policy";
 import { buildEmail } from "../email-messages/store";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { getSettings } from "../settings/settings";
@@ -35,14 +36,19 @@ function assertMayChangeEmail(actor: Actor, target: User): void {
 }
 
 /**
- * The locks an email change takes. First the person's unused invites, as accepting one and finishing a password reset
- * take them before the person's row: an invite being accepted is used before the change sees it, or waits and then
- * finds it expired. Then the person's open sessions, as signing out other devices ends them before its audit entry
- * refers to the person's row. Then, in id order, the person's row FOR UPDATE (the lock an UPDATE of a unique column
- * takes anyway) and the actor's FOR KEY SHARE (what the audit entry's reference to them takes), so two staff changing
- * each other's email at once wait for each other rather than deadlock.
+ * The locks an email change takes, in this order:
+ * 1. The person's advisory lock (lockUser). Deactivation, Sign out everywhere, accepting an invite and finishing a
+ *    password reset take it first too, so each of them runs wholly before or after the change: an invite being
+ *    accepted is used before the change sees it, or waits and then finds it expired.
+ * 2. The person's unused invites, then their open sessions, in id order. Signing out other devices (the person's own,
+ *    no advisory lock) ends the sessions before its audit entry refers to the person's row, so the sessions come
+ *    before the row.
+ * 3. In id order, the person's row FOR UPDATE (the lock an UPDATE of a unique column takes anyway) and the actor's
+ *    FOR KEY SHARE (what the audit entry's reference to them takes), so two staff changing each other's email at once
+ *    wait for each other rather than deadlock.
  */
 async function lockForEmailChange(tx: Tx, actorId: string, userId: string, now: Date): Promise<User> {
+  await lockUser(tx, userId);
   await tx
     .select({ id: invites.id })
     .from(invites)
@@ -78,7 +84,7 @@ async function checkedEmail(tx: Tx, before: User, raw: string): Promise<string> 
 
 /**
  * Staff change someone's sign-in email. Every invite and password reset link already sent stops working, as they went
- * to the old address, and every sign-in session of the account ends. Someone who never set a password gets a new
+ * to the old address, every sign-in session of the account ends and no device stays trusted. Someone who never set a password gets a new
  * invite at the new address when `sendInvite` is set; someone with a password is told at both addresses, keeps the
  * password and signs in again with the new address.
  */
@@ -96,6 +102,8 @@ export async function changeUserEmail(actor: Actor, tx: Tx, userId: string, inpu
     .where(and(eq(invites.userId, userId), isNull(invites.usedAt), gt(invites.expiresAt, now)));
   await revokeResetTokens(tx, userId);
   await tx.update(sessions).set({ expiresAt: now }).where(and(eq(sessions.userId, userId), gt(sessions.expiresAt, now)));
+  // No device stays trusted, so the next sign-in needs a code sent to the new address.
+  await forgetTrustedDevices(tx, userId);
   await recordAudit(tx, { actor, action: "user.email_change", entityType: "user", entityId: userId, before: { email: before.email }, after: { email } });
 
   if (!(await hasPassword(tx, userId))) {

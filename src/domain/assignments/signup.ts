@@ -1,5 +1,6 @@
 import { and, asc, eq, gte, inArray, isNull, lte, max, notExists, sql } from "drizzle-orm";
 import { withTx, type Tx } from "@/db/client";
+import { lockUser } from "./person-lock";
 import {
   assignments,
   auditLog,
@@ -110,14 +111,7 @@ export async function lockJob(tx: Tx, jobId: string): Promise<Job> {
   return job;
 }
 
-/**
- * Lock order everywhere: the person's advisory lock first, then the job row. This serializes one person's
- * sign-ups so overlap and cap checks cannot race. Code that already holds a job row lock (the confirm
- * tick) must never wait for a person lock: it uses tryLockUser and skips the row when it is busy.
- */
-export async function lockUser(tx: Tx, userId: string): Promise<void> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
-}
+export { lockUser };
 
 /** Several people's locks in one query, taken in the order given (callers pass ids in code-unit order). */
 export async function lockUsers(tx: Tx, userIds: readonly string[]): Promise<void> {

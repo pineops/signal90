@@ -1,6 +1,7 @@
 import { and, asc, count, eq, gt, isNotNull, isNull, like, lt, lte, min, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { accounts, authThrottle, invites, users, vendors, vendorUsers, verifications } from "@/db/schema";
+import { lockUser } from "../assignments/person-lock";
 import { managedVendorIdsOf } from "../vendors/managers";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
@@ -228,10 +229,11 @@ export async function forgetTrustedDevices(tx: Db | Tx, userId: string): Promise
  * After a completed password reset: clears an inactivity or forced lock and
  * forgets trusted devices, so the next sign-in needs the emailed code. Every
  * other reset link and every unused invite stops working, so none of them can
- * set the password again.
+ * set the password again. The person's lock comes first, as an email change and deactivation take it.
  */
 export async function completePasswordReset(db: Db, userId: string): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockUser(tx, userId);
     const [u] = await tx
       .select({ lockedAt: users.lockedAt, lockReason: users.lockReason })
       .from(users)

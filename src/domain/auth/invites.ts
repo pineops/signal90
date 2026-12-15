@@ -8,6 +8,7 @@ import { buildEmail } from "../email-messages/store";
 import { queueEmail } from "@/jobs/boss";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
+import { lockUser } from "../assignments/person-lock";
 import { assertCanTouchRole } from "../users/users";
 import { isStaff } from "./roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -85,6 +86,9 @@ export async function acceptInvite(token: string, password: string): Promise<voi
 
   await withTx(async (tx) => {
     const now = new Date();
+    // The person's lock first, as an email change and deactivation take it, then the invite.
+    const [owner] = await tx.select({ userId: invites.userId }).from(invites).where(eq(invites.tokenHash, hashToken(token)));
+    if (owner) await lockUser(tx, owner.userId);
     const [invite] = await tx
       .select()
       .from(invites)

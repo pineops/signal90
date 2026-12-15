@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, test } from "vitest";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, like } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { waitForLockWaits } from "../../setup/lock-wait";
@@ -9,10 +9,12 @@ import type { Tx } from "@/db/client";
 import { accounts, auditLog, invites, sessions, users, verifications } from "@/db/schema";
 import type { Actor, Role } from "@/domain/actor";
 import { acceptInvite, createInvite } from "@/domain/auth/invites";
-import { RESET_TOKEN_PREFIX } from "@/domain/auth/sign-in-policy";
+import { completePasswordReset, RESET_TOKEN_PREFIX } from "@/domain/auth/sign-in-policy";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { changeUserEmail, mayChangeEmail } from "@/domain/users/email-change";
 import { signOutOtherDevices } from "@/domain/users/own-sessions";
+import { signOutEverywhere } from "@/domain/users/staff-access";
+import { deactivateUser } from "@/domain/users/users";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
 
@@ -195,6 +197,78 @@ describe("staff change an account's sign-in email", () => {
     });
     expect(await change).toBe("done");
     expect((await db.select().from(sessions).where(and(eq(sessions.userId, deputy.id), gt(sessions.expiresAt, new Date())))).length).toBe(0);
+  });
+
+  test("forgets the person's trusted devices, and no one else's", async () => {
+    const { db } = get();
+    const deputy = await person("personnel");
+    const bystander = await person("personnel");
+    const expiresAt = new Date(Date.now() + 30 * 86_400_000);
+    await db.insert(verifications).values([
+      { identifier: `trust-device-ec-${seq++}`, value: deputy.id, expiresAt },
+      { identifier: `trust-device-ec-${seq++}`, value: bystander.id, expiresAt },
+    ]);
+    await run((tx) => changeUserEmail(coord, tx, deputy.id, { email: fresh(), sendInvite: false }));
+    const trusted = async (userId: string) => (await db.select().from(verifications).where(and(eq(verifications.value, userId), like(verifications.identifier, "trust-device-%")))).length;
+    expect(await trusted(deputy.id)).toBe(0);
+    expect(await trusted(bystander.id)).toBe(1);
+  });
+
+  /**
+   * While the test holds `hold`, starts `other` (its own transaction) and, once it waits, the change of the person's
+   * email; then lets both run. Both must finish: neither is aborted as a deadlock.
+   */
+  async function race(userId: string, hold: (tx: Tx) => Promise<unknown>, other: () => Promise<unknown>): Promise<unknown[]> {
+    const { db } = get();
+    const settle = (p: Promise<unknown>) => p.then(() => "done", (e: unknown) => e);
+    let results: Promise<unknown[]> | undefined;
+    await db.transaction(async (tx) => {
+      await hold(tx);
+      const first = settle(other());
+      await waitForLockWaits(db, 1);
+      const second = settle(run((tx2) => changeUserEmail(coord, tx2, userId, { email: fresh(), sendInvite: false })));
+      await waitForLockWaits(db, 2);
+      results = Promise.all([first, second]);
+    });
+    return results!;
+  }
+
+  const holdRow = (userId: string) => (tx: Tx) => tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
+  const openSession = (userId: string) => get().db.insert(sessions).values({ token: `ec-s-${seq++}`, userId, expiresAt: new Date(Date.now() + 3_600_000) });
+
+  test("a deactivation of the same person at the same moment never deadlocks with the change", async () => {
+    const deputy = await person("personnel");
+    await openSession(deputy.id);
+    const results = await race(deputy.id, holdRow(deputy.id), () => run((tx) => deactivateUser(admin, tx, deputy.id, { reason: "Left the agency", lastDay: "2026-01-02" })));
+    expect(results).toEqual(["done", "done"]);
+  });
+
+  test("staff signing the person out everywhere at the same moment never deadlocks with the change", async () => {
+    const deputy = await person("personnel");
+    await openSession(deputy.id);
+    const results = await race(deputy.id, holdRow(deputy.id), () => run((tx) => signOutEverywhere(admin, tx, deputy.id)));
+    expect(results).toEqual(["done", "done"]);
+  });
+
+  test("the person accepting the newer of two invites at the same moment never deadlocks with the change", async () => {
+    const deputy = await person("personnel");
+    for (let i = 0; i < 2; i++) await run((tx) => createInvite(coord, tx, deputy.id));
+    await drain();
+    const token = mailTo(deputy.email).at(-1)?.text.match(/accept-invite\?token=([A-Za-z0-9_-]+)/)?.[1];
+    expect(token).toBeDefined();
+    const results = await race(deputy.id, holdRow(deputy.id), () => acceptInvite(token!, "a long enough password 1"));
+    expect(results).toEqual(["done", "done"]);
+  });
+
+  test("the person finishing a password reset with two links out at the same moment never deadlocks with the change", async () => {
+    const deputy = await person("personnel");
+    await run((tx) => createInvite(coord, tx, deputy.id));
+    const expiresAt = new Date(Date.now() + 3_600_000);
+    const links = [`${RESET_TOKEN_PREFIX}ec-r1-${seq++}`, `${RESET_TOKEN_PREFIX}ec-r2-${seq++}`];
+    await get().db.insert(verifications).values(links.map((identifier) => ({ identifier, value: deputy.id, expiresAt })));
+    const holdLink = (tx: Tx) => tx.select({ id: verifications.id }).from(verifications).where(eq(verifications.identifier, links[1])).for("update");
+    const results = await race(deputy.id, holdLink, () => completePasswordReset(get().db, deputy.id));
+    expect(results).toEqual(["done", "done"]);
   });
 
   test("two coordinators changing each other's email at once never deadlock", async () => {

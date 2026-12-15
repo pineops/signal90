@@ -6,6 +6,7 @@ import { queueEmail } from "@/jobs/boss";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { afterAddressSave } from "../addresses/review";
+import { lockUser } from "../assignments/person-lock";
 import { lockUsers } from "../assignments/signup";
 import { appUrl } from "../auth/invites";
 import { assertCan } from "../auth/policy";
@@ -68,8 +69,12 @@ export async function sendStaffPasswordReset(actor: Actor, tx: Tx, userId: strin
   await recordAudit(tx, { actor, action: "user.password_reset_sent", entityType: "user", entityId: userId, after: tagged({ email: u.email }, tag) });
 }
 
-/** Ends every open sign-in session of the account (it signs in again with its password). Not for one's own account. */
+/**
+ * Ends every open sign-in session of the account (it signs in again with its password). Not for one's own account.
+ * The person's lock comes first, as in deactivation and an email change, so neither runs halfway through this.
+ */
 export async function signOutEverywhere(actor: Actor, tx: Tx, userId: string, now: Date = new Date()): Promise<number> {
+  await lockUser(tx, userId);
   const u = await staffTarget(actor, tx, userId, true);
   if (u.id === actor.userId) throw new ValidationError("This would sign you out too. Sign out on each device instead.");
   const ended = await tx
