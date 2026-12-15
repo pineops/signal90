@@ -116,11 +116,13 @@ async function addDemoShifts(ctx: ShotCtx): Promise<void> {
        (gen_random_uuid()::text, 'Alpha', '11001110011000', '2026-01-05', 1), (gen_random_uuid()::text, 'Bravo', '11001110011000', '2026-01-12', 2)
      on conflict (name) do nothing returning id`,
   );
+  // Kept before the times go in, so `after` removes the teams even when adding the times fails.
+  demoShiftIds.teams = teams.map((t) => t.id);
   const times = await ctx.query<{ id: string }>(
     `insert into shift_times (id, label, start_time, end_time, sort_order) values
        (gen_random_uuid()::text, '6 AM to 6 PM', '06:00', '18:00', 1), (gen_random_uuid()::text, '6 PM to 6 AM', '18:00', '06:00', 2) returning id`,
   );
-  demoShiftIds = { teams: teams.map((t) => t.id), times: times.map((t) => t.id) };
+  demoShiftIds.times = times.map((t) => t.id);
 }
 const removeDemoShifts = async (ctx: ShotCtx) => {
   if (deputyShiftBefore) {
