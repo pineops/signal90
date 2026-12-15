@@ -22,9 +22,7 @@ export type EmailJob = { enc: string };
 /**
  * `to`: a resend to these addresses instead of the first send. `noW9`: leave the W-9 off (an extra address never
  * gets it). `w9ReadBy`: the person the W-9 read is audited as (the coordinator resending).
- */
-/** `revision`: the invoice revision the send was queued for; a job for an older revision is skipped (a newer one has its own job). */
-/**
+ * `revision`: the invoice revision the send was queued for; a job for an older revision is skipped (a newer one has its own job).
  * `sentFor`: on a resend, the invoice's sent date (ISO) when it was queued, so the resend goes only with that send.
  * Missing on resends queued before 0.22.0.
  */
