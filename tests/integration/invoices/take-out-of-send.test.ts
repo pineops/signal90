@@ -10,8 +10,8 @@ import type { Actor } from "@/domain/actor";
 import { billAssignment } from "@/domain/billing/bill";
 import { staffInvoice } from "@/domain/coordinator/views";
 import { ForbiddenError, RuleViolation, ValidationError } from "@/domain/errors";
-import { listInvoiceBatches, sendInvoiceBatch } from "@/domain/invoices/batch";
-import { approveInvoice, editInvoice, listInvoicesForReview, sendApprovedInvoice, sendBackInvoice, takeOutOfSend } from "@/domain/invoices/review";
+import { deliverInvoiceBatchEmail, listInvoiceBatches, sendInvoiceBatch } from "@/domain/invoices/batch";
+import { approveInvoice, editInvoice, listInvoicesForReview, resendInvoice, sendApprovedInvoice, sendBackInvoice, takeOutOfSend } from "@/domain/invoices/review";
 import { coordinatorCloseInvoice } from "@/domain/billing/payments";
 import { updateSettings } from "@/domain/settings/settings";
 import { agencyInstant } from "@/domain/time/agency-time";
@@ -127,6 +127,52 @@ describe("taking a queued invoice out of the send", () => {
     expect(mail.sent).toHaveLength(0);
     // Its paid version can still be sent later by choice.
     expect((await db.transaction((tx) => staffInvoice(fx.coord, tx, inv.id, FRIDAY))).canSendPaid).toBe(true);
+  });
+
+  /**
+   * A batch takes the invoice (so it counts as sent and a resend can be queued), a resend is queued, and the batch email
+   * then finally fails, which puts the invoice back in the queue with the resend still waiting.
+   */
+  async function requeuedWithResendPending(paid: boolean) {
+    const { db } = get();
+    const { inv } = await queued({ paid });
+    const r = await sendBatch();
+    await db.transaction((tx) => resendInvoice(fx.coord, tx, inv.id, {}, FRIDAY));
+    setEmailSender({ send: () => Promise.reject(new Error("554 relay rejected")) });
+    await expect(deliverInvoiceBatchEmail(r.batchId, { finalAttempt: true })).rejects.toThrow("554");
+    setEmailSender(mail);
+    expect(await row(inv.id)).toMatchObject({ status: paid ? "paid" : "ready_to_send", sentAt: null, batchId: null });
+    return inv;
+  }
+
+  test("taking an unpaid invoice out stops a resend queued before: the vendor gets nothing, and a later send still goes", async () => {
+    const { db } = get();
+    const inv = await requeuedWithResendPending(false);
+    await takeOut(fx.coord, inv.id);
+    await drain();
+    expect(mail.sent).toHaveLength(0);
+    expect(await row(inv.id)).toMatchObject({ status: "pending_review", sentAt: null });
+
+    await db.transaction((tx) => approveInvoice(fx.coord, tx, inv.id, FRIDAY, { send: true }));
+    await sendBatch();
+    await drain();
+    expect(mail.sent).toHaveLength(1);
+    expect(await row(inv.id)).toMatchObject({ status: "sent", emailStatus: "sent" });
+  });
+
+  test("taking a paid invoice out stops a resend queued before: the vendor gets nothing, and Send paid invoice still goes", async () => {
+    const { db } = get();
+    const inv = await requeuedWithResendPending(true);
+    await takeOut(fx.coord, inv.id);
+    await drain();
+    expect(mail.sent).toHaveLength(0);
+    expect(await row(inv.id)).toMatchObject({ status: "paid", paidSendQueued: false, sentAt: null });
+
+    await db.transaction((tx) => sendApprovedInvoice(fx.coord, tx, inv.id, FRIDAY));
+    await sendBatch();
+    await drain();
+    expect(mail.sent).toHaveLength(1);
+    expect(await row(inv.id)).toMatchObject({ status: "paid", emailStatus: "sent" });
   });
 
   test("refused for an invoice not queued: in review, approved unsent, already sent, or paid and not queued", async () => {

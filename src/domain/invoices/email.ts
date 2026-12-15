@@ -247,10 +247,16 @@ export async function deliverInvoiceEmail(invoiceId: string, o: { finalAttempt: 
       // The invoice row is held (FOR SHARE) through the send: canceling or sending it back waits for this email, so
       // a returned invoice is never emailed. The hold may outlast the 2-minute idle limit while the provider answers.
       await allowLongTransaction(tx);
-      const [inv] = await tx.select({ s: invoices.emailStatus, status: invoices.status, revision: invoices.revision }).from(invoices).where(eq(invoices.id, invoiceId)).for("share");
+      const [inv] = await tx
+        .select({ s: invoices.emailStatus, status: invoices.status, revision: invoices.revision, sentAt: invoices.sentAt })
+        .from(invoices)
+        .where(eq(invoices.id, invoiceId))
+        .for("share");
       // A queued job for an invoice sent back in the meantime must not email it. A resend (`to`) goes even though
-      // the invoice was sent before. A job queued for an older revision is skipped: the revision's own job sends it.
+      // the invoice was sent before, but only while it still counts as sent: one whose batch failed, and that was then
+      // taken out of the send, is not resent. A job queued for an older revision is skipped: the revision's own job sends it.
       if (!inv || (inv.s === "sent" && !o.to) || inv.status === "returned") return false;
+      if (o.to && inv.sentAt === null) return false;
       if (o.revision !== undefined && o.revision !== inv.revision) return false;
       await refuseWhilePaused(tx);
       const { withW9, ...built } = await buildInvoiceMessage(tx, invoiceId, o.storage, { noW9: o.noW9, w9ReadBy: o.w9ReadBy, reads });
