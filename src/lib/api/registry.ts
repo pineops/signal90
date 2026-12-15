@@ -417,10 +417,23 @@ export const routes = define({
   "POST /invoices/{id}/edit": {
     tag: "Billing",
     summary: "Edit an invoice under review",
+    description: "Also an invoice paid on the spot and queued for the next send, until it is sent: it stays paid, and the vendor gets the corrected copy with the batch.",
     body: z.object({ startAt: text.optional(), endAt: text.optional(), rateCents: z.number().optional(), minimumBillableMinutes: z.number().optional(), reason: text.optional(), rateOverrideReason: text.optional() }),
     response: record("The invoice."),
   },
-  "POST /invoices/{id}/send-back": { tag: "Billing", summary: "Send an invoice back to the deputy", body: z.object({ comment: text.optional() }).loose().optional(), response: record("The invoice.") },
+  "POST /invoices/{id}/send-back": {
+    tag: "Billing",
+    summary: "Send an invoice back to the deputy",
+    description: "Also an invoice paid on the spot and queued for the next send, until it is sent: its payment record is cleared, and the deputy records the payment again when billing again.",
+    body: z.object({ comment: text.optional() }).loose().optional(),
+    response: record("The invoice."),
+  },
+  "POST /invoices/{id}/take-out-of-send": {
+    tag: "Billing",
+    summary: "Take a queued invoice out of the next send",
+    description: "Coordinators, admins and assistant coordinators, never on their own invoice. An unpaid invoice goes back to review (status pending_review); one paid on the spot stays paid and closed and is not sent to the vendor. Refused once its batch has been sent.",
+    response: record("The invoice."),
+  },
   "GET /invoices/{id}/pdf": { tag: "Billing", summary: "An invoice PDF", description: "`{id}` is the invoice's id or its number (ED-000004).", invoiceNumber: true, hideForbidden: true, response: file("application/pdf", "The invoice.") },
 
   // Calendar and planning

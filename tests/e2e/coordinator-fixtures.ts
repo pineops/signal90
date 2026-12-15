@@ -10,6 +10,7 @@ import {
   invoiceEvents,
   invoices,
   jobPositions,
+  paymentMethods,
   jobs,
   jobTypes,
   opsPlans,
@@ -64,6 +65,11 @@ export const COORD = {
   billForDeputy: { email: "morgan.billfor@e2e.test", name: "Morgan Billfor" },
   billForUsersJob: "Boardwalk patrol, bill for them",
   billForManageJob: "Pier lot, bill for them",
+  /** A vendor sent weekly with two invoices queued: one unpaid, one paid on the spot. Taken out of the send, edited and sent back from Send invoices. */
+  queueVendor: "Driftwood Pier Shops",
+  queueDeputy: { email: "pat.queue@e2e.test", name: "Pat Lee" },
+  queuedJob: "Driftwood pier, take out",
+  paidQueuedJob: "Driftwood pier, paid on the spot",
 } as const;
 
 const HOUR = 3_600_000;
@@ -203,6 +209,20 @@ export async function seedCoordinator(db: Db): Promise<void> {
   for (const [i, title] of [COORD.billForUsersJob, COORD.billForManageJob].entries()) {
     const worked = await job({ vendorId: school.id, locationId: gym.id, title, startAt: at(-1, 8 + 5 * i), endAt: at(-1, 12 + 5 * i), rateCents: 6500 });
     await db.insert(assignments).values({ jobId: worked.job.id, jobPositionId: worked.positionId, userId: morgan.id, status: "signed_up", plannedStartAt: worked.job.startAt, plannedEndAt: worked.job.endAt });
+  }
+
+  // Two invoices queued for a weekly vendor's next send: one unpaid, one paid on the spot ("Paid, nothing due").
+  const [driftwood] = await db.insert(vendors).values({ name: COORD.queueVendor, billingEmails: ["ap@driftwood.example"], defaultRateCents: 7000, invoiceSendSchedule: "weekly" }).returning();
+  const [pat] = await db.insert(users).values({ ...COORD.queueDeputy, emailVerified: true, role: "personnel", rankId: rank.id, mailingAddress: "3 Pier Rd, Pine Harbor, FL 32401" }).returning();
+  const [cash] = await db.select().from(paymentMethods).where(eq(paymentMethods.active, true)).limit(1);
+  for (const [title, paid] of [[COORD.queuedJob, false], [COORD.paidQueuedJob, true]] as const) {
+    const j = await job({ vendorId: driftwood.id, title, startAt: at(-1, 8), endAt: at(-1, 12), rateCents: 7000 });
+    const [a] = await db
+      .insert(assignments)
+      .values({ jobId: j.job.id, jobPositionId: j.positionId, userId: pat.id, status: paid ? "paid" : "billed", billedAt: at(-1, 13), plannedStartAt: j.job.startAt, plannedEndAt: j.job.endAt, actualStartAt: j.job.startAt, actualEndAt: j.job.endAt })
+      .returning();
+    const spot = paid ? { deputyPaidAt: at(-1, 13), deputyMethodId: cash.id, deputyReference: "cash", paidSendQueued: true } : {};
+    await db.insert(invoices).values({ assignmentId: a.id, vendorId: driftwood.id, payeeUserId: pat.id, minutes: 240, rateCents: 7000, totalCents: 28000, status: paid ? "paid" : "ready_to_send", readyAt: at(-1, 14), emailStatus: "not_queued", ...spot });
   }
 
   // A deputy note and a flag request to review.

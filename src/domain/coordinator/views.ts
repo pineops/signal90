@@ -41,7 +41,7 @@ import { isOverdue, paidLabel, responsibleDueAt, type Party } from "../billing/p
 import { hoursChanged } from "../billing/rules";
 import { NotFoundError } from "../errors";
 import { formatInvoiceNumber } from "../invoices/invoices";
-import { dueInvoiceBatches, QUEUED, queuedSendFor, queuedSendOf, type VendorBatch } from "../invoices/batch";
+import { dueInvoiceBatches, isQueued, QUEUED, queuedSendFor, queuedSendOf, type VendorBatch } from "../invoices/batch";
 import { approveLine, sendLine, type SendLineInvoice } from "../invoices/send-line";
 import { cancelRequestReason } from "../vendor-portal/rules";
 import { billedInvoicesOf, listInvoicesForReview, sendableLater, type ReviewRow } from "../invoices/review";
@@ -750,6 +750,8 @@ export type StaffInvoice = {
   canSendNow: boolean;
   /** "Send paid invoice" applies: paid and never sent or queued. */
   canSendPaid: boolean;
+  /** Queued for the vendor's next send and not sent yet: it can be taken out of the send. */
+  queued: boolean;
   /** False unless W-9 files are uploaded in the app (off, or kept outside): no W-9 choice or attachment. */
   w9s: boolean;
   attachW9: boolean;
@@ -837,6 +839,7 @@ export async function staffInvoice(actor: Actor, tx: Tx, id: string, now: Date =
     sendByDefault: r.sendByDefault,
     canSendNow: sendableLater(r.inv) === "unsent",
     canSendPaid: sendableLater(r.inv) === "paid",
+    queued: isQueued(r.inv) && r.inv.batchId === null,
     w9s: w9Mode(s) === "uploaded",
     attachW9: w9Mode(s) === "uploaded" && r.inv.attachW9,
     payeeHasW9: w9Mode(s) === "uploaded" && w9.w9 !== null,

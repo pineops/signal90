@@ -35,7 +35,7 @@ import { assertW9sAttachable, w9Mode, w9OutsideEmail } from "../w9/in-use";
  * and closed). A queued date alone never queues a paid invoice, so a closed or unsent row with a stale one is never sent.
  */
 export const QUEUED = or(eq(invoices.status, "ready_to_send"), and(eq(invoices.status, "paid"), eq(invoices.paidSendQueued, true), isNull(invoices.sentAt)))!;
-const isQueued = (i: Pick<Invoice, "status" | "sentAt" | "paidSendQueued">) => i.status === "ready_to_send" || (i.status === "paid" && i.paidSendQueued && i.sentAt === null);
+export const isQueued = (i: Pick<Invoice, "status" | "sentAt" | "paidSendQueued">) => i.status === "ready_to_send" || (i.status === "paid" && i.paidSendQueued && i.sentAt === null);
 /** Members of a sent batch: the unpaid invoices it sent, and the paid ones that went out as paid versions. */
 const IN_SENT_BATCH = or(eq(invoices.status, "sent"), and(eq(invoices.status, "paid"), eq(invoices.paidSendQueued, true)))!;
 
@@ -58,6 +58,10 @@ type BatchInvoice = {
   waiting: boolean;
   /** Already paid: it goes out as its paid version and adds nothing to the total due. */
   paid: boolean;
+  lateCancel: boolean;
+  /** The worked times (else the planned ones) an edit starts from. */
+  startAt: Date;
+  endAt: Date;
 };
 
 /** A held detail: `names` have not billed yet; `inReview` billed but their invoice still waits for review. */
@@ -172,7 +176,7 @@ function queuedRows(tx: Tx, vendorId?: string) {
   const conds = [QUEUED];
   if (vendorId) conds.push(eq(invoices.vendorId, vendorId));
   return tx
-    .select({ inv: invoices, job: jobs, payeeName: users.name, vendorName: vendors.name, vendorSchedule: vendors.invoiceSendSchedule, vendorNeedsThisYear: vendors.requiresCurrentYearW9 })
+    .select({ inv: invoices, job: jobs, a: assignments, payeeName: users.name, vendorName: vendors.name, vendorSchedule: vendors.invoiceSendSchedule, vendorNeedsThisYear: vendors.requiresCurrentYearW9 })
     .from(invoices)
     .innerJoin(assignments, eq(assignments.id, invoices.assignmentId))
     .innerJoin(jobs, eq(jobs.id, assignments.jobId))
@@ -219,7 +223,7 @@ function addToBatch(
   hasW9: boolean,
   s: AgencySettings,
 ): void {
-  const { inv, job, payeeName } = row;
+  const { inv, job, a, payeeName } = row;
   const { names, inReview } = held;
   const waiting = names.length > 0 || inReview.length > 0;
   b.invoices.push({
@@ -236,6 +240,9 @@ function addToBatch(
     hasW9,
     waiting,
     paid: inv.status === "paid",
+    lateCancel: inv.kind === "late_cancel",
+    startAt: a.actualStartAt ?? a.plannedStartAt ?? job.startAt,
+    endAt: a.actualEndAt ?? a.plannedEndAt ?? job.endAt,
   });
   if (!waiting && inv.status !== "paid") b.totalCents += inv.totalCents;
   if (waiting && !b.waiting.some((w) => w.jobId === job.id)) b.waiting.push({ jobId: job.id, jobNumber: job.number, jobTitle: job.title, names, inReview });

@@ -3,6 +3,7 @@ const INVOICE_EVENT: Record<string, string> = {
   sent: "Invoice sent",
   ready_to_send: "Approved, queued for the next send",
   approved_unsent: "Approved, not sent to the vendor",
+  taken_out_of_send: "Taken out of the send",
   send_failed: "Batch email failed, back in the queue",
   send_failed_kept: "Batch email failed, kept as sent (payment recorded)",
   revised: "Revised invoice sent",

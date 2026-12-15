@@ -13,7 +13,7 @@ import { approveSignupRequest, denySignupRequest, type EndReason } from "@/domai
 import { approveShiftRequest, denyShiftRequest, type ShiftEndReason } from "@/domain/shifts/shift-requests";
 import { approveHireDateRequest, denyHireDateRequest, type HireDateEndReason } from "@/domain/users/hire-date";
 import { sendInvoiceBatch, setWaitForAllDeputies } from "@/domain/invoices/batch";
-import { approveInvoice, editInvoice, resendInvoice, sendApprovedInvoice, sendBackInvoice } from "@/domain/invoices/review";
+import { approveInvoice, editInvoice, resendInvoice, sendApprovedInvoice, sendBackInvoice, takeOutOfSend } from "@/domain/invoices/review";
 import type { SendSchedule } from "@/domain/invoices/send-schedule";
 import { copyJob, createJobsOnDates, createRecurringJobs } from "@/domain/jobs/copy";
 import { setConfidential } from "@/domain/jobs/confidential";
@@ -580,6 +580,13 @@ export async function sendBackInvoiceAction(input: { invoiceId: string; comment:
   return act(async (actor, tx) => {
     await sendBackInvoice(actor, tx, input.invoiceId, input.comment);
     return { ok: true, message: `Invoice sent back to ${input.payeeName}.` };
+  });
+}
+
+export async function takeOutOfSendAction(input: { invoiceId: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    const inv = await takeOutOfSend(actor, tx, input.invoiceId);
+    return { ok: true, message: inv.status === "paid" ? "Taken out of the send. It stays paid, and the vendor gets no copy." : "Taken out of the send and back in review." };
   });
 }
 

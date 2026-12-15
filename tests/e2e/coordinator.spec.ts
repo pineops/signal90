@@ -388,6 +388,61 @@ test("a coordinator sends a vendor's due batch with W-9s for all, holding nothin
   expect((await one<{ status: string }>("select status from invoices where id = $1", [await invoiceId(COORD.waitingJob)])).status).toBe("ready_to_send");
 });
 
+test("from Send invoices a coordinator takes an unpaid invoice out of the send, and edits and sends back one paid on the spot", async ({ page, context }) => {
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  const unpaidId = await invoiceId(COORD.queuedJob);
+  const paidId = await invoiceId(COORD.paidQueuedJob);
+
+  // The invoice page of a queued paid-on-the-spot invoice offers the same three steps.
+  await page.goto(`/invoices/${paidId}`);
+  await expect(page.getByRole("heading", { level: 1, name: /^Invoice / })).toBeVisible();
+  for (const name of ["Take out of the send", "Edit", "Send back"]) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+
+  await page.goto("/coordinate/send-invoices");
+  const card = page.getByRole("region", { name: COORD.queueVendor });
+  const unpaid = card.getByRole("listitem").filter({ hasText: COORD.queuedJob });
+  const paid = card.getByRole("listitem").filter({ hasText: "Paid, nothing due" });
+  const total = card.locator("p").filter({ hasText: "ready now" });
+  await expect(total).toHaveText(/^2 invoices ready now\s*\$280$/);
+
+  // Edit the paid one: it stays paid, and nothing is added to the total due.
+  await paid.getByRole("button", { name: /^Edit for invoice/ }).click();
+  await expect(paid).toContainText("It stays paid. The vendor gets the corrected copy with the next send.");
+  await paid.getByLabel("Rate per hour").fill("75");
+  await paid.getByLabel("Reason for the change").fill("Holiday rate");
+  await expectNoSeriousA11yIssues(page);
+  await paid.getByRole("button", { name: "Save invoice" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Invoice corrected." })).toBeVisible();
+  await expect(paid).toContainText("$300");
+  await expect(paid).toContainText("Paid, nothing due");
+  await expect(total).toHaveText(/^2 invoices ready now\s*\$280$/);
+  expect(await one<{ status: string; total_cents: number; paid_send_queued: boolean }>("select status, total_cents, paid_send_queued from invoices where id = $1", [paidId])).toEqual({ status: "paid", total_cents: 30000, paid_send_queued: true });
+
+  // Take the unpaid one out: it goes back to review and leaves the list and its total.
+  await unpaid.getByRole("button", { name: /^Take out of the send for invoice/ }).click();
+  await expect(unpaid).toContainText("It goes back to review");
+  await unpaid.getByRole("button", { name: "Take out of the send", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Taken out of the send and back in review." })).toBeVisible();
+  await expect(unpaid).toHaveCount(0);
+  await expect(total).toHaveText(/^1 invoice ready now\s*\$0$/);
+  expect((await one<{ status: string }>("select status from invoices where id = $1", [unpaidId])).status).toBe("pending_review");
+  expect((await one<{ vendor_visible: boolean }>("select vendor_visible from invoice_events where invoice_id = $1 and event = 'taken_out_of_send'", [unpaidId])).vendor_visible).toBe(false);
+
+  // Send the paid one back: its payment record is cleared, and the vendor's card goes with its last invoice.
+  await paid.getByRole("button", { name: /^Send back for invoice/ }).click();
+  await expect(paid).toContainText("The payment recorded on the spot is cleared.");
+  await paid.getByLabel("Comment for the deputy").fill("Bill the scheduled hours, then record the payment again.");
+  await paid.getByRole("button", { name: "Send back invoice" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `Invoice sent back to ${COORD.queueDeputy.name}.` })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  expect(await one<{ status: string; paid: boolean }>("select status, deputy_paid_at is not null as paid from invoices where id = $1", [paidId])).toEqual({ status: "returned", paid: false });
+
+  // The invoice page shows the take-out on the timeline.
+  await page.goto(`/invoices/${unpaidId}`);
+  await expect(page.getByRole("main")).toContainText("Taken out of the send");
+});
+
 test("a quote with Include W-9s downloads with the deputy's W-9 drawn as a page after theirs", async ({ page, context }) => {
   // The e2e server is a production build (next build, next start): its bundler once moved the path pdfjs found its
   // fonts by, and every quote lost its W-9 pages. Only a build like this one catches that.

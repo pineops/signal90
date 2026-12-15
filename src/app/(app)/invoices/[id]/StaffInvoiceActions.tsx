@@ -14,6 +14,7 @@ import {
   sendApprovedInvoiceAction,
   resendInvoiceAction,
   sendBackInvoiceAction,
+  takeOutOfSendAction,
 } from "../../coordinate/_coordinator/actions";
 import { useCoordAction } from "../../coordinate/_coordinator/status";
 import { usePanelFocus } from "@/ui/hooks/use-panel-focus";
@@ -38,7 +39,7 @@ export function ApproveChoice({ busy, batched, sendByDefault, onApprove, size }:
   return <>{sendByDefault ? [send, hold] : [hold, send]}</>;
 }
 
-type Mode = "edit" | "back" | "close" | "waiting" | "note" | "closeIssue" | "resend" | null;
+type Mode = "edit" | "back" | "close" | "waiting" | "note" | "closeIssue" | "resend" | "takeOut" | null;
 
 type Outcome = "paid" | "written_off" | "resolved";
 type Party = "vendor" | "deputy" | "coordinator";
@@ -46,6 +47,12 @@ const CLOSE_LABEL: Record<Outcome, string> = { paid: "Close as paid", written_of
 type InvoiceEdit = { start: string; end: string; rate: string; minimumHours: string; rateOverrideReason: string };
 /** What every action form shares: the one text field, the busy flag and the Back button. */
 type FieldProps = { text: string; setText: (v: string) => void; busy: boolean; back: React.ReactNode };
+
+/** What saving an edit does for the vendor, where it is more than a correction in place. */
+const EDIT_HINT: Record<string, string | undefined> = {
+  sent: "The vendor gets a revised invoice.",
+  paid: "It stays paid. The vendor gets the corrected copy with the next send.",
+};
 
 /** The edit form: worked times (not for a late cancellation), rate, minimum hours and the reason. */
 function EditFields({ lateCancel, edit, setEdit, status, text, setText, busy, back }: Readonly<{ lateCancel: boolean; edit: InvoiceEdit; setEdit: (e: InvoiceEdit) => void; status: string } & FieldProps>) {
@@ -74,7 +81,7 @@ function EditFields({ lateCancel, edit, setEdit, status, text, setText, busy, ba
           <Input value={edit.rateOverrideReason} onChange={(e) => setEdit({ ...edit, rateOverrideReason: e.target.value })} maxLength={500} />
         </FormField>
       ) : null}
-      <FormField label="Reason for the change" hint={status === "sent" ? "The vendor gets a revised invoice." : undefined}>
+      <FormField label="Reason for the change" hint={EDIT_HINT[status]}>
         <Input value={text} onChange={(e) => setText(e.target.value)} required maxLength={500} />
       </FormField>
       <div className="flex gap-2">
@@ -87,16 +94,38 @@ function EditFields({ lateCancel, edit, setEdit, status, text, setText, busy, ba
   );
 }
 
-/** Send back: a comment for the deputy, who fixes the hours and bills again. */
-function SendBackFields({ payeeName, text, setText, busy, back }: Readonly<{ payeeName: string } & FieldProps>) {
+/** Send back: a comment for the deputy, who fixes the hours and bills again. Paid on the spot, the payment recorded is cleared too. */
+function SendBackFields({ payeeName, paid, text, setText, busy, back }: Readonly<{ payeeName: string; paid: boolean } & FieldProps>) {
+  const hint = paid
+    ? `The payment recorded on the spot is cleared. ${payeeName} fixes the hours, bills again on the same number and records the payment again.`
+    : `${payeeName} fixes the hours and bills again on the same number.`;
   return (
     <>
-      <FormField label="Comment for the deputy" hint={`${payeeName} fixes the hours and bills again on the same number.`}>
+      <FormField label="Comment for the deputy" hint={hint}>
         <TextArea value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} />
       </FormField>
       <div className="flex gap-2">
         <Button type="submit" busy={busy}>
           Send back invoice
+        </Button>
+        {back}
+      </div>
+    </>
+  );
+}
+
+/** Take out of the send: what happens to the invoice, with the button that does it. */
+function TakeOutFields({ paid, busy, back }: Readonly<{ paid: boolean } & Pick<FieldProps, "busy" | "back">>) {
+  return (
+    <>
+      <p className="m-0 text-sm">
+        {paid
+          ? "It stays paid and closed, and the vendor does not get a copy with this send. You can still send the paid invoice later."
+          : "It goes back to review: edit it, approve it again or send it back to the deputy."}
+      </p>
+      <div className="flex gap-2">
+        <Button type="submit" busy={busy}>
+          Take out of the send
         </Button>
         {back}
       </div>
@@ -204,9 +233,11 @@ function ActionButtons({
   canSendPaid,
   canResend,
   canSendNow,
+  queued,
   reviewable,
   issueId,
   onSendApproved,
+  numberLabel,
   open,
   last,
   triggerRef,
@@ -218,15 +249,19 @@ function ActionButtons({
   canSendPaid: boolean;
   canResend: boolean;
   canSendNow: boolean;
+  queued: boolean;
   reviewable: boolean;
   issueId: string | null;
   onSendApproved: () => void;
+  numberLabel?: string;
   open: (m: Mode) => void;
   /** The panel last opened, whose button takes focus back when it closes. */
   last: Mode;
   triggerRef: Ref<HTMLButtonElement>;
 }>) {
   const ref = (m: Mode) => (m === last ? triggerRef : undefined);
+  // In a list of invoices each button names its invoice for screen readers, as the PDF links do.
+  const which = numberLabel ? <span className="sr-only"> for invoice {numberLabel}</span> : null;
   return (
     <div className="flex flex-wrap gap-2">
       {status === "pending_review" ? approve : null}
@@ -245,13 +280,21 @@ function ActionButtons({
           {batched ? "Send now, with the next batch" : "Send now"}
         </Button>
       ) : null}
+      {queued ? (
+        <Button ref={ref("takeOut")} variant="secondary" onClick={() => open("takeOut")}>
+          Take out of the send
+          {which}
+        </Button>
+      ) : null}
       {reviewable ? (
         <>
           <Button ref={ref("edit")} variant="secondary" onClick={() => open("edit")}>
             Edit
+            {which}
           </Button>
           <Button ref={ref("back")} variant="secondary" onClick={() => open("back")}>
             Send back
+            {which}
           </Button>
         </>
       ) : null}
@@ -309,8 +352,8 @@ function ApproveStep({
 }
 
 /**
- * A coordinator's invoice actions: approve, edit, send back and close; and on an open payment issue, move whose
- * turn it is, add a note, or close it. Each opens a short inline form.
+ * A coordinator's invoice actions: approve, take out of the send, edit, send back and close; and on an open payment
+ * issue, move whose turn it is, add a note, or close it. Each opens a short inline form.
  */
 export function StaffInvoiceActions({
   invoiceId,
@@ -330,6 +373,8 @@ export function StaffInvoiceActions({
   canSendNow = false,
   canSendPaid = false,
   canResend = false,
+  queued = false,
+  numberLabel,
   billingEmails = [],
   approveLine,
 }: Readonly<{
@@ -356,6 +401,10 @@ export function StaffInvoiceActions({
   canSendPaid?: boolean;
   /** Already sent: it can be emailed again. */
   canResend?: boolean;
+  /** Queued for the vendor's next send and not sent yet: it can be taken out of the send. */
+  queued?: boolean;
+  /** In a list of invoices: the invoice's number, which each button names for screen readers. */
+  numberLabel?: string;
   billingEmails?: string[];
   /** Where the invoice goes once approved, such as "Approve and send: goes to Harborview Bank now." */
   approveLine?: string;
@@ -382,7 +431,9 @@ export function StaffInvoiceActions({
     setMode(m);
     setLast(m);
   };
-  const reviewable = status === "pending_review" || status === "ready_to_send" || status === "approved_unsent" || status === "sent";
+  // Paid on the spot and queued: until it is sent it can still be edited (it stays paid) or sent back.
+  const paidQueued = status === "paid" && queued;
+  const reviewable = status === "pending_review" || status === "ready_to_send" || status === "approved_unsent" || status === "sent" || paidQueued;
   // `w9Confirmed` is true only from "Send with the W-9": the server refuses a W-9 that can go now but was not confirmed.
   const approveNow = (send: boolean, w9Confirmed = false) => run(() => approveInvoiceAction(invoiceId, { attachW9: withW9, send, w9Confirmed }));
   const sendNow = (w9Confirmed = false) => run(() => sendApprovedInvoiceAction(invoiceId, { w9Confirmed }));
@@ -405,7 +456,9 @@ export function StaffInvoiceActions({
       canSendPaid={canSendPaid}
       canResend={canResend}
       canSendNow={canSendNow}
+      queued={queued}
       reviewable={reviewable}
+      numberLabel={numberLabel}
       issueId={issueId}
       onSendApproved={() => (emailsW9 && attachW9 && payeeHasW9 ? setW9Confirm("send") : sendNow())}
       open={open}
@@ -449,6 +502,7 @@ export function StaffInvoiceActions({
       close: () => closeInvoiceAction({ invoiceId, outcome: outcome === "resolved" ? "paid" : outcome, reason: text }),
       waiting: () => issueWaitingOnAction({ issueId: issueId!, party, note: text }),
       resend: () => resendInvoiceAction({ invoiceId, alsoTo: text }),
+      takeOut: () => takeOutOfSendAction({ invoiceId }),
       note: () => issueNoteAction({ issueId: issueId!, note: text, internal }),
       closeIssue: () => closeIssueAction({ issueId: issueId!, outcome, note: text }),
     }[mode];
@@ -481,7 +535,8 @@ export function StaffInvoiceActions({
           onBack={() => setW9Confirm(null)}
         />
       ) : null}
-      {mode === "back" ? <SendBackFields payeeName={payeeName} {...fields} /> : null}
+      {mode === "back" ? <SendBackFields payeeName={payeeName} paid={paidQueued} {...fields} /> : null}
+      {mode === "takeOut" ? <TakeOutFields paid={paidQueued} busy={busy} back={back} /> : null}
       {mode === "close" || mode === "closeIssue" ? <CloseFields mode={mode} outcome={outcome} setOutcome={setOutcome} {...fields} /> : null}
       {mode === "waiting" ? <WaitingFields waitingOn={waitingOn} party={party} setParty={setParty} {...fields} /> : null}
       {mode === "resend" ? <ResendFields billingEmails={billingEmails} attachW9={attachW9 && w9s} {...fields} /> : null}
