@@ -1,5 +1,8 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE } from "./personnel-fixtures";
+import { E2E } from "./env";
+import { sql } from "./fixtures";
 import { signInAs } from "./session";
 
 /**
@@ -93,4 +96,46 @@ test("on a phone the Map's filters are the same panel, behind the Filters button
   await panel(page).getByRole("button", { name: "Filters" }).click();
   await expect(panel(page).getByLabel("Search")).toBeVisible();
   await expect(panel(page).getByLabel("Open spots only")).toBeVisible();
+});
+
+test.describe("a long name in a filter list wraps inside its own row", () => {
+  // Long enough to wrap on a phone and on a desktop, and enough of them that the list scrolls.
+  const LONG = Array.from({ length: 8 }, (_, i) => `Long-named test vendor ${i + 1} for the regional association of event organizers, festival planners and county fair volunteers`);
+
+  test.beforeAll(async () => {
+    for (const name of LONG) await sql(`insert into vendors (id, name, billing_emails, default_rate_cents) values (gen_random_uuid(), $1, '{}', 7000)`, [name]);
+  });
+  test.afterAll(async () => {
+    await sql(`delete from vendors where name = any($1)`, [LONG]);
+  });
+
+  for (const [size, viewport] of [
+    ["phone", { width: 390, height: 844 }],
+    ["desktop", DESKTOP],
+  ] as const) {
+    test(`on a ${size}, the Vendor list's rows do not overlap`, async ({ page, context }) => {
+      await signInAs(context, "coordinator");
+      await page.setViewportSize(viewport);
+      await page.goto("/jobs?f=1");
+      if (size === "phone") await panel(page).getByRole("button", { name: "Filters" }).click();
+      await panel(page).locator("summary").filter({ hasText: /^Vendor$/ }).click();
+      const list = panel(page).getByRole("group", { name: "Vendor", exact: true });
+      await expect(list.getByLabel(LONG[0])).toBeVisible();
+      const rows = await list.locator("label").evaluateAll((labels) =>
+        labels.map((l) => {
+          const r = l.getBoundingClientRect();
+          const text = l.querySelector("span")!.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, textBottom: text.bottom };
+        }),
+      );
+      for (let i = 0; i < rows.length; i++) {
+        // The name stays inside its row, and the next row starts below it.
+        expect(rows[i].textBottom).toBeLessThanOrEqual(rows[i].bottom + 0.5);
+        if (i + 1 < rows.length) expect(rows[i + 1].top).toBeGreaterThanOrEqual(rows[i].bottom - 0.5);
+      }
+      await list.screenshot({ path: `${E2E.screenshotDir}/filter-long-names-${size}.png` });
+      const { violations } = await new AxeBuilder({ page }).include('[aria-label="Filters"]').withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+      expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
+    });
+  }
 });
