@@ -122,7 +122,7 @@ export function MapsLink({ label = "Open in Maps", className, ...place }: Place 
         <fieldset
           ref={menu}
           id={menuId}
-          className={`min-w-0 absolute top-full z-30 mt-1 flex w-64 max-w-[calc(100vw-2.5rem)] flex-col rounded-md border-0 ring-1 ring-line bg-surface p-1.5 shadow-float ${alignEnd ? "right-0" : "left-0"}`}
+          className={`min-w-0 absolute top-full z-30 mt-1 flex w-64 max-w-[calc(100vw-2.5rem)] flex-col rounded-md border border-transparent ring-1 ring-line bg-surface p-1.5 shadow-float ${alignEnd ? "right-0" : "left-0"}`}
         >
           <legend className="float-left w-full px-3 pb-1 pt-1.5 text-sm font-medium text-muted">Open with</legend>
           {MAPS_APPS.map((a) => (
