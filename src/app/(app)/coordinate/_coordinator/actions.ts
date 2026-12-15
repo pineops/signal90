@@ -1,6 +1,7 @@
 "use server";
 
 import { assignPerson, liftVendorRestriction, markNoShow, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
+import { undoNoShow } from "@/domain/assignments/no-show";
 import { approveAddressReview } from "@/domain/addresses/review";
 import { assignReplacement, cancelOffer } from "@/domain/assignments/giveaway";
 import { changeTurnDeadline, setDetailTurnLength } from "@/domain/assignments/backup-turn-change";
@@ -370,6 +371,14 @@ export async function noShowAction(input: { assignmentId: string; note: string }
   return act(async (actor, tx) => {
     await markNoShow(actor, tx, input.assignmentId, input.note);
     return { ok: true, message: "Marked as a no-show." };
+  });
+}
+
+/** Staff undo a no-show: the person is signed up again and told. */
+export async function undoNoShowAction(input: { assignmentId: string; reason: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    await undoNoShow(actor, tx, input.assignmentId, input.reason);
+    return { ok: true, message: "No-show undone. They are signed up again and were told." };
   });
 }
 

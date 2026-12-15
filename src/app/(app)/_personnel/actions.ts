@@ -3,6 +3,7 @@
 import { withTx } from "@/ui/shell/request";
 import { offerSpot, withdrawOffer } from "@/domain/assignments/giveaway";
 import { cancelSignup, claimSpot } from "@/domain/assignments/cancel";
+import { reportNotWorked } from "@/domain/assignments/no-show";
 import { joinBackup, signUp, unwatchJob, watchJob } from "@/domain/assignments/signup";
 import { billAssignment } from "@/domain/billing/bill";
 import { markPaid } from "@/domain/billing/payments";
@@ -199,6 +200,14 @@ export async function billAction(input: {
       w9Confirmed: input.w9Confirmed === true,
     });
     return { ok: true, message: billMessage(delivery, invoice.status) };
+  });
+}
+
+/** The person reports a started detail they were signed up for and did not work: a no-show, with their note. */
+export async function reportNotWorkedAction(input: { assignmentId: string; note: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    await reportNotWorked(actor, tx, input.assignmentId, input.note);
+    return { ok: true, message: "Recorded as a no-show. The coordinators were told." };
   });
 }
 

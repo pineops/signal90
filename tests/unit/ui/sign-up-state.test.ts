@@ -16,6 +16,10 @@ describe("the sign-up panel shows exactly one current state", () => {
     expect(signUpState({ label: "Backup #2", status: "backup", offered: false }, null)).toEqual({ kind: "waiting", text: "You are on this detail: Backup #2." });
   });
 
+  test("a no-show says it is recorded and only a coordinator can undo it", () => {
+    expect(signUpState({ label: "No-show", status: "no_show", offered: false }, null)).toEqual({ kind: "no_show", text: "Recorded as a no-show. Only a coordinator can undo it." });
+  });
+
   test("taken over by someone names them", () => {
     expect(signUpState(null, { status: "canceled", reason: "Taken over by Jordan Example" })).toEqual({ kind: "taken_over", text: "Taken over by Jordan Example. You are no longer on this detail." });
   });
