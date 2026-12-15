@@ -22,6 +22,8 @@ Which invoices come to a coordinator depends on the **Invoice review** setting (
    - **Edit**: it stays paid, and the vendor gets the corrected copy with the next send.
    - **Send back**: the payment recorded on the spot is cleared. The deputy fixes the hours, bills again on the same number and records the payment again.
 
+   A paid invoice a coordinator closed, rather than one paid on the spot, has only **Take out of the send**.
+
    Taking an invoice out goes on its timeline as **Taken out of the send**, which the vendor does not see, and in the audit log.
 
 5. Later, on a sent invoice:

@@ -58,6 +58,8 @@ type BatchInvoice = {
   waiting: boolean;
   /** Already paid: it goes out as its paid version and adds nothing to the total due. */
   paid: boolean;
+  /** Paid on the spot (the person recorded the payment): it can still be edited or sent back before it goes. */
+  paidOnSpot: boolean;
   lateCancel: boolean;
   /** The worked times (else the planned ones) an edit starts from. */
   startAt: Date;
@@ -240,6 +242,7 @@ function addToBatch(
     hasW9,
     waiting,
     paid: inv.status === "paid",
+    paidOnSpot: inv.status === "paid" && inv.deputyPaidAt !== null,
     lateCancel: inv.kind === "late_cancel",
     startAt: a.actualStartAt ?? a.plannedStartAt ?? job.startAt,
     endAt: a.actualEndAt ?? a.plannedEndAt ?? job.endAt,

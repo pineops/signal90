@@ -752,6 +752,8 @@ export type StaffInvoice = {
   canSendPaid: boolean;
   /** Queued for the vendor's next send and not sent yet: it can be taken out of the send. */
   queued: boolean;
+  /** The person recorded the payment (paid on the spot): queued and paid, it can still be edited or sent back. */
+  paidOnSpot: boolean;
   /** False unless W-9 files are uploaded in the app (off, or kept outside): no W-9 choice or attachment. */
   w9s: boolean;
   attachW9: boolean;
@@ -840,6 +842,7 @@ export async function staffInvoice(actor: Actor, tx: Tx, id: string, now: Date =
     canSendNow: sendableLater(r.inv) === "unsent",
     canSendPaid: sendableLater(r.inv) === "paid",
     queued: isQueued(r.inv) && r.inv.batchId === null,
+    paidOnSpot: r.inv.deputyPaidAt !== null,
     w9s: w9Mode(s) === "uploaded",
     attachW9: w9Mode(s) === "uploaded" && r.inv.attachW9,
     payeeHasW9: w9Mode(s) === "uploaded" && w9.w9 !== null,

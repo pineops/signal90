@@ -224,6 +224,18 @@ function NoteFields({ internal, setInternal, text, setText, busy, back }: Readon
   );
 }
 
+/** The statuses that offer Edit and Send back; a paid one only when paid on the spot and still queued. */
+const REVIEWABLE = new Set(["pending_review", "ready_to_send", "approved_unsent", "sent"]);
+
+/**
+ * Paid on the spot and queued: until it is sent it can still be edited (it stays paid) or sent back. A paid queued
+ * invoice a coordinator closed can only be taken out of the send.
+ */
+function reviewChoices(status: string, queued: boolean, paidOnSpot: boolean): { spotQueued: boolean; reviewable: boolean } {
+  const spotQueued = status === "paid" && queued && paidOnSpot;
+  return { spotQueued, reviewable: REVIEWABLE.has(status) || spotQueued };
+}
+
 /** The action buttons for the invoice's state; each form button opens its inline form. */
 function ActionButtons({
   status,
@@ -374,6 +386,7 @@ export function StaffInvoiceActions({
   canSendPaid = false,
   canResend = false,
   queued = false,
+  paidOnSpot = false,
   numberLabel,
   billingEmails = [],
   approveLine,
@@ -403,6 +416,8 @@ export function StaffInvoiceActions({
   canResend?: boolean;
   /** Queued for the vendor's next send and not sent yet: it can be taken out of the send. */
   queued?: boolean;
+  /** The person recorded the payment (paid on the spot): paid and queued, it can still be edited or sent back. */
+  paidOnSpot?: boolean;
   /** In a list of invoices: the invoice's number, which each button names for screen readers. */
   numberLabel?: string;
   billingEmails?: string[];
@@ -431,9 +446,7 @@ export function StaffInvoiceActions({
     setMode(m);
     setLast(m);
   };
-  // Paid on the spot and queued: until it is sent it can still be edited (it stays paid) or sent back.
-  const paidQueued = status === "paid" && queued;
-  const reviewable = status === "pending_review" || status === "ready_to_send" || status === "approved_unsent" || status === "sent" || paidQueued;
+  const { spotQueued, reviewable } = reviewChoices(status, queued, paidOnSpot);
   // `w9Confirmed` is true only from "Send with the W-9": the server refuses a W-9 that can go now but was not confirmed.
   const approveNow = (send: boolean, w9Confirmed = false) => run(() => approveInvoiceAction(invoiceId, { attachW9: withW9, send, w9Confirmed }));
   const sendNow = (w9Confirmed = false) => run(() => sendApprovedInvoiceAction(invoiceId, { w9Confirmed }));
@@ -536,8 +549,8 @@ export function StaffInvoiceActions({
           onBack={() => setW9Confirm(null)}
         />
       ) : null}
-      {mode === "back" ? <SendBackFields payeeName={payeeName} paid={paidQueued} {...fields} /> : null}
-      {mode === "takeOut" ? <TakeOutFields paid={paidQueued} busy={busy} back={back} /> : null}
+      {mode === "back" ? <SendBackFields payeeName={payeeName} paid={spotQueued} {...fields} /> : null}
+      {mode === "takeOut" ? <TakeOutFields paid={status === "paid"} busy={busy} back={back} /> : null}
       {mode === "close" || mode === "closeIssue" ? <CloseFields mode={mode} outcome={outcome} setOutcome={setOutcome} {...fields} /> : null}
       {mode === "waiting" ? <WaitingFields waitingOn={waitingOn} party={party} setParty={setParty} {...fields} /> : null}
       {mode === "resend" ? <ResendFields billingEmails={billingEmails} attachW9={attachW9 && w9s} {...fields} /> : null}

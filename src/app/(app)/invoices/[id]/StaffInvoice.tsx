@@ -169,6 +169,7 @@ export function StaffInvoice({ inv, issue, payeeActions, ownRecord = false }: Re
               canSendPaid={inv.canSendPaid}
               canResend={inv.sentAt !== null && inv.status !== "returned"}
               queued={inv.queued}
+              paidOnSpot={inv.paidOnSpot}
               billingEmails={inv.vendorBillingEmails}
               vendorName={inv.vendorName}
               attachW9={inv.attachW9}

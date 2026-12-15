@@ -52,6 +52,7 @@ function RowActions({ i, vendorName, actor }: Readonly<{ i: VendorBatch["invoice
       end={localInput(i.endAt)}
       lateCancel={i.lateCancel}
       queued
+      paidOnSpot={i.paidOnSpot}
       numberLabel={i.number}
       vendorName={vendorName}
     />

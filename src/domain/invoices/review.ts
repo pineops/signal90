@@ -229,8 +229,11 @@ export async function resendInvoice(actor: Actor, tx: Tx, id: string, input: { a
 
 const isWholeNonNegative = (n: number | undefined) => n === undefined || (Number.isInteger(n) && n >= 0);
 
-/** Paid on the spot and queued for the vendor's next send, not sent yet: it can still be edited or sent back. */
-const paidQueued = (inv: Invoice) => inv.status === "paid" && isQueued(inv);
+/**
+ * Paid on the spot (the person recorded the payment) and queued for the vendor's next send, not sent yet: it can still
+ * be edited or sent back. One a coordinator closed as paid cannot: a send back would undo a payment no one re-records.
+ */
+const paidQueued = (inv: Invoice) => inv.status === "paid" && isQueued(inv) && inv.deputyPaidAt !== null;
 
 /** Refuses a correction the invoice's status or kind does not allow, or a rate or minimum that is not a whole, non-negative number. */
 function assertEditable(inv: Invoice, input: EditInvoiceInput): void {

@@ -11,7 +11,8 @@ import { billAssignment } from "@/domain/billing/bill";
 import { staffInvoice } from "@/domain/coordinator/views";
 import { ForbiddenError, RuleViolation, ValidationError } from "@/domain/errors";
 import { listInvoiceBatches, sendInvoiceBatch } from "@/domain/invoices/batch";
-import { approveInvoice, editInvoice, listInvoicesForReview, sendBackInvoice, takeOutOfSend } from "@/domain/invoices/review";
+import { approveInvoice, editInvoice, listInvoicesForReview, sendApprovedInvoice, sendBackInvoice, takeOutOfSend } from "@/domain/invoices/review";
+import { coordinatorCloseInvoice } from "@/domain/billing/payments";
 import { updateSettings } from "@/domain/settings/settings";
 import { agencyInstant } from "@/domain/time/agency-time";
 import { setEmailSender } from "@/lib/email/sender";
@@ -213,6 +214,35 @@ describe("taking a queued invoice out of the send", () => {
     await takeOut(fx.coord, closed.id);
     await expect(db.transaction((tx) => editInvoice(fx.coord, tx, closed.id, { rateCents: 9900, reason: "Fix" }))).rejects.toBeInstanceOf(RuleViolation);
     await expect(db.transaction((tx) => sendBackInvoice(fx.coord, tx, closed.id, "Fix"))).rejects.toBeInstanceOf(RuleViolation);
+  });
+
+  test("a paid invoice a coordinator closed and then queued is refused Edit and Send back and keeps its paid record; it can still be taken out", async () => {
+    const { db } = get();
+    // Approved without sending, closed as paid by a coordinator (no payment recorded by the person), then its paid version queued.
+    const { inv, a } = await queued();
+    await takeOut(fx.coord, inv.id);
+    await db.transaction((tx) => approveInvoice(fx.coord, tx, inv.id, BILL, { send: false }));
+    await db.transaction((tx) => coordinatorCloseInvoice(fx.coord, tx, inv.id, { outcome: "paid", reason: "Paid at the office" }, BILL));
+    const closed = await db.transaction((tx) => sendApprovedInvoice(fx.coord, tx, inv.id, BILL));
+    expect(closed).toMatchObject({ status: "paid", paidSendQueued: true, sentAt: null, deputyPaidAt: null, closedReason: "Paid at the office" });
+
+    await expect(db.transaction((tx) => sendBackInvoice(fx.coord, tx, inv.id, "Wrong hours", BILL))).rejects.toBeInstanceOf(RuleViolation);
+    await expect(db.transaction((tx) => editInvoice(fx.coord, tx, inv.id, { rateCents: inv.rateCents + 1000, reason: "Holiday rate" }))).rejects.toBeInstanceOf(RuleViolation);
+    expect(await row(inv.id)).toMatchObject({ status: "paid", paidSendQueued: true, closedReason: "Paid at the office", totalCents: inv.totalCents });
+    expect((await db.select().from(assignments).where(eq(assignments.id, a.id)))[0].status).toBe("paid");
+    expect(await audits(inv.id, "invoice.send_back")).toHaveLength(0);
+
+    // The pages offer Edit and Send back only for one paid on the spot.
+    const view = await db.transaction((tx) => staffInvoice(fx.coord, tx, inv.id, FRIDAY));
+    expect(view).toMatchObject({ queued: true, paidOnSpot: false });
+    const spot = (await queued({ paid: true })).inv;
+    expect(await db.transaction((tx) => staffInvoice(fx.coord, tx, spot.id, FRIDAY))).toMatchObject({ queued: true, paidOnSpot: true });
+    const rows = (await db.transaction((tx) => listInvoiceBatches(fx.coord, tx, FRIDAY))).flatMap((b) => b.invoices);
+    expect(rows.find((i) => i.id === inv.id)).toMatchObject({ paid: true, paidOnSpot: false });
+    expect(rows.find((i) => i.id === spot.id)).toMatchObject({ paid: true, paidOnSpot: true });
+
+    // Take out of the send still applies: it stays paid and closed.
+    expect(await takeOut(fx.coord, inv.id)).toMatchObject({ status: "paid", paidSendQueued: false, closedReason: "Paid at the office" });
   });
 
   test("a batch send that starts while a take-out holds the invoice never sends it", async () => {
