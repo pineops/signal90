@@ -228,6 +228,15 @@ deputy("14-billing-a-detail", 3, B, async (page) => {
   await top(main(page).getByText("Hours worked").first());
 });
 
+// The confirm step of I didn't work it, open but never confirmed, so nothing is recorded; before step 4 sends the invoice.
+deputy("14-billing-a-detail", 5, B, async (page) => {
+  await page.goto("/billing");
+  await page.goto((await main(page).getByRole("link", { name: "Review and send invoice" }).first().getAttribute("href"))!);
+  await main(page).getByLabel("Note for the coordinator").fill("Sick, another deputy covered it.");
+  await main(page).getByRole("button", { name: "I didn't work it" }).click();
+  await main(page).getByRole("button", { name: "Record no-show" }).waitFor();
+}, { target: card("Didn't work this detail?") });
+
 // Sending the invoice clears the practice deputy's billing lock, so the sign-up pictures that follow show an open sign-up.
 deputy("14-billing-a-detail", 4, B, async (page) => {
   await page.goto("/billing");
@@ -549,6 +558,10 @@ coord("15-no-shows-and-suspensions", 2, D, async (page, ctx) => {
   await page.goto(`/admin/users/${row.id}`);
   await top(main(page).getByText(/suspend/i).first());
 }, { stagingOnly: true });
+coord("15-no-shows-and-suspensions", 3, D, async (page, ctx) => {
+  const row = await one<{ id: string }>(ctx, "select j.id from jobs j where j.end_at < now() and j.end_at > now() - interval '20 days' and j.state <> 'canceled' and exists (select 1 from assignments a where a.job_id = j.id and a.status = 'no_show') order by j.end_at desc limit 1");
+  await page.goto(`/jobs/${row.id}?tab=manage`);
+}, { stagingOnly: true, target: card("Staffing") });
 
 coord("16-vendors-and-payment-holds", 1, D, visit("/coordinate/vendors"));
 coord("16-vendors-and-payment-holds", 2, D, (page) => first(page, "/coordinate/vendors", "/coordinate/vendors/0"));

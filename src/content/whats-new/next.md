@@ -1,0 +1,2 @@
+- Billing: if you did not work a detail you signed up for, choose I didn't work it on its Bill page and add a note for the coordinator. It is recorded as a no-show, the detail no longer waits to be billed, and coordinators get an alert with your note.
+- Coordinators can undo a no-show from the detail's Manage tab. The person is signed up again and can bill the detail.
