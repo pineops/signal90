@@ -420,6 +420,19 @@ describe("a deputy reports a detail they did not work, and staff undo a no-show"
       expect(told.body).not.toContain("You can bill it now.");
       expect(told.body).toContain(`Reason: ${REASON}`);
     });
+
+    test("a sign-up locked by a vendor payment hold undone after the end sends no \"bill it now\"", async () => {
+      const { who, job, a } = await signedUp({ vendor: f.otherVendorId });
+      await report(who, a.id, during(job));
+      const [hold] = await get().db.insert(vendorHolds).values({ vendorId: f.otherVendorId, placedAt: new Date(job.startAt.getTime() - 2 * HOUR), reason: "Unpaid invoices" }).returning();
+      const later = new Date(job.endAt.getTime() + 2 * HOUR);
+      await undo(f.coord, a.id, later);
+      expect((await f.run((tx) => loadUnbilled(tx, who.userId, later))).map((u) => u.assignmentId)).not.toContain(a.id);
+      const [told] = await inbox(who.userId, "assignment.no_show_undone");
+      expect(told.body).not.toContain("You can bill it now.");
+      expect(told.body).toContain(`Reason: ${REASON}`);
+      await get().db.update(vendorHolds).set({ resolvedAt: later }).where(eq(vendorHolds.id, hold.id));
+    });
   });
 
   describe("editing a detail that has a no-show", () => {
