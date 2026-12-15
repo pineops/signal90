@@ -487,14 +487,6 @@ const ASSIGNMENT_ACTIONS: Record<string, string> = {
   "assignment.offer_cancel": "kept the spot: a coordinator canceled the offer",
   "assignment.taken_over": "gave their spot away",
 };
-/** The same, in the second person, where it differs: what the person reads about their own sign-up. */
-const YOUR_ASSIGNMENT_ACTIONS: Record<string, string> = {
-  "assignment.cancel": "canceled your sign-up",
-  "assignment.withdraw": "withdrew your backup place or request",
-  "assignment.offer": "offered your spot to someone else",
-  "assignment.offer_withdraw": "withdrew your offer and kept the spot",
-  "assignment.taken_over": "gave your spot away",
-};
 
 /** How the detail was made, as its job.create entry recorded it (details made before 2026-12-06 have none). */
 function createdViaOf(after: unknown): string | null {
@@ -534,7 +526,7 @@ export async function jobActivity(actor: Actor, tx: Tx, jobId: string, limit = 3
   // Assignment rows name the person on the assignment (the actor may be a coordinator acting for them).
   const assignmentIds = rows.filter((r) => r.entityType === "assignment" && r.entityId).map((r) => r.entityId!);
   const owners = assignmentIds.length
-    ? await tx.select({ id: assignments.id, name: users.name, userId: users.id }).from(assignments).innerJoin(users, eq(users.id, assignments.userId)).where(inArray(assignments.id, assignmentIds))
+    ? await tx.select({ id: assignments.id, name: users.name }).from(assignments).innerJoin(users, eq(users.id, assignments.userId)).where(inArray(assignments.id, assignmentIds))
     : [];
   const ownerById = new Map(owners.map((o) => [o.id, o]));
   const coordinator = isStaff(actor.role);
@@ -550,10 +542,8 @@ export async function jobActivity(actor: Actor, tx: Tx, jobId: string, limit = 3
       return staff && kind ? { id: r.id, at: r.at, text, event: { kind, by: r.actorName, at: r.at, reason: r.reason } } : { id: r.id, at: r.at, text };
     }
     const owner = ownerById.get(r.entityId ?? "");
-    const you = owner?.userId === actor.userId;
-    let who = "Someone";
-    if (owner) who = you ? "You" : owner.name;
-    return { id: r.id, at: r.at, text: `${who} ${(you && YOUR_ASSIGNMENT_ACTIONS[r.action]) || ASSIGNMENT_ACTIONS[r.action]}` };
+    // Everyone reads the same sentence, the person's own lines included: it names them.
+    return { id: r.id, at: r.at, text: `${owner?.name ?? "Someone"} ${ASSIGNMENT_ACTIONS[r.action]}` };
   });
 }
 

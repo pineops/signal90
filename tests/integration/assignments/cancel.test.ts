@@ -2,13 +2,13 @@ import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
-import { assignments, jobWatches, notifications, spotOffers } from "@/db/schema";
+import { assignments, jobWatches, notifications, spotOffers, users } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { cancelSignup } from "@/domain/assignments/cancel";
 import { offerSpot } from "@/domain/assignments/giveaway";
 import { jobActivity } from "@/domain/personnel/views";
 import { claimSpot, claimablePositionId } from "@/domain/assignments/backups";
-import { restrictFromVendor } from "@/domain/assignments/coordinator";
+import { assignPerson, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
 import { eligibilityByPosition, joinBackup, signUp, watchJob } from "@/domain/assignments/signup";
 import { RuleViolation, ValidationError } from "@/domain/errors";
 import { cancelJob } from "@/domain/jobs/jobs";
@@ -77,16 +77,39 @@ describe("cancellation, backup offers and watch alerts", () => {
     expect((await row(s.first.id)).status).toBe("canceled");
   });
 
-  test("the activity reads 'You offered your spot' for the person, and names them for everyone else", async () => {
+  test("the activity names the person on their own offer lines, as it does for everyone else", async () => {
     const s = await withBackups(0);
     await cancel(s.holder, s.first.id, s.cancelAt);
     await sign(await f.person(), s.positionId, s.cancelAt);
+    const holderName = (await f.run((tx) => tx.select({ name: users.name }).from(users).where(eq(users.id, s.holder.userId))))[0].name;
     const own = (await f.run((tx) => jobActivity(s.holder, tx, s.job.id))).map((r) => r.text);
-    expect(own).toEqual(expect.arrayContaining(["You offered your spot to someone else", "You gave your spot away"]));
-    expect(own.some((t) => t.includes("their spot"))).toBe(false);
+    expect(own).toEqual(expect.arrayContaining([`${holderName} offered their spot to someone else`, `${holderName} gave their spot away`]));
+    expect(own.some((t) => /^You\b|\byour\b/.test(t))).toBe(false);
     const other = await f.person();
     const theirs = (await f.run((tx) => jobActivity(other, tx, s.job.id))).map((r) => r.text);
-    expect(theirs.some((t) => /^.+ gave their spot away$/.test(t) && !t.startsWith("You"))).toBe(true);
+    expect(theirs).toEqual(own);
+  });
+
+  test("the person whose assignment it is reads their own name on assign, remove and cancel lines", async () => {
+    const { job, positionId } = await f.mkJob();
+    const t0 = new Date(job.startAt.getTime() - 72 * HOUR);
+    const nameOf = async (a: Actor) => (await f.run((tx) => tx.select({ name: users.name }).from(users).where(eq(users.id, a.userId))))[0].name;
+    const assigned = await f.person();
+    const placed = await f.run((tx) => assignPerson(f.coord, tx, positionId, assigned.userId, { now: t0, notify: false }));
+    await f.run((tx) => removePerson(f.coord, tx, placed.id, "Schedule change", t0));
+    await sign(await f.person(), positionId, t0);
+    const waiter = await f.person();
+    const request = await backup(waiter, positionId, t0);
+    await f.run((tx) => cancelSignup(waiter, tx, request.id, "Plans changed", t0));
+    const lines = async (viewer: Actor) => (await f.run((tx) => jobActivity(viewer, tx, job.id))).map((r) => r.text);
+    for (const [who, expected] of [
+      [assigned, [`${await nameOf(assigned)} was assigned`, `${await nameOf(assigned)} was removed`]],
+      [waiter, [`${await nameOf(waiter)} joined the backup list`, `${await nameOf(waiter)} withdrew their backup place or request`]],
+    ] as const) {
+      const own = await lines(who);
+      expect(own).toEqual(expect.arrayContaining([...expected]));
+      expect(own.some((t) => /^You\b|\byour\b/.test(t))).toBe(false);
+    }
   });
 
   test("self-cancel one minute before start works, one minute after is refused, a coordinator can still remove", async () => {

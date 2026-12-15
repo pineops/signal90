@@ -17,7 +17,7 @@ import { resetTrainingData } from "@/domain/training/reset";
 import { updateUser } from "@/domain/users/users";
 
 const DAY = 86_400_000;
-const REFUSED = "Assistant coordinators practice as a deputy, an assistant coordinator or a vendor.";
+const REFUSED = "Assistant coordinators practice as personnel, an assistant coordinator or a vendor.";
 
 describe("training mode for assistant coordinators", () => {
   const get = useTestDb();
