@@ -107,6 +107,8 @@ export const DEMO_PASSWORD = demoPassword();
 // Shift teams (owner decision 2026-12-14, Flexible): the demo agency has none of its own, so these shots add made-up
 // teams and times for the picture only; `after` removes exactly the rows they added, and the practice deputy's shift.
 let demoShiftIds: { teams: string[]; times: string[] } = { teams: [], times: [] };
+/** The practice deputy's shift before a shot put them on Flexible, put back by removeDemoShifts; null when no shot set it. */
+let deputyShiftBefore: { shift_team_id: string | null; shift_time_id: string | null } | null = null;
 async function addDemoShifts(ctx: ShotCtx): Promise<void> {
   if (!ctx.query) throw new Error("needs the staging database");
   const teams = await ctx.query<{ id: string }>(
@@ -121,7 +123,10 @@ async function addDemoShifts(ctx: ShotCtx): Promise<void> {
   demoShiftIds = { teams: teams.map((t) => t.id), times: times.map((t) => t.id) };
 }
 const removeDemoShifts = async (ctx: ShotCtx) => {
-  await ctx.query?.(`update users set shift_team_id = null, shift_time_id = null where email = $1`, [DEPUTY]);
+  if (deputyShiftBefore) {
+    await ctx.query?.(`update users set shift_team_id = $2, shift_time_id = $3 where email = $1`, [DEPUTY, deputyShiftBefore.shift_team_id, deputyShiftBefore.shift_time_id]);
+    deputyShiftBefore = null;
+  }
   await ctx.query?.(`delete from shift_teams where id = any($1::text[])`, [demoShiftIds.teams]);
   await ctx.query?.(`delete from shift_times where id = any($1::text[])`, [demoShiftIds.times]);
   demoShiftIds = { teams: [], times: [] };
@@ -167,6 +172,7 @@ deputy("05-work-schedule-and-calendar-link", 3, B, visit("/profile"), { target: 
 // The practice deputy on the built-in Flexible team and time, with the shift request form below.
 deputy("05-work-schedule-and-calendar-link", 4, P, async (page, ctx) => {
   await addDemoShifts(ctx);
+  deputyShiftBefore = await one<{ shift_team_id: string | null; shift_time_id: string | null }>(ctx, `select shift_team_id, shift_time_id from users where email = '${DEPUTY}'`);
   await ctx.query!(
     `update users set shift_team_id = (select id from shift_teams where flexible), shift_time_id = (select id from shift_times where flexible) where email = $1`,
     [DEPUTY],

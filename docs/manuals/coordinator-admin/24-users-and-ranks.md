@@ -17,7 +17,7 @@
 
 ## Changing a sign-in email
 
-Coordinators and admins can change the email someone signs in with, for example when it was misspelled on the invite. Only admins change an admin's email. Assistant coordinators cannot, and nobody changes their own: ask another coordinator or an admin.
+Coordinators and admins can change the email someone signs in with, for example when it was misspelled on the invite. It is offered only on an active account, not a turned-off one. Only admins change an admin's email. Assistant coordinators cannot, and nobody changes their own: ask another coordinator or an admin.
 
 1. Open the person and choose **Change email**.
 2. Enter the **New email**. It must not belong to another account. For someone who never set a password, **Send a new invite** starts ticked. Choose **Continue**.
