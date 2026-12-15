@@ -65,7 +65,7 @@ describe("the scan of details waiting to be billed", () => {
     for (const a of all) {
       if (a.status === "late_canceled" || !(await db.transaction((tx) => isJobLocked(tx, a.jobId)))) expected.push(a.id);
     }
-    expect(got).toEqual(expected.sort((a, b) => a.localeCompare(b)));
+    expect(got).toEqual(expected.toSorted((a, b) => a.localeCompare(b)));
     // Each row ends with its job.
     const ends = new Map((await db.select({ id: jobs.id, endAt: jobs.endAt }).from(jobs)).map((j) => [j.id, j.endAt.getTime()]));
     for (const r of rows) expect(r.endAt.getTime()).toBe(ends.get(r.jobId));

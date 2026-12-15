@@ -22,11 +22,11 @@ describe("the shift teams screenshot's made-up rows", () => {
 
   test("are removed by `after` even when adding the shift times fails after the teams went in", async () => {
     const calls: Array<{ sql: string; params?: unknown[] }> = [];
-    const query = vi.fn(async (sql: string, params?: unknown[]) => {
+    const query = vi.fn((sql: string, params?: unknown[]) => {
       calls.push({ sql, params });
-      if (sql.includes("insert into shift_teams")) return TEAM_IDS.map((id) => ({ id }));
-      if (sql.includes("insert into shift_times")) throw new Error("connection lost");
-      return [];
+      if (sql.includes("insert into shift_teams")) return Promise.resolve(TEAM_IDS.map((id) => ({ id })));
+      if (sql.includes("insert into shift_times")) return Promise.reject(new Error("connection lost"));
+      return Promise.resolve([]);
     });
     const ctx = { size: "desktop" as const, source: "staging" as const, query: query as never };
     await expect(shot.go({} as never, ctx as never)).rejects.toThrow("connection lost");

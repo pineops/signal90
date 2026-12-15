@@ -53,8 +53,14 @@ describe("the capture's pick of a deputy with work not billed yet", () => {
     expect(await db.transaction((tx) => unbilledWork(tx, plain.userId, now))).toHaveLength(1);
 
     const visited: string[] = [];
-    const locator = { getByRole: () => locator, waitFor: async () => undefined };
-    const page = { goto: async (url: string) => void visited.push(url), getByRole: () => locator };
+    const locator = { getByRole: () => locator, waitFor: () => Promise.resolve() };
+    const page = {
+      goto: (url: string) => {
+        visited.push(url);
+        return Promise.resolve(null);
+      },
+      getByRole: () => locator,
+    };
     const query = async (sql: string, params?: unknown[]) => (await db.$client.query(sql, params)).rows;
     await shot.go(page as never, { size: "desktop", source: "staging", query: query as never });
     expect(visited).toEqual([`/admin/users/${plain.userId}`]);

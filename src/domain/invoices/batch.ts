@@ -351,6 +351,28 @@ function sendableInvoices(actor: Actor, all: BatchInvoice[], includeWaiting: boo
 }
 
 /**
+ * The chosen invoices were read without row locks. Locks their rows and keeps only those still queued, so a send back
+ * or edit that committed in between is never overwritten. Which details wait was read before the locks too: it is
+ * read again, so a detail that started waiting in between (an invoice back in review, a deputy back on it) holds its
+ * invoices by the same rule (they go only with `includeWaiting`).
+ */
+async function lockChosen(tx: Tx, s: AgencySettings, now: Date, vendorId: string, chosen: BatchInvoice[], includeWaiting: boolean | undefined) {
+  const locked = await tx
+    .select()
+    .from(invoices)
+    .where(inArray(invoices.id, chosen.map((i) => i.id)))
+    .orderBy(asc(invoices.id))
+    .for("update");
+  const current = new Map(locked.filter((l) => isQueued(l)).map((l) => [l.id, l]));
+  const stillQueued = chosen.filter((i) => current.has(i.id));
+  if (stillQueued.length === 0) throw new ValidationError("These invoices changed while you were sending. Reload Send invoices and try again.");
+  const fresh = new Map((await loadBatches(tx, s, now, vendorId))[0]?.invoices.map((i) => [i.id, i.waiting]));
+  const included = stillQueued.map((i) => ({ ...i, waiting: fresh.get(i.id) ?? i.waiting })).filter((i) => includeWaiting || !i.waiting);
+  if (included.length === 0) throw new ValidationError(ALL_WAITING);
+  return { current, included };
+}
+
+/**
  * Sends one vendor's batch: every included invoice becomes sent at `now` (the vendor's response clock starts),
  * and one email goes to the vendor with a cover summary, each invoice PDF and the W-9s asked for. Sending before
  * the send day, or with details still waiting on deputies, needs a reason; it is kept on the batch and audited.
@@ -373,22 +395,7 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
   const wantsW9 = (i: BatchInvoice) => i.attachW9 || input.attachW9ForAll;
   const chosen = eligible.filter((i) => !(input.missingW9 === "hold" && wantsW9(i) && !i.hasW9));
   if (chosen.length === 0) throw new ValidationError("Nothing to send: every invoice left is held for a missing W-9.");
-  // The list above was read without row locks. Lock the rows and keep only those still queued, so a send back or
-  // edit that committed in between is never overwritten.
-  const locked = await tx
-    .select()
-    .from(invoices)
-    .where(inArray(invoices.id, chosen.map((i) => i.id)))
-    .orderBy(asc(invoices.id))
-    .for("update");
-  const current = new Map(locked.filter((l) => isQueued(l)).map((l) => [l.id, l]));
-  const stillQueued = chosen.filter((i) => current.has(i.id));
-  if (stillQueued.length === 0) throw new ValidationError("These invoices changed while you were sending. Reload Send invoices and try again.");
-  // Which details wait was read before these locks too. Read it again now, so a detail that started waiting in
-  // between (an invoice back in review, a deputy back on it) holds its invoices by the same rules.
-  const fresh = new Map((await loadBatches(tx, s, now, vendorId))[0]?.invoices.map((i) => [i.id, i.waiting]));
-  const included = stillQueued.map((i) => ({ ...i, waiting: fresh.get(i.id) ?? i.waiting })).filter((i) => input.includeWaiting || !i.waiting);
-  if (included.length === 0) throw new ValidationError(ALL_WAITING);
+  const { current, included } = await lockChosen(tx, s, now, vendorId, chosen, input.includeWaiting);
   const early = !batch.due || included.some((i) => i.waiting);
   if (early && !reason) throw new ValidationError(EARLY_NEEDS_REASON);
   await assertInvoiceEmailReady(tx, { vendorName: vendor.name, billingEmails: vendor.billingEmails });
