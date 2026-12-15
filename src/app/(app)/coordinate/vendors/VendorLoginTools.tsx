@@ -16,9 +16,10 @@ type Step = "name" | "off" | "on" | "invite";
  * The question before a change, with the button that makes it and Back (disabled while it runs). A group named by
  * `name` (the action and the login) that takes focus when it opens.
  */
-function Confirm({ ref, name, text, label, danger, busy, onYes, onBack }: Readonly<{ ref: Ref<HTMLDivElement>; name: string; text: string; label: string; danger?: boolean; busy: boolean; onYes: () => void; onBack: () => void }>) {
+function Confirm({ ref, name, text, label, danger, busy, onYes, onBack }: Readonly<{ ref: Ref<HTMLFieldSetElement>; name: string; text: string; label: string; danger?: boolean; busy: boolean; onYes: () => void; onBack: () => void }>) {
   return (
-    <div ref={ref} role="group" aria-label={name} tabIndex={-1} className="flex flex-col gap-2 rounded-md border border-line p-3">
+    <fieldset ref={ref} tabIndex={-1} className="flex min-w-0 flex-col gap-2 rounded-md border border-line p-3">
+      <legend className="sr-only">{name}</legend>
       <p className="m-0 text-sm">{text}</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant={danger ? "danger" : "primary"} busy={busy} onClick={onYes}>
@@ -28,7 +29,7 @@ function Confirm({ ref, name, text, label, danger, busy, onYes, onBack }: Readon
           Back
         </Button>
       </div>
-    </div>
+    </fieldset>
   );
 }
 
@@ -51,7 +52,7 @@ export function VendorLoginTools({ vendorId, login, labelledBy, canChangeEmail, 
   const [confirming, setConfirming] = useState(false);
   const [value, setValue] = useState("");
   const { run, busy } = useCoordAction();
-  const { panelRef, triggerRef } = usePanelFocus(step !== null);
+  const { panelRef, triggerRef } = usePanelFocus<HTMLFieldSetElement>(step !== null);
   // usePanelFocus moves focus only when the step opens; the confirm after a form step takes it here.
   useEffect(() => {
     if (confirming) panelRef.current?.focus();
@@ -72,7 +73,8 @@ export function VendorLoginTools({ vendorId, login, labelledBy, canChangeEmail, 
 
   if (step === null)
     return (
-      <div role="group" aria-labelledby={labelledBy} className="flex flex-col gap-2">
+      <fieldset className="flex min-w-0 flex-col gap-2">
+        <legend className="sr-only">{login.name}</legend>
         <div className="flex flex-wrap gap-2">
           <Button ref={trigger("name")} size="sm" variant="secondary" onClick={() => open("name")}>
             Edit name
@@ -89,7 +91,7 @@ export function VendorLoginTools({ vendorId, login, labelledBy, canChangeEmail, 
         {login.active && canChangeEmail ? (
           <EmailChangeForm userId={login.userId} name={login.name} email={login.email} hasPassword={hasPassword} save={(input) => changeVendorLoginEmailAction({ ...ids, ...input })} />
         ) : null}
-      </div>
+      </fieldset>
     );
 
   if (confirming) {

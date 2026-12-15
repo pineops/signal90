@@ -65,7 +65,10 @@ async function loadOpen(openId: string | null) {
   }
 }
 
-const openParam = (sp: Record<string, string | string[] | undefined>) => (typeof sp.open === "string" ? sp.open : null);
+/** The page's search parameters, as Next passes them. */
+type SearchParams = Record<string, string | string[] | undefined>;
+
+const openParam = (sp: SearchParams) => (typeof sp.open === "string" ? sp.open : null);
 
 /** The filters reload the page: with any on, the title carries the count, which a screen reader reads as it loads (WCAG 4.1.3). */
 export async function generateMetadata({ searchParams }: Readonly<Props>): Promise<Metadata> {
@@ -109,7 +112,7 @@ function waitingPrefix(r: { status: string; kind: string }): string {
   return r.kind === "late_cancel" ? "Late cancellation, " : "";
 }
 
-type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+type Props = { searchParams: Promise<SearchParams> };
 
 const GROUPS: Array<{ party: Party; title: string }> = [
   { party: "coordinator", title: "Coordinator's turn" },
@@ -152,7 +155,6 @@ export default async function PaymentsPage({ searchParams }: Readonly<Props>) {
   const [data, open, paid] = await Promise.all([loadPayments(), loadOpen(openId), paidView ? loadPaid(JSON.stringify(filters)) : null]);
   const { board, unsent, scheduled, notConfirmed, notBilled, ownId } = data;
   const lists = shown(data, filters);
-  const { rows, unsentShown, scheduledShown, notConfirmedRows } = lists;
   const notBilledRows = shownNotBilled(notBilled, filters);
   const queuedCard = scheduledCard(scheduled, unsent);
   const unbilledCard = notBilledCard(notBilled);
@@ -161,7 +163,6 @@ export default async function PaymentsPage({ searchParams }: Readonly<Props>) {
   const deputyOptions = paid ? paid.deputies : options(everyRow.map((r) => ({ id: r.payeeUserId, name: r.payeeName })));
   // Opening an invoice keeps the filters in the address.
   const href = (o?: string | null) => paymentsHref(sp, o);
-  const nothing = rows.length === 0 && unsentShown.length === 0 && scheduledShown.length === 0 && notConfirmedRows.length === 0;
 
   return (
     <div className="flex flex-col gap-4.5">
@@ -226,176 +227,214 @@ export default async function PaymentsPage({ searchParams }: Readonly<Props>) {
           <PaidInvoices paid={paid} sp={sp} />
         ) : (
           <div className="flex min-w-0 flex-col gap-4.5">
-            {open ? (
-              <Card aria-labelledby="open-invoice">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Chip tone={turnChip(open.status, open.party, open.overdue, open.paidText).tone}>{turnChip(open.status, open.party, open.overdue, open.paidText).text}</Chip>
-                </div>
-                <h2 id="open-invoice" className="m-0 text-title font-semibold md:text-base">
-                  {open.number}
-                </h2>
-                <p className="m-0 text-sm">
-                  {open.payeeName} for {open.vendorName}, {open.jobTitle}, {dollars(open.totalCents)}.{open.vendorOnHold ? " Vendor on payment hold." : ""}
-                </p>
-                <CardTitle as="h3">Timeline</CardTitle>
-                <ol className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
-                  {[...open.timeline].reverse().map((e) => (
-                    <li key={e.id} className="grid grid-cols-[4.5rem_1fr] gap-2">
-                      <span className="font-semibold" data-numeric>
-                        {dateLabel(e.at).replace(/, \d{4}$/, "")}
-                        <span className="block text-xs font-normal text-muted">{clock(e.at)}</span>
-                      </span>
-                      <span>
-                        {e.actorName ? `${e.actorName}: ` : ""}
-                        {eventLabel(e.event)}
-                        {e.event === "issue_waiting_on" && e.party ? ` the ${e.party}` : ""}
-                        {e.note ? `. ${e.note}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                  {open.timeline.length === 0 ? <li className="text-muted">Nothing yet.</li> : null}
-                </ol>
-                <ButtonLink href={invoicePath(open.number)} className="w-fit">
-                  Work this invoice
-                </ButtonLink>
-              </Card>
-            ) : null}
-            <div className="flex min-w-0 flex-col gap-4.5">
-              <p className="m-0 text-sm text-muted" data-numeric>
-                {countLine(lists)}
-              </p>
-              {nothing ? (
-                <Card pad={false}>
-                  <EmptyState title="Nothing here">No invoices match these filters.</EmptyState>
-                </Card>
-              ) : null}
-              {GROUPS.map((g) => {
-                const list = rows.filter((r) => r.party === g.party);
-                if (list.length === 0) return null;
-                return (
-                  <Table
-                    key={g.party}
-                    caption={`${g.title} (${list.length})`}
-                    rows={list}
-                    rowKey={(r) => r.invoiceId}
-                    columns={[
-                      {
-                        header: "Invoice",
-                        render: (r) => (
-                          <Link href={href(r.invoiceId)} aria-current={r.invoiceId === openId ? "true" : undefined} className="font-semibold whitespace-nowrap">
-                            {r.number}
-                          </Link>
-                        ),
-                      },
-                      { header: "Deputy", render: (r) => r.payeeName },
-                      {
-                        header: "Vendor",
-                        render: (r) => (
-                          <span className="flex flex-col gap-1">
-                            {r.vendorName}
-                            <span className="text-xs text-muted">Sends: {r.vendorSends}</span>
-                            {r.vendorOnHold ? <Chip tone="danger">On hold</Chip> : null}
-                            {r.vendorReportsPaid ? <Chip tone="info">Reports paid</Chip> : null}
-                          </span>
-                        ),
-                      },
-                      { header: "Amount", render: (r) => dollars(r.totalCents), align: "end" },
-                      {
-                        header: "Waiting",
-                        align: "end",
-                        render: (r) => (
-                          <span className={r.overdue ? "font-semibold whitespace-nowrap text-danger-ink" : "whitespace-nowrap"}>
-                            {waitingPrefix(r)}
-                            {r.day} of {r.limitDays} days
-                            {r.overdue ? ", overdue" : ""}
-                          </span>
-                        ),
-                      },
-                      { header: "PDF", render: (r) => <InvoicePdfLink number={r.number} compact /> },
-                    ]}
-                  />
-                );
-              })}
-              {scheduledShown.length ? (
-                <Table
-                  caption={`Scheduled to send (${scheduledShown.length})`}
-                  rows={scheduledShown}
-                  rowKey={(r) => r.id}
-                  columns={[
-                    {
-                      header: "Invoice",
-                      render: (r) => (
-                        <Link href={href(r.id)} aria-current={r.id === openId ? "true" : undefined} className="font-semibold whitespace-nowrap">
-                          {r.number}
-                        </Link>
-                      ),
-                    },
-                    { header: "Deputy", render: (r) => r.payeeName },
-                    { header: "Vendor", render: (r) => r.vendorName },
-                    { header: "Amount", render: (r) => dollars(r.totalCents), align: "end" },
-                    { header: "Send day", render: (r) => <span className="whitespace-nowrap">{r.sendsText}</span> },
-                    { header: "PDF", render: (r) => <InvoicePdfLink number={r.number} compact /> },
-                  ]}
-                />
-              ) : null}
-              {unsentShown.length ? (
-                <Table
-                  caption={`Approved, not sent (${unsentShown.length})`}
-                  rows={unsentShown}
-                  rowKey={(r) => r.id}
-                  columns={[
-                    {
-                      header: "Invoice",
-                      render: (r) => (
-                        <Link href={href(r.id)} aria-current={r.id === openId ? "true" : undefined} className="font-semibold whitespace-nowrap">
-                          {r.number}
-                        </Link>
-                      ),
-                    },
-                    { header: "Deputy", render: (r) => r.payeeName },
-                    { header: "Vendor", render: (r) => r.vendorName },
-                    { header: "Amount", render: (r) => dollars(r.totalCents), align: "end" },
-                    { header: "Deputy paid", render: (r) => (r.deputyPaid ? "Yes" : "No") },
-                    { header: "PDF", render: (r) => <InvoicePdfLink number={r.number} compact /> },
-                    {
-                      header: "Action",
-                      render: (r) =>
-                        r.payeeUserId === ownId ? (
-                          <OwnRequestNote text="Another coordinator or assistant coordinator sends your invoice." />
-                        ) : (
-                          <SendNowButton invoiceId={r.id} number={r.number} w9Email={r.w9Emailed ? { payeeName: r.payeeName, vendorName: r.vendorName } : undefined} />
-                        ),
-                    },
-                  ]}
-                />
-              ) : null}
-              {notConfirmedRows.length ? (
-                <Table
-                  caption={`Vendor not confirmed: paid, confirmed by the deputy (${notConfirmedRows.length})`}
-                  rows={notConfirmedRows}
-                  rowKey={(r) => r.invoiceId}
-                  columns={[
-                    {
-                      header: "Invoice",
-                      render: (r) => (
-                        <Link href={href(r.invoiceId)} aria-current={r.invoiceId === openId ? "true" : undefined} className="font-semibold whitespace-nowrap">
-                          {r.number}
-                        </Link>
-                      ),
-                    },
-                    { header: "Deputy", render: (r) => r.payeeName },
-                    { header: "Vendor", render: (r) => r.vendorName },
-                    { header: "Amount", render: (r) => dollars(r.totalCents), align: "end" },
-                    { header: "Deputy confirmed", render: (r) => (r.confirmedAt ? dateLabel(r.confirmedAt) : "") },
-                  ]}
-                />
-              ) : null}
-              <NotBilledList rows={notBilledRows} />
-            </div>
+            {open ? <OpenInvoiceCard open={open} /> : null}
+            <UnpaidLists lists={lists} notBilledRows={notBilledRows} href={href} openId={openId} ownId={ownId} />
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+type PaymentsData = Awaited<ReturnType<typeof loadPayments>>;
+
+/**
+ * The unpaid lists the filters keep: the count line, a table per party whose turn it is, the queued and approved
+ * invoices, the ones the vendor has not confirmed, and the details not billed yet.
+ */
+function UnpaidLists({
+  lists,
+  notBilledRows,
+  href,
+  openId,
+  ownId,
+}: Readonly<{ lists: ReturnType<typeof shown>; notBilledRows: NotBilledRow[]; href: (open?: string | null) => string; openId: string | null; ownId: PaymentsData["ownId"] }>) {
+  const { rows, unsentShown, scheduledShown, notConfirmedRows } = lists;
+  const nothing = rows.length === 0 && unsentShown.length === 0 && scheduledShown.length === 0 && notConfirmedRows.length === 0;
+  return (
+    <div className="flex min-w-0 flex-col gap-4.5">
+      <p className="m-0 text-sm text-muted" data-numeric>
+        {countLine(lists)}
+      </p>
+      {nothing ? (
+        <Card pad={false}>
+          <EmptyState title="Nothing here">No invoices match these filters.</EmptyState>
+        </Card>
+      ) : null}
+      <TurnTables rows={rows} href={href} openId={openId} />
+      {scheduledShown.length ? (
+        <Table
+          caption={`Scheduled to send (${scheduledShown.length})`}
+          rows={scheduledShown}
+          rowKey={(r) => r.id}
+          columns={[
+            {
+              header: "Invoice",
+              render: (r) => (
+                <Link href={href(r.id)} aria-current={r.id === openId ? "true" : undefined} className="font-semibold whitespace-nowrap">
+                  {r.number}
+                </Link>
+              ),
+            },
+            { header: "Deputy", render: (r) => r.payeeName },
+            { header: "Vendor", render: (r) => r.vendorName },
+            { header: "Amount", render: (r) => dollars(r.totalCents), align: "end" },
+            { header: "Send day", render: (r) => <span className="whitespace-nowrap">{r.sendsText}</span> },
+            { header: "PDF", render: (r) => <InvoicePdfLink number={r.number} compact /> },
+          ]}
+        />
+      ) : null}
+      {unsentShown.length ? (
+        <Table
+          caption={`Approved, not sent (${unsentShown.length})`}
+          rows={unsentShown}
+          rowKey={(r) => r.id}
+          columns={[
+            {
+              header: "Invoice",
+              render: (r) => (
+                <Link href={href(r.id)} aria-current={r.id === openId ? "true" : undefined} className="font-semibold whitespace-nowrap">
+                  {r.number}
+                </Link>
+              ),
+            },
+            { header: "Deputy", render: (r) => r.payeeName },
+            { header: "Vendor", render: (r) => r.vendorName },
+            { header: "Amount", render: (r) => dollars(r.totalCents), align: "end" },
+            { header: "Deputy paid", render: (r) => (r.deputyPaid ? "Yes" : "No") },
+            { header: "PDF", render: (r) => <InvoicePdfLink number={r.number} compact /> },
+            {
+              header: "Action",
+              render: (r) =>
+                r.payeeUserId === ownId ? (
+                  <OwnRequestNote text="Another coordinator or assistant coordinator sends your invoice." />
+                ) : (
+                  <SendNowButton invoiceId={r.id} number={r.number} w9Email={r.w9Emailed ? { payeeName: r.payeeName, vendorName: r.vendorName } : undefined} />
+                ),
+            },
+          ]}
+        />
+      ) : null}
+      {notConfirmedRows.length ? (
+        <Table
+          caption={`Vendor not confirmed: paid, confirmed by the deputy (${notConfirmedRows.length})`}
+          rows={notConfirmedRows}
+          rowKey={(r) => r.invoiceId}
+          columns={[
+            {
+              header: "Invoice",
+              render: (r) => (
+                <Link href={href(r.invoiceId)} aria-current={r.invoiceId === openId ? "true" : undefined} className="font-semibold whitespace-nowrap">
+                  {r.number}
+                </Link>
+              ),
+            },
+            { header: "Deputy", render: (r) => r.payeeName },
+            { header: "Vendor", render: (r) => r.vendorName },
+            { header: "Amount", render: (r) => dollars(r.totalCents), align: "end" },
+            { header: "Deputy confirmed", render: (r) => (r.confirmedAt ? dateLabel(r.confirmedAt) : "") },
+          ]}
+        />
+      ) : null}
+      <NotBilledList rows={notBilledRows} />
+    </div>
+  );
+}
+
+type OpenInvoice = NonNullable<Awaited<ReturnType<typeof loadOpen>>>;
+
+/** The open invoice above the lists: whose turn it is, a line about it, its timeline and Work this invoice. */
+function OpenInvoiceCard({ open }: Readonly<{ open: OpenInvoice }>) {
+  return (
+    <Card aria-labelledby="open-invoice">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Chip tone={turnChip(open.status, open.party, open.overdue, open.paidText).tone}>{turnChip(open.status, open.party, open.overdue, open.paidText).text}</Chip>
+      </div>
+      <h2 id="open-invoice" className="m-0 text-title font-semibold md:text-base">
+        {open.number}
+      </h2>
+      <p className="m-0 text-sm">
+        {open.payeeName} for {open.vendorName}, {open.jobTitle}, {dollars(open.totalCents)}.{open.vendorOnHold ? " Vendor on payment hold." : ""}
+      </p>
+      <CardTitle as="h3">Timeline</CardTitle>
+      <ol className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+        {[...open.timeline].reverse().map((e) => (
+          <li key={e.id} className="grid grid-cols-[4.5rem_1fr] gap-2">
+            <span className="font-semibold" data-numeric>
+              {dateLabel(e.at).replace(/, \d{4}$/, "")}
+              <span className="block text-xs font-normal text-muted">{clock(e.at)}</span>
+            </span>
+            <span>
+              {e.actorName ? `${e.actorName}: ` : ""}
+              {eventLabel(e.event)}
+              {e.event === "issue_waiting_on" && e.party ? ` the ${e.party}` : ""}
+              {e.note ? `. ${e.note}` : ""}
+            </span>
+          </li>
+        ))}
+        {open.timeline.length === 0 ? <li className="text-muted">Nothing yet.</li> : null}
+      </ol>
+      <ButtonLink href={invoicePath(open.number)} className="w-fit">
+        Work this invoice
+      </ButtonLink>
+    </Card>
+  );
+}
+
+type BoardRow = PaymentsData["board"]["rows"][number];
+
+/** The unpaid invoices with a clock running, one table per party whose turn it is, empty parties left out. */
+function TurnTables({ rows, href, openId }: Readonly<{ rows: BoardRow[]; href: (open?: string | null) => string; openId: string | null }>) {
+  return (
+    <>
+      {GROUPS.map((g) => {
+    const list = rows.filter((r) => r.party === g.party);
+    if (list.length === 0) return null;
+    return (
+      <Table
+        key={g.party}
+        caption={`${g.title} (${list.length})`}
+        rows={list}
+        rowKey={(r) => r.invoiceId}
+        columns={[
+          {
+            header: "Invoice",
+            render: (r) => (
+              <Link href={href(r.invoiceId)} aria-current={r.invoiceId === openId ? "true" : undefined} className="font-semibold whitespace-nowrap">
+                {r.number}
+              </Link>
+            ),
+          },
+          { header: "Deputy", render: (r) => r.payeeName },
+          {
+            header: "Vendor",
+            render: (r) => (
+              <span className="flex flex-col gap-1">
+                {r.vendorName}
+                <span className="text-xs text-muted">Sends: {r.vendorSends}</span>
+                {r.vendorOnHold ? <Chip tone="danger">On hold</Chip> : null}
+                {r.vendorReportsPaid ? <Chip tone="info">Reports paid</Chip> : null}
+              </span>
+            ),
+          },
+          { header: "Amount", render: (r) => dollars(r.totalCents), align: "end" },
+          {
+            header: "Waiting",
+            align: "end",
+            render: (r) => (
+              <span className={r.overdue ? "font-semibold whitespace-nowrap text-danger-ink" : "whitespace-nowrap"}>
+                {waitingPrefix(r)}
+                {r.day} of {r.limitDays} days
+                {r.overdue ? ", overdue" : ""}
+              </span>
+            ),
+          },
+          { header: "PDF", render: (r) => <InvoicePdfLink number={r.number} compact /> },
+        ]}
+      />
+    );
+  })}
+    </>
   );
 }
 
@@ -445,7 +484,7 @@ function NotBilledList({ rows }: Readonly<{ rows: NotBilledRow[] }>) {
 }
 
 /** Builds the address of another page of the Paid view, with the same filters. */
-function paidPageHref(sp: Record<string, string | string[] | undefined>, page: number): string {
+function paidPageHref(sp: SearchParams, page: number): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(sp)) if (k !== "page" && k !== "open") for (const x of [v ?? []].flat()) q.append(k, x);
   if (page > 1) q.set("page", String(page));
@@ -453,7 +492,7 @@ function paidPageHref(sp: Record<string, string | string[] | undefined>, page: n
 }
 
 /** The Paid view: closed invoices a page at a time, each with its invoice page (the number) and its PDF. */
-function PaidInvoices({ paid, sp }: Readonly<{ paid: PaidList; sp: Record<string, string | string[] | undefined> }>) {
+function PaidInvoices({ paid, sp }: Readonly<{ paid: PaidList; sp: SearchParams }>) {
   return (
     <div className="flex min-w-0 flex-col gap-4.5">
       <p className="m-0 text-sm text-muted" data-numeric>

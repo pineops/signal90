@@ -466,20 +466,21 @@ export function StaffInvoiceActions({
       triggerRef={triggerRef}
     />
   );
+  // The second click on an email that carries a W-9, shown under the buttons: the send, or the approval that sends.
+  const confirm = w9Confirm ? (
+    <W9EmailConfirm
+      payeeName={payeeName}
+      vendorName={vendorName}
+      busy={busy}
+      onConfirm={() => {
+        setW9Confirm(null);
+        if (w9Confirm === "send") sendNow(true);
+        else approveNow(true, true);
+      }}
+      onBack={() => setW9Confirm(null)}
+    />
+  ) : null;
   if (mode === null) {
-    const confirm = w9Confirm ? (
-      <W9EmailConfirm
-        payeeName={payeeName}
-        vendorName={vendorName}
-        busy={busy}
-        onConfirm={() => {
-          setW9Confirm(null);
-          if (w9Confirm === "send") sendNow(true);
-          else approveNow(true, true);
-        }}
-        onBack={() => setW9Confirm(null)}
-      />
-    ) : null;
     if (status !== "pending_review")
       return (
         <>

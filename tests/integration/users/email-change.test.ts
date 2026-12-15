@@ -196,7 +196,7 @@ describe("staff change an account's sign-in email", () => {
       await signOutOtherDevices(self, tx, here.id, null);
     });
     expect(await change).toBe("done");
-    expect((await db.select().from(sessions).where(and(eq(sessions.userId, deputy.id), gt(sessions.expiresAt, new Date())))).length).toBe(0);
+    expect(await db.select().from(sessions).where(and(eq(sessions.userId, deputy.id), gt(sessions.expiresAt, new Date())))).toHaveLength(0);
   });
 
   test("forgets the person's trusted devices, and no one else's", async () => {

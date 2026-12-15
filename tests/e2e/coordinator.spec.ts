@@ -1024,7 +1024,7 @@ test("a coordinator bills for an active deputy from their Users page and from a 
   // Both timelines say who billed them, and the deputy has an alert for each.
   const told = await rows<{ title: string }>("select title from notifications where user_id = $1 and type = 'invoice.billed_for_you'", [id]);
   const numbers = [await jobNumber(COORD.billForUsersJob), number];
-  expect(told.map((t) => t.title).sort()).toEqual(numbers.map((n) => `A coordinator billed #${n} for you`).sort());
+  expect(told.map((t) => t.title).sort((a, b) => a.localeCompare(b))).toEqual(numbers.map((n) => `A coordinator billed #${n} for you`).sort((a, b) => a.localeCompare(b)));
   expect(await rows("select 1 from invoice_events e join invoices i on i.id = e.invoice_id where i.payee_user_id = $1 and e.event = 'billed_for' and not e.vendor_visible", [id])).toHaveLength(2);
 });
 

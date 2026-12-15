@@ -128,7 +128,7 @@ describe("Payments: paid invoices and work not billed yet", () => {
       // A page past the end shows the last one.
       expect(ids(await paid(fx.coord, { page: "9" }, 2))).toEqual([found.inv.id]);
       expect(first.deputies.map((d) => d.name)).toEqual(["Avery Paidwell", "Corey Writeoff", "Dana Othervendor"]);
-      expect(first.vendors.map((v) => v.id).sort()).toEqual([fx.vendorId, fx.otherVendorId].sort());
+      expect(first.vendors.map((v) => v.id).sort((a, b) => a.localeCompare(b))).toEqual([fx.vendorId, fx.otherVendorId].sort((a, b) => a.localeCompare(b)));
     });
 
     test("an assistant coordinator may list them; a deputy or a vendor may not", async () => {
@@ -201,7 +201,7 @@ describe("Payments: paid invoices and work not billed yet", () => {
       expect(by.get(lateCancel.a.id)).toMatchObject({ name: "Gale Latecancel", estimateCents: 28000, lateCancel: true });
       expect(by.get(own.a.id)).toMatchObject({ estimateCents: 42000 });
       // Only the Paid view's invoices and these four are in the database: nothing billed is listed.
-      expect(rows.map((r) => r.assignmentId).sort()).toEqual([differential.a.id, minimum.a.id, lateCancel.a.id, own.a.id].sort());
+      expect(rows.map((r) => r.assignmentId).sort((a, b) => a.localeCompare(b))).toEqual([differential.a.id, minimum.a.id, lateCancel.a.id, own.a.id].sort((a, b) => a.localeCompare(b)));
       const card = notBilledCard(rows);
       expect(card).toEqual({ count: rows.length, cents: rows.reduce((s, r) => s + r.estimateCents, 0) });
       expect(card).toEqual({ count: 4, cents: 45000 + 35000 + 28000 + 42000 });

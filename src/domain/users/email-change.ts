@@ -106,15 +106,17 @@ export async function changeUserEmail(actor: Actor, tx: Tx, userId: string, inpu
   await forgetTrustedDevices(tx, userId);
   await recordAudit(tx, { actor, action: "user.email_change", entityType: "user", entityId: userId, before: { email: before.email }, after: { email } });
 
-  if (!(await hasPassword(tx, userId))) {
-    if (input.sendInvite) await createInvite(actor, tx, userId);
-    return after;
-  }
+  if (await hasPassword(tx, userId)) await tellBothAddresses(tx, before.email, email);
+  else if (input.sendInvite) await createInvite(actor, tx, userId);
+  return after;
+}
+
+/** Someone with a password is told of the change at the old and the new address. */
+async function tellBothAddresses(tx: Tx, oldEmail: string, newEmail: string): Promise<void> {
   const { agency } = await getSettings(tx);
   // One email to each address, so neither shows the other in its To line.
-  for (const to of [before.email, email]) {
-    const msg = await buildEmail(tx, "auth.email_changed", to, { "agency.name": agency.name, "email.old": before.email, "email.new": email });
+  for (const to of [oldEmail, newEmail]) {
+    const msg = await buildEmail(tx, "auth.email_changed", to, { "agency.name": agency.name, "email.old": oldEmail, "email.new": newEmail });
     await queueEmail(tx, { ...msg, auth: true });
   }
-  return after;
 }

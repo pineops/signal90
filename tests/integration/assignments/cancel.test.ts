@@ -84,7 +84,7 @@ describe("cancellation, backup offers and watch alerts", () => {
     const holderName = (await f.run((tx) => tx.select({ name: users.name }).from(users).where(eq(users.id, s.holder.userId))))[0].name;
     const own = (await f.run((tx) => jobActivity(s.holder, tx, s.job.id))).map((r) => r.text);
     expect(own).toEqual(expect.arrayContaining([`${holderName} offered their spot to someone else`, `${holderName} gave their spot away`]));
-    expect(own.some((t) => /^You\b|\byour\b/.test(t))).toBe(false);
+    expect(own.some((t) => /(?:^You\b)|(?:\byour\b)/.test(t))).toBe(false);
     const other = await f.person();
     const theirs = (await f.run((tx) => jobActivity(other, tx, s.job.id))).map((r) => r.text);
     expect(theirs).toEqual(own);
@@ -108,7 +108,7 @@ describe("cancellation, backup offers and watch alerts", () => {
     ] as const) {
       const own = await lines(who);
       expect(own).toEqual(expect.arrayContaining([...expected]));
-      expect(own.some((t) => /^You\b|\byour\b/.test(t))).toBe(false);
+      expect(own.some((t) => /(?:^You\b)|(?:\byour\b)/.test(t))).toBe(false);
     }
   });
 

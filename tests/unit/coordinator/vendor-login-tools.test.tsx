@@ -21,7 +21,9 @@ const login = { userId: "u-1", name: "Pat Rivera", email: "pat@example.test", ac
 const base = { vendorId: "v-1", login, labelledBy: "vendor-login-u-1", canChangeEmail: false, hasPassword: false, vendorActive: true };
 
 type Mounted = ReturnType<typeof mount>;
-const confirmGroup = (s: Mounted) => s.elements().find((e) => e.props.role === "group" && typeof e.props["aria-label"] === "string" && String(e.props["aria-label"]).startsWith("Confirm"));
+// The confirm step is a fieldset named by its legend (the only one on screen while it is open).
+const confirmGroup = (s: Mounted) => s.elements().find((e) => e.type === "fieldset");
+const confirmName = (s: Mounted) => textOf(s.elements().find((e) => e.type === "legend")?.props.children);
 const button = (s: Mounted, label: string) => s.elements().find((e) => textOf(e.props.children).trim() === label && "onClick" in e.props);
 function type(s: Mounted, value: string) {
   const el = s.elements().find((e) => (e.type as { name?: string }).name === "Input" || e.type === "input");
@@ -64,14 +66,15 @@ describe("a vendor login's confirm step", () => {
     const s = mount(VendorLoginTools, base, ["Confirm", "FormField"]);
     s.click("Resend invite");
     const g = confirmGroup(s);
-    expect(g?.props["aria-label"]).toBe("Confirm sending Pat Rivera a new invite");
+    expect(confirmName(s)).toBe("Confirm sending Pat Rivera a new invite");
     expect(g?.props.tabIndex).toBe(-1);
 
     const t = mount(VendorLoginTools, base, ["Confirm", "FormField"]);
     t.click("Turn off");
     type(t, "Left the company");
     t.submit();
-    expect(confirmGroup(t)?.props["aria-label"]).toBe("Confirm turning off Pat Rivera's login");
+    expect(confirmGroup(t)).toBeDefined();
+    expect(confirmName(t)).toBe("Confirm turning off Pat Rivera's login");
   });
 
   test("Back is disabled while the change runs", () => {

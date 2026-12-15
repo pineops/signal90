@@ -45,7 +45,8 @@ export function EmailChangeForm({
     );
   if (confirming)
     return (
-      <div role="group" aria-label="Confirm the new email" className="flex flex-col gap-2 rounded-md border border-line p-3">
+      <fieldset className="flex min-w-0 flex-col gap-2 rounded-md border border-line p-3">
+        <legend className="sr-only">Confirm the new email</legend>
         <p className="m-0 text-sm">
           Change {name}&apos;s sign-in email from {email} to {value.trim().toLowerCase()}? {outcome(hasPassword, sendInvite)}
         </p>
@@ -57,7 +58,7 @@ export function EmailChangeForm({
             Back
           </Button>
         </div>
-      </div>
+      </fieldset>
     );
   return (
     <form
