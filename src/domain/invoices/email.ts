@@ -70,14 +70,15 @@ async function alertSettingsIncomplete(problem: SettingsProblem): Promise<void> 
  */
 export async function queueInvoiceResend(tx: Tx, invoiceId: string, to: string[], opts: { noW9?: true; w9ReadBy?: string } = {}): Promise<void> {
   const [row] = await tx
-    .select({ vendorName: vendors.name, billingEmails: vendors.billingEmails })
+    .select({ vendorName: vendors.name, billingEmails: vendors.billingEmails, sentAt: invoices.sentAt })
     .from(invoices)
     .innerJoin(vendors, eq(vendors.id, invoices.vendorId))
     .where(eq(invoices.id, invoiceId));
   if (!row) throw new NotFoundError("Invoice not found.");
   await assertInvoiceEmailReady(tx, row);
   await tx.update(invoices).set({ emailStatus: "queued" }).where(eq(invoices.id, invoiceId));
-  await queueInvoiceJob(tx, invoiceId, { to, ...opts });
+  // Bound to this send: once a failed batch clears the sent date and a later send sets a new one, it goes no more.
+  await queueInvoiceJob(tx, invoiceId, { to, ...opts, ...(row.sentAt ? { sentFor: row.sentAt.toISOString() } : {}) });
 }
 
 export const W9_UNCONFIRMED = "A W-9 can now go with this invoice. Reload the page to confirm sending it.";
@@ -229,6 +230,16 @@ async function markSent(invoiceId: string, w9SentAt: Date | null): Promise<void>
 }
 
 /**
+ * Whether a resend still belongs to the invoice's send. It was queued while the invoice had sent date `sentFor`; a
+ * failed batch clears the date and a later send sets a new one, and either ends it. A resend queued before the job
+ * carried the date (no `sentFor`) goes while the invoice still counts as sent.
+ */
+function resendBelongs(sentAt: Date | null, sentFor: string | undefined): boolean {
+  if (sentAt === null) return false;
+  return sentFor === undefined || sentAt.getTime() === new Date(sentFor).getTime();
+}
+
+/**
  * Worker side of an invoice email job. Sends, then marks the invoice sent. A transient failure
  * rethrows so the queue retries (the invoice stays queued) until `finalAttempt`, when the invoice is
  * marked failed and the payee, coordinators and admins are alerted with a plain summary (the detailed
@@ -236,7 +247,10 @@ async function markSent(invoiceId: string, w9SentAt: Date | null): Promise<void>
  * so it fails at once without retrying. Once the send succeeds the job never throws, so the queue
  * cannot repeat it.
  */
-export async function deliverInvoiceEmail(invoiceId: string, o: { finalAttempt: boolean; storage?: Storage; to?: string[]; noW9?: boolean; w9ReadBy?: string; revision?: number }): Promise<void> {
+export async function deliverInvoiceEmail(
+  invoiceId: string,
+  o: { finalAttempt: boolean; storage?: Storage; to?: string[]; noW9?: boolean; w9ReadBy?: string; revision?: number; sentFor?: string },
+): Promise<void> {
   // Set once the provider accepted the email: a failure after that (the hold's transaction not closing) is not a
   // failed send, and must not make the queue send it again.
   let delivered = false;
@@ -253,10 +267,10 @@ export async function deliverInvoiceEmail(invoiceId: string, o: { finalAttempt: 
         .where(eq(invoices.id, invoiceId))
         .for("share");
       // A queued job for an invoice sent back in the meantime must not email it. A resend (`to`) goes even though
-      // the invoice was sent before, but only while it still counts as sent: one whose batch failed, and that was then
-      // taken out of the send, is not resent. A job queued for an older revision is skipped: the revision's own job sends it.
+      // the invoice was sent before, but only with the send it was asked for (resendBelongs). A job queued for an older
+      // revision is skipped: the revision's own job sends it.
       if (!inv || (inv.s === "sent" && !o.to) || inv.status === "returned") return false;
-      if (o.to && inv.sentAt === null) return false;
+      if (o.to && !resendBelongs(inv.sentAt, o.sentFor)) return false;
       if (o.revision !== undefined && o.revision !== inv.revision) return false;
       await refuseWhilePaused(tx);
       const { withW9, ...built } = await buildInvoiceMessage(tx, invoiceId, o.storage, { noW9: o.noW9, w9ReadBy: o.w9ReadBy, reads });

@@ -11,6 +11,7 @@ import { billAssignment } from "@/domain/billing/bill";
 import { staffInvoice } from "@/domain/coordinator/views";
 import { ForbiddenError, RuleViolation, ValidationError } from "@/domain/errors";
 import { deliverInvoiceBatchEmail, listInvoiceBatches, sendInvoiceBatch } from "@/domain/invoices/batch";
+import { deliverInvoiceEmail } from "@/domain/invoices/email";
 import { approveInvoice, editInvoice, listInvoicesForReview, resendInvoice, sendApprovedInvoice, sendBackInvoice, takeOutOfSend } from "@/domain/invoices/review";
 import { coordinatorCloseInvoice } from "@/domain/billing/payments";
 import { updateSettings } from "@/domain/settings/settings";
@@ -173,6 +174,68 @@ describe("taking a queued invoice out of the send", () => {
     await drain();
     expect(mail.sent).toHaveLength(1);
     expect(await row(inv.id)).toMatchObject({ status: "paid", emailStatus: "sent" });
+  });
+
+  /** Emails that are not a batch (a batch carries its summary PDF): the single-invoice sends and resends. */
+  const singles = () => mail.sent.filter((m) => !m.attachments?.some((f) => f.filename.startsWith("Invoice summary")));
+  const LATER = new Date(FRIDAY.getTime() + 3_600_000);
+
+  /**
+   * A resend queued for a batch that then failed; the invoice is taken out and queued again (approved again, or its paid
+   * version sent), and a new batch takes it, setting a new sent date, before the old resend's job runs.
+   */
+  async function sentAgainWithOldResendPending(paid: boolean) {
+    const { db } = get();
+    const inv = await requeuedWithResendPending(paid);
+    await takeOut(fx.coord, inv.id);
+    if (paid) await db.transaction((tx) => sendApprovedInvoice(fx.coord, tx, inv.id, FRIDAY));
+    else await db.transaction((tx) => approveInvoice(fx.coord, tx, inv.id, FRIDAY, { send: true }));
+    const batch = await db.transaction((tx) => sendInvoiceBatch(fx.coord, tx, fx.vendorId, SEND, LATER));
+    expect((await row(inv.id)).sentAt?.getTime()).toBe(LATER.getTime());
+    return { inv, batch };
+  }
+
+  for (const paid of [false, true]) {
+    const which = paid ? "a paid" : "an unpaid";
+
+    test(`a resend queued for ${which} invoice's failed batch sends nothing once a new batch has sent it; a new resend does`, async () => {
+      const { db } = get();
+      const { inv } = await sentAgainWithOldResendPending(paid);
+      await drain();
+      expect(singles()).toHaveLength(0);
+      expect(mail.sent).toHaveLength(1);
+      // A resend asked for now goes.
+      await db.transaction((tx) => resendInvoice(fx.coord, tx, inv.id, {}, LATER));
+      await drain();
+      expect(singles()).toHaveLength(1);
+      expect(singles()[0].attachments?.some((f) => f.filename.endsWith(".pdf"))).toBe(true);
+    });
+
+    test(`a resend queued for ${which} invoice's failed batch sends nothing when the new batch fails too`, async () => {
+      const { batch } = await sentAgainWithOldResendPending(paid);
+      setEmailSender({ send: () => Promise.reject(new Error("554 relay rejected")) });
+      await expect(deliverInvoiceBatchEmail(batch.batchId, { finalAttempt: true })).rejects.toThrow("554");
+      setEmailSender(mail);
+      await drain();
+      expect(mail.sent).toHaveLength(0);
+    });
+  }
+
+  test("a resend queued before resends carried their send (no sent date in the job) goes while the invoice counts as sent", async () => {
+    const { inv } = await queued();
+    await sendBatch();
+    await drain();
+    mail.clear();
+    const oldJob = { finalAttempt: true, to: ["ap@vendor.example"] };
+    await deliverInvoiceEmail(inv.id, oldJob);
+    expect(singles()).toHaveLength(1);
+    // Not once a failed batch has put it back in the queue.
+    mail.clear();
+    const back = await requeuedWithResendPending(false);
+    await drain();
+    mail.clear();
+    await deliverInvoiceEmail(back.id, oldJob);
+    expect(mail.sent).toHaveLength(0);
   });
 
   test("refused for an invoice not queued: in review, approved unsent, already sent, or paid and not queued", async () => {
