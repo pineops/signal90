@@ -32,6 +32,20 @@ If a coordinator sends back an invoice you marked **Paid at the detail** before 
 
 > On the night clocks fall back, 1:00 to 1:59 AM happens twice, so a start or end in that hour cannot be billed. Enter 2:00 AM or later (or 12:59 AM or earlier) and say why in the reason.
 
+## If you did not work it
+
+If you signed up for a detail but did not work it, such as when you were sick or another deputy covered it, do not bill it. Tell the coordinator from its bill page instead. You can do this once the detail has started. It is not offered once a coordinator has sent your invoice for the detail back to you; then ask a coordinator to mark the no-show.
+
+1. Open the bill page. From **Billing**, choose **Review and send invoice** on the detail. While the detail is still going on, open the detail and choose **Didn't work this detail?** under **Your sign-up**.
+2. Under **Didn't work this detail?**, write the **Note for the coordinator**. Say why, such as sick or who covered it.
+3. Choose **I didn't work it**. The card reads "This records a no-show. Only a coordinator can undo it." Choose **Record no-show** to record it, or **Back** to keep it as it is.
+
+   ![Didn't work this detail, with the confirm step open](../images/deputy/14-billing-a-detail-5-phone.webp)
+
+It is recorded as a no-show, and it counts the same as a no-show a coordinator marks. The detail leaves **To bill**, the billing reminders for it stop, and a lock it caused lifts at once. The coordinators get an alert with your note.
+
+You cannot undo it yourself. If it was a mistake, ask a coordinator. If a coordinator undoes it, you get an alert, "Your no-show on #(detail number) was undone", and once the detail has ended you can bill it as usual, unless it was written off. If the vendor's payment hold locks the detail, billing waits until the hold ends.
+
 ## Notes for future deputies
 
 Once a detail you are signed up for has started, you can leave a note for the next deputies, such as parking, check-in or what to bring.

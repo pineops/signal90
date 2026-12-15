@@ -28,7 +28,7 @@ function moveStatement(): string {
 const staffGroupsOf = (type: CatalogKey) => STAFF_GROUPS.filter((g) => CATALOG[type].groups.includes(g));
 
 /** Types added after migration 0069: no stored switch for them existed to move. */
-const AFTER_0069: ReadonlySet<CatalogKey> = new Set<CatalogKey>(["auth.email_changed"]);
+const AFTER_0069: ReadonlySet<CatalogKey> = new Set<CatalogKey>(["auth.email_changed", "assignment.not_worked_reported"]);
 
 type Channels = Record<string, Record<string, Record<string, boolean>>>;
 

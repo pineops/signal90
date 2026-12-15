@@ -6,7 +6,8 @@ const state = { slots: [] as unknown[], at: 0 };
 
 /**
  * A stand-in for "react" in node tests with no DOM: useState keeps its values between passes of `mount`, refs are
- * plain objects and effects do nothing. Use as `vi.mock("react", async () => (await import("./mini-render")).reactMock())`.
+ * plain objects, effects do nothing and a context reads as its default.
+ * Use as `vi.mock("react", async () => (await import("./mini-render")).reactMock())`.
  */
 export async function reactMock() {
   const actual = await vi.importActual<typeof import("react")>("react");
@@ -23,6 +24,8 @@ export async function reactMock() {
     useRef: (v: unknown) => ({ current: v ?? null }),
     useEffect: () => undefined,
     useId: () => ":r0:",
+    // No providers here: a context reads as its default value (React keeps it on the context object).
+    useContext: (context: { _currentValue?: unknown }) => context._currentValue,
   };
   return { ...stub, default: stub };
 }

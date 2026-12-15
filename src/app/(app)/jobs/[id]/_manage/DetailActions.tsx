@@ -27,6 +27,7 @@ import {
   saveSafetyAction,
   setConfidentialAction,
   editDetailAction,
+  undoNoShowAction,
   waiveLateCancelAction,
 } from "../../../coordinate/_coordinator/actions";
 import { DuplicateNotice } from "../../../coordinate/_coordinator/DuplicateNotice";
@@ -616,6 +617,43 @@ export function RosterRowActions({ assignmentId, jobId, userId, name, status, st
         </Button>
       ) : null}
     </div>
+  );
+}
+
+/** Undo no-show on a no-show row: why, then the person is signed up again and told. */
+export function UndoNoShow({ assignmentId, name }: Readonly<{ assignmentId: string; name: string }>) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const { run, busy } = useCoordAction();
+  const { panelRef, triggerRef } = usePanelFocus<HTMLFormElement>(open);
+  if (!open)
+    return (
+      <Button ref={triggerRef} size="sm" variant="secondary" onClick={() => setOpen(true)} aria-label={`Undo no-show, ${name}`}>
+        Undo no-show
+      </Button>
+    );
+  return (
+    <form
+      ref={panelRef}
+      tabIndex={-1}
+      className="flex min-w-60 flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => undoNoShowAction({ assignmentId, reason: text }));
+      }}
+    >
+      <FormField label={`Why undo the no-show for ${name}`}>
+        <Input value={text} onChange={(e) => setText(e.target.value)} required maxLength={500} />
+      </FormField>
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" busy={busy}>
+          Undo no-show
+        </Button>
+        <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(false)}>
+          Back
+        </Button>
+      </div>
+    </form>
   );
 }
 

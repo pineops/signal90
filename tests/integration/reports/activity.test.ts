@@ -8,6 +8,7 @@ import type { Actor } from "@/domain/actor";
 import { offerSpot } from "@/domain/assignments/giveaway";
 import { signUp } from "@/domain/assignments/signup";
 import { markNoShow, removePerson } from "@/domain/assignments/coordinator";
+import { reportNotWorked } from "@/domain/assignments/no-show";
 import { ForbiddenError } from "@/domain/errors";
 import { cancelJob } from "@/domain/jobs/jobs";
 import { exportReport, runReport, type ReportSpec } from "@/domain/reports/engine";
@@ -15,6 +16,7 @@ import { listSavedReports, saveReport } from "@/domain/reports/saved";
 import { agencyInstant } from "@/domain/time/agency-time";
 import { HOUR, legacyCancel, setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
+import { activityRows, leaders } from "@/app/(app)/coordinate/reports/activity/model";
 
 const FROM = agencyInstant(2035, 1, 1, 0, 0);
 const TO = agencyInstant(2035, 12, 31, 23, 59);
@@ -144,5 +146,26 @@ describe("personnel activity report", () => {
     const saved = await fx.run((tx) => saveReport(fx.coord, tx, "Activity this year", { ...spec(), from: undefined, to: undefined }));
     const mine = await fx.run((tx) => listSavedReports(fx.coord, tx));
     expect(mine.find((s) => s.id === saved.id)?.spec).toMatchObject({ dataset: "activity", groupBy: ["deputy"] });
+  });
+
+  test("a self-reported no-show counts as a no-show, the same as a coordinator's", async () => {
+    const { db } = get();
+    const marked = await fx.person("Deputy Sheriff");
+    const reported = await fx.person("Deputy Sheriff");
+    await db.update(users).set({ name: "Emery Act" }).where(eq(users.id, marked.userId));
+    await db.update(users).set({ name: "Finley Act" }).where(eq(users.id, reported.userId));
+    for (const who of [marked, reported]) {
+      const { job, positionId } = await fx.mkJob();
+      const t0 = new Date(job.startAt.getTime() - 48 * HOUR);
+      const asg = await fx.run((tx) => signUp(who, tx, positionId, { warningVersion: 1, now: t0 }));
+      const later = new Date(job.endAt.getTime() + HOUR);
+      if (who === marked) await fx.run((tx) => markNoShow(fx.coord, tx, asg.id, "Did not arrive", later));
+      else await fx.run((tx) => reportNotWorked(who, tx, asg.id, "Sick, called the office at 6 AM", later));
+    }
+    const r = await fx.run((tx) => runReport(fx.coord, tx, spec()));
+    const noShows = MEASURES.indexOf("no_shows");
+    expect(byName(r)["Emery Act"][noShows]).toBe(1);
+    expect(byName(r)["Finley Act"][noShows]).toBe(1);
+    expect(leaders(activityRows(r), "no_shows").map((row) => row.name)).toEqual(expect.arrayContaining(["Emery Act", "Finley Act"]));
   });
 });

@@ -91,7 +91,7 @@ describe("unscoped actions by role", () => {
 });
 
 describe("owner-scoped actions", () => {
-  const ownerScoped: Action[] = ["w9.read", "w9.uploadOwn", "invoice.billOwn", "invoice.markPaidOwn", "assignment.cancelOwn", "earnings.read"];
+  const ownerScoped: Action[] = ["w9.read", "w9.uploadOwn", "invoice.billOwn", "invoice.markPaidOwn", "assignment.cancelOwn", "assignment.reportNotWorked", "earnings.read"];
   test.each(ownerScoped)("%s: owner, staff only", (action) => {
     expect(can(personnel, action, { ownerUserId: personnel.userId })).toBe(true);
     expect(can(personnel, action, { ownerUserId: "someone-else" })).toBe(false);
@@ -256,7 +256,7 @@ describe("coverage", () => {
   test("every Action is covered by a table above", () => {
     const covered = new Set<string>([
       ...unscoped.map((r) => r[0]),
-      "w9.read", "w9.uploadOwn", "invoice.billOwn", "invoice.markPaidOwn", "assignment.cancelOwn", "earnings.read", "planning.manageOwn", "profile.updateOwn",
+      "w9.read", "w9.uploadOwn", "invoice.billOwn", "invoice.markPaidOwn", "assignment.cancelOwn", "assignment.reportNotWorked", "earnings.read", "planning.manageOwn", "profile.updateOwn",
       "job.read", "vendor.read", "vendorLocation.manageOwn", "vendorContact.manage", "invoice.vendorMarkPaid",
       "vendorRequest.submit", "vendorJob.view", "vendorJob.edit", "vendorJob.cancel", "job.document",
     ]);

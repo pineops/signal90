@@ -116,7 +116,8 @@ export type CalEntry = {
 const MAX_CAL_ENTRIES = 2000;
 
 const LIVE = ["pending_short", "signed_up", "backup", "billed", "paid", "late_canceled", "no_show"] as const;
-const FILLING = new Set(["signed_up", "pending_short", "billed", "paid", "no_show"]);
+/** The sign-ups that fill a spot. A no-show fills none (owner 2026-12-15); LIVE keeps it for the person's own entry. */
+const FILLING = new Set(["signed_up", "pending_short", "billed", "paid"]);
 
 /** Staff see every canceled detail; of personnel, only a vendor manager, for their own vendors (owner decisions 2026-12-10). */
 const seesCanceled = (a: Actor, vendorId: string) => isStaff(a.role) || (a.managedVendorIds ?? []).includes(vendorId);

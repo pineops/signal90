@@ -21,6 +21,7 @@ const WORK_ALERTS: PersonalAlertType[] = [
   { type: "job.safety_changed", label: "Officer safety information changes" },
   { type: "assignment.assigned", label: "A coordinator assigns you" },
   { type: "assignment.removed", label: "A coordinator removes you" },
+  { type: "assignment.no_show_undone", label: "A coordinator undoes a no-show" },
   { type: "signup.short_confirmed", label: "A shorter shift is confirmed" },
   { type: "signup.short_declined", label: "A shorter shift is declined" },
   { type: "billing.ready", label: "A detail is ready to bill" },

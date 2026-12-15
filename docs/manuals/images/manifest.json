@@ -276,7 +276,7 @@
       "file": "coordinator-admin/15-no-shows-and-suspensions-1-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/jobs/178",
+      "path": "/jobs/174",
       "size": "desktop",
       "width": 828,
       "height": 288
@@ -285,10 +285,19 @@
       "file": "coordinator-admin/15-no-shows-and-suspensions-2-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/admin/users/01a24c49-4631-7949-ad15-4d89b6c733a6",
+      "path": "/admin/users/01a27a1c-6d60-7c36-9af2-30d7646f0df2",
       "size": "desktop",
       "width": 1280,
       "height": 800
+    },
+    {
+      "file": "coordinator-admin/15-no-shows-and-suspensions-3-desktop.webp",
+      "source": "staging",
+      "role": "coordinator",
+      "path": "/jobs/172",
+      "size": "desktop",
+      "width": 828,
+      "height": 408
     },
     {
       "file": "coordinator-admin/16-vendors-and-payment-holds-1-desktop.webp",
@@ -1248,7 +1257,7 @@
       "file": "deputy/14-billing-a-detail-2-desktop.webp",
       "source": "staging",
       "role": "deputy",
-      "path": "/billing/bill/01a25826-753a-7f8a-9808-7068e1a55a61",
+      "path": "/billing/bill/01a27a1c-6d6f-78b9-8246-92cd9e103c87",
       "size": "desktop",
       "width": 1280,
       "height": 800
@@ -1257,7 +1266,7 @@
       "file": "deputy/14-billing-a-detail-2-phone.webp",
       "source": "staging",
       "role": "deputy",
-      "path": "/billing/bill/01a25826-753a-7f8a-9808-7068e1a55a61",
+      "path": "/billing/bill/01a27a1c-6d6f-78b9-8246-92cd9e103c87",
       "size": "phone",
       "width": 780,
       "height": 1688
@@ -1266,7 +1275,7 @@
       "file": "deputy/14-billing-a-detail-3-desktop.webp",
       "source": "staging",
       "role": "deputy",
-      "path": "/billing/bill/01a25826-753a-7f8a-9808-7068e1a55a61",
+      "path": "/billing/bill/01a27a1c-6d6f-78b9-8246-92cd9e103c87",
       "size": "desktop",
       "width": 1280,
       "height": 800
@@ -1275,7 +1284,7 @@
       "file": "deputy/14-billing-a-detail-3-phone.webp",
       "source": "staging",
       "role": "deputy",
-      "path": "/billing/bill/01a25826-753a-7f8a-9808-7068e1a55a61",
+      "path": "/billing/bill/01a27a1c-6d6f-78b9-8246-92cd9e103c87",
       "size": "phone",
       "width": 780,
       "height": 1688
@@ -1297,6 +1306,24 @@
       "size": "phone",
       "width": 780,
       "height": 1688
+    },
+    {
+      "file": "deputy/14-billing-a-detail-5-desktop.webp",
+      "source": "staging",
+      "role": "deputy",
+      "path": "/billing/bill/01a27a1c-6d6f-78b9-8246-92cd9e103c87",
+      "size": "desktop",
+      "width": 640,
+      "height": 351
+    },
+    {
+      "file": "deputy/14-billing-a-detail-5-phone.webp",
+      "source": "staging",
+      "role": "deputy",
+      "path": "/billing/bill/01a27a1c-6d6f-78b9-8246-92cd9e103c87",
+      "size": "phone",
+      "width": 700,
+      "height": 754
     },
     {
       "file": "deputy/15-late-cancel-pay-1-desktop.webp",
@@ -1403,8 +1430,8 @@
       "role": "deputy",
       "path": "/jobs/184",
       "size": "phone",
-      "width": 730,
-      "height": 998
+      "width": 700,
+      "height": 1000
     },
     {
       "file": "deputy/19-earnings-and-tax-summary-1-desktop.webp",
