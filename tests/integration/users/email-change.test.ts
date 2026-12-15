@@ -118,6 +118,23 @@ describe("staff change an account's sign-in email", () => {
     expect(await emailOf(other.id)).toBe(other.email);
   });
 
+  test("refuses a turned-off account, a vendor login included, with or without an invite, and changes nothing", async () => {
+    const { db } = get();
+    for (const role of ["personnel", "vendor"] as const) {
+      const off = await person(role, { active: false });
+      await db.insert(pushSubscriptions).values({ userId: off.id, endpoint: `https://push.example.test/ec-off-${seq++}`, keys });
+      for (const sendInvite of [false, true]) {
+        await expect(run((tx) => changeUserEmail(coord, tx, off.id, { email: fresh(), sendInvite })), `${role}, invite ${sendInvite}`).rejects.toThrow(
+          "This account is turned off. Turn it on before changing its sign-in email.",
+        );
+      }
+      expect(await emailOf(off.id)).toBe(off.email);
+      expect(await get().db.select().from(invites).where(eq(invites.userId, off.id))).toEqual([]);
+      expect(await pushOf(off.id)).toBe(1);
+      expect(await get().db.select().from(auditLog).where(and(eq(auditLog.action, "user.email_change"), eq(auditLog.entityId, off.id)))).toEqual([]);
+    }
+  });
+
   test("expires the open invites: an invite sent before the change no longer works", async () => {
     const deputy = await person("personnel");
     await run((tx) => createInvite(coord, tx, deputy.id));
@@ -294,7 +311,10 @@ describe("staff change an account's sign-in email", () => {
     const deputy = await person("personnel");
     await openSession(deputy.id);
     const results = await race(deputy.id, holdRow(deputy.id), () => run((tx) => deactivateUser(admin, tx, deputy.id, { reason: "Left the agency", lastDay: "2026-01-02" })));
-    expect(results).toEqual(["done", "done"]);
+    // The deactivation goes first; the change then finds the account turned off and is refused, not deadlocked.
+    expect(results[0]).toBe("done");
+    expect(results[1]).toBeInstanceOf(ValidationError);
+    expect((results[1] as Error).message).toBe("This account is turned off. Turn it on before changing its sign-in email.");
   });
 
   test("staff signing the person out everywhere at the same moment never deadlocks with the change", async () => {

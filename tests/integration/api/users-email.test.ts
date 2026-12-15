@@ -64,4 +64,14 @@ describe("POST /api/v1/users/{id}/email", () => {
     expect((await res.json()).error.code).toBe("validation");
     expect(await emailOf(d.id)).toBe(d.email);
   });
+
+  test("a turned-off account is refused as a validation error, and nothing changes", async () => {
+    const off = (await makeUser(get().db, "personnel", `ue-off-${seq++}@example.test`, { active: false })).row;
+    for (const sendInvite of [false, true]) {
+      const res = await post(coordToken, off.id, { email: `ue-off-new-${seq++}@example.test`, sendInvite });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("validation");
+    }
+    expect(await emailOf(off.id)).toBe(off.email);
+  });
 });

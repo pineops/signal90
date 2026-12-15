@@ -18,6 +18,7 @@ import type { User } from "./users";
 const OWN_EMAIL = "You cannot change your own sign-in email. Ask another coordinator or an admin.";
 const ADMIN_EMAIL = "Only admins can change an admin's sign-in email.";
 const EMAIL_CHANGERS = "Only coordinators and admins can change a sign-in email.";
+const TURNED_OFF = "This account is turned off. Turn it on before changing its sign-in email.";
 
 /**
  * Whether `actor` may change the sign-in email of `target` (owner decision 2026-12-14): admins any account, coordinators
@@ -88,13 +89,14 @@ async function checkedEmail(tx: Tx, before: User, raw: string): Promise<string> 
  * to the old address, every sign-in session of the account ends, no device stays trusted and push alerts stop on every
  * device (each turns push on again after signing in). Someone who never set a password gets a new invite at the new
  * address when `sendInvite` is set; someone with a password is told at both addresses, keeps the password and signs in
- * again with the new address.
+ * again with the new address. Refused for a turned-off account.
  */
 export async function changeUserEmail(actor: Actor, tx: Tx, userId: string, input: { email: string; sendInvite: boolean }): Promise<User> {
   assertCan(actor, "user.manage");
   const now = new Date();
   const before = await lockForEmailChange(tx, actor.userId, userId, now);
   assertMayChangeEmail(actor, before);
+  if (!before.active) throw new ValidationError(TURNED_OFF);
   const email = await checkedEmail(tx, before, input.email);
 
   const [after] = await tx.update(users).set({ email }).where(eq(users.id, userId)).returning();
