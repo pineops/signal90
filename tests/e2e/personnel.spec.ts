@@ -300,6 +300,9 @@ test("the deputy-only filters sit in the shared panel and are remembered for tha
 test("Only details I'm eligible for hides a detail the deputy's rank cannot fill, and Position type narrows the list", async ({ page, context }) => {
   await signInAs(context, "deputy");
   await page.setViewportSize(DESKTOP);
+  const quick = page.getByRole("navigation", { name: "Quick filters" }).getByRole("link", { name: "Only details I'm eligible for" });
+  await page.goto("/home");
+  await expect(quick).toBeVisible();
   await page.goto("/jobs?f=1");
   const panel = page.getByRole("complementary", { name: "Filters" });
   const dispatch = page.getByRole("link", { name: new RegExp(FIXTURE.dispatchJob) });
@@ -325,6 +328,17 @@ test("Only details I'm eligible for hides a detail the deputy's rank cannot fill
   await expect(page.getByRole("link", { name: new RegExp(FIXTURE.flexJob) })).toBeVisible();
   await expect(open).toHaveCount(0);
   await expect(dispatch).toHaveCount(0);
+
+  // Coordinators do not get the box, and a link that asks for it is ignored.
+  await context.clearCookies();
+  await signInAs(context, "coordinator");
+  await page.goto("/jobs?workable=1");
+  await expect(page.getByRole("heading", { level: 1, name: "Details" })).toBeVisible();
+  await expect(panel.getByRole("checkbox", { name: /^Only details I'm eligible for/ })).toHaveCount(0);
+  await expect(dispatch).toBeVisible();
+  await page.goto("/home");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(quick).toHaveCount(0);
 });
 
 test("vendors are sent to their own pages and coordinators get the staff invoice view", async ({ page, context }) => {

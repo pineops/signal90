@@ -51,13 +51,16 @@ export function filtersFromParams(p: Params): DetailFilters {
 /**
  * The filters a view shows: the address bar's when it carries any (or `f=1`, an explicit choice such as Reset),
  * else the person's remembered filters, else none; "My details only" falls back to the person's last choice. A
- * view without the deputy-only filters (`personal` false) never applies or counts them.
+ * view without the deputy-only filters (`personal` false) never applies or counts them. "Only details I'm eligible
+ * for" (`workable`) is only for people who act as a deputy on their own record (`deputy`); anyone else's saved or
+ * linked choice is ignored.
  */
-export function resolveFilters(p: Params, prefs: FilterPrefs, view: { personal: boolean }): DetailFilters {
+export function resolveFilters(p: Params, prefs: FilterPrefs, view: { personal: boolean; deputy: boolean }): DetailFilters {
   const explicit = one(p.f) === "1" || KEYS.some((k) => p[k] !== undefined && one(p[k]) !== "");
   let f: DetailFilters;
   if (explicit) f = filtersFromParams(p);
   else f = { ...(prefs.remember && prefs.filters ? prefs.filters : { ...NO_FILTERS, mine: prefs.mine }), ...prefs.personal };
+  if (!view.deputy) f = { ...f, workable: false };
   return view.personal ? f : sharedOnly(f);
 }
 

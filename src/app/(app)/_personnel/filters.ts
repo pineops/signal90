@@ -68,8 +68,12 @@ export async function filteredJobs(actor: Actor, tx: Tx, f: ListFilters, now: Da
   return { cards, hiddenNotEligible, hiddenVendors, truncated };
 }
 
-/** What "Only details I'm eligible for" uses, in words: always the person's rank and flags, then their schedule and calendar. */
-export function scheduleNoteFor(schedule: { active: boolean; kind: string; bufferMinutes: number } | null, calendar: boolean): string {
+/**
+ * What "Only details I'm eligible for" uses, in words: always the person's rank and flags, then their schedule and
+ * calendar. Without a rank no position fits, so it says that instead.
+ */
+export function scheduleNoteFor(schedule: { active: boolean; kind: string; bufferMinutes: number } | null, calendar: boolean, hasRank: boolean): string {
+  if (!hasRank) return "You have no rank on file, so no detail fits. Ask a coordinator to set it.";
   const parts: string[] = ["your rank and flags"];
   if (schedule?.active) parts.push(`your ${schedule.kind === "weekly" ? "weekly" : "rotation"} schedule`);
   if (calendar) parts.push("your calendar");

@@ -56,7 +56,7 @@ const SORTS: Array<[DetailFilters["sort"], string]> = [
  * Every view shows the same filters and they travel in the address between views; Sort by applies to the List only.
  * Apply and Reset change only the viewer's own view; Remember keeps one set for them alone, for every view.
  */
-export function FilterPanel({ path, keep, filters, options, remember, active, staff, scheduleNote, sort = false }: Readonly<{ path: string; keep: Record<string, string>; filters: DetailFilters; options: FilterOptions; remember: boolean; active: number; staff: boolean; scheduleNote: string; sort?: boolean }>) {
+export function FilterPanel({ path, keep, filters, options, remember, active, staff, deputy, scheduleNote, sort = false }: Readonly<{ path: string; keep: Record<string, string>; filters: DetailFilters; options: FilterOptions; remember: boolean; active: number; staff: boolean; deputy: boolean; scheduleNote: string; sort?: boolean }>) {
   const [open, setOpen] = useState(false);
   return (
     <aside aria-label="Filters" className="flex flex-col gap-2">
@@ -95,12 +95,15 @@ export function FilterPanel({ path, keep, filters, options, remember, active, st
               <label className="flex min-h-10 items-center gap-2 text-sm pointer-coarse:min-h-11">
                 <input type="checkbox" name="flex" value="1" defaultChecked={filters.flex} className={box} />Flexible times
               </label>
-              <label className="flex min-h-10 items-start gap-2 py-1.5 text-sm pointer-coarse:min-h-11">
-                <input type="checkbox" name="workable" value="1" defaultChecked={filters.workable} className={`${box} mt-0.5`} />
-                <span className="flex flex-col">
-                  Only details I&apos;m eligible for<span className="text-xs text-muted">{scheduleNote}</span>
-                </span>
-              </label>
+              {/* Only for people who act as a deputy on their own record (personnel, assistant coordinators). */}
+              {deputy ? (
+                <label className="flex min-h-10 items-start gap-2 py-1.5 text-sm pointer-coarse:min-h-11">
+                  <input type="checkbox" name="workable" value="1" defaultChecked={filters.workable} className={`${box} mt-0.5`} />
+                  <span className="flex flex-col">
+                    Only details I&apos;m eligible for<span className="text-xs text-muted">{scheduleNote}</span>
+                  </span>
+                </label>
+              ) : null}
               </fieldset>
             {sort ? (
               <FormField label="Sort by">

@@ -10,6 +10,7 @@ import { setWorkSchedule } from "@/domain/planning/schedule";
 import { calendarEntries, detailCards, filterOptions, getFilterPrefs, listedDay, NO_FILTERS, saveFilterPrefs, saveViewFilters } from "@/domain/calendar/calendar";
 import { activeCount, filterParams, filtersFromParams, resolveFilters } from "@/app/(app)/_shared/detail-filters";
 import { scheduleNoteFor } from "@/app/(app)/_personnel/filters";
+import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { ForbiddenError } from "@/domain/errors";
 import { agencyInstant } from "@/domain/time/agency-time";
 import { makeUser } from "../users/helpers";
@@ -174,7 +175,7 @@ describe("agency calendar", () => {
 
     const saved = { ...NO_FILTERS, openOnly: true, flex: true, week: true, workable: true, sort: "total_pay" as const };
     await f.run((tx) => saveViewFilters(p, tx, { mine: false, remember: true, filters: saved, personal: true }));
-    expect(resolveFilters({}, await f.run((tx) => getFilterPrefs(p, tx)), { personal: true })).toEqual(saved);
+    expect(resolveFilters({}, await f.run((tx) => getFilterPrefs(p, tx)), { personal: true, deputy: true })).toEqual(saved);
   });
 
   test("the Calendar and Map apply the For you filters like the List: one filter set for every view", async () => {
@@ -282,23 +283,23 @@ describe("agency calendar", () => {
     await f.run((tx) => saveViewFilters(p, tx, { mine: false, remember: true, filters: { ...NO_FILTERS, q: "parade", openOnly: true, sort: "rate" }, personal: true }));
     let prefs = await f.run((tx) => getFilterPrefs(p, tx));
     // The Calendar shows the search but not the deputy-only filters, and does not count them.
-    const onCalendar = resolveFilters({}, prefs, { personal: false });
+    const onCalendar = resolveFilters({}, prefs, { personal: false, deputy: true });
     expect(onCalendar).toEqual({ ...NO_FILTERS, q: "parade" });
     expect(activeCount(onCalendar, false)).toBe(1);
-    const onJobs = resolveFilters({}, prefs, { personal: true });
+    const onJobs = resolveFilters({}, prefs, { personal: true, deputy: true });
     expect(onJobs).toEqual({ ...NO_FILTERS, q: "parade", openOnly: true, sort: "rate" });
     expect(activeCount(onJobs, true)).toBe(3);
     // Saving on the Calendar changes the search and leaves the deputy-only filters as they were.
     await f.run((tx) => saveViewFilters(p, tx, { mine: false, remember: true, filters: { ...NO_FILTERS, q: "fair" }, personal: false }));
     prefs = await f.run((tx) => getFilterPrefs(p, tx));
-    expect(resolveFilters({}, prefs, { personal: true })).toEqual({ ...NO_FILTERS, q: "fair", openOnly: true, sort: "rate" });
+    expect(resolveFilters({}, prefs, { personal: true, deputy: true })).toEqual({ ...NO_FILTERS, q: "fair", openOnly: true, sort: "rate" });
     // Turning Remember off on the Calendar keeps them too; Reset on /jobs clears them.
     await f.run((tx) => saveViewFilters(p, tx, { mine: false, remember: false, filters: NO_FILTERS, personal: false }));
     prefs = await f.run((tx) => getFilterPrefs(p, tx));
-    expect(resolveFilters({}, prefs, { personal: true })).toEqual({ ...NO_FILTERS, openOnly: true, sort: "rate" });
+    expect(resolveFilters({}, prefs, { personal: true, deputy: true })).toEqual({ ...NO_FILTERS, openOnly: true, sort: "rate" });
     await f.run((tx) => saveViewFilters(p, tx, { mine: false, remember: false, filters: NO_FILTERS, personal: true }));
     prefs = await f.run((tx) => getFilterPrefs(p, tx));
-    expect(resolveFilters({}, prefs, { personal: true })).toEqual(NO_FILTERS);
+    expect(resolveFilters({}, prefs, { personal: true, deputy: true })).toEqual(NO_FILTERS);
   });
 
   test("Only details I'm eligible for keeps details with a live position the person's rank and flags fit, the detail's overrides included", async () => {
@@ -318,26 +319,29 @@ describe("agency calendar", () => {
     // Its CSO position was removed (retired); the Deputy Sheriff one stays.
     const retired = await f.mkJob();
     await db.insert(jobPositions).values({ jobId: retired.job.id, positionTypeId: f.pos.CSO, count: 1, retiredAt: new Date() });
+    // Two live positions, Deputy Sheriff and CSO: the CSO one fits, so the detail stays.
+    const mixed = await f.mkJob();
+    await db.insert(jobPositions).values({ jobId: mixed.job.id, positionTypeId: f.pos.CSO, count: 1 });
     // No schedule and no calendar on file: the box works on eligibility alone.
     const p = await f.person("CSO");
     const base = { ...NO_FILTERS, vendorIds: [f.vendorId] };
     const list = async (workable: boolean) => f.run((tx) => detailCards(p, tx, range, { ...base, workable }, NOW));
     const cal = async (workable: boolean) => (await f.run((tx) => calendarEntries(p, tx, range, { ...base, workable }, NOW))).entries.map((e) => e.id);
 
-    const every = [deputyOnly, cso, widened, flagged, retired].map((j) => j.job.id);
+    const every = [deputyOnly, cso, widened, flagged, retired, mixed].map((j) => j.job.id);
     expect((await list(false)).cards.map((c) => c.id)).toEqual(every);
     expect(await cal(false)).toEqual(every);
     const ticked = await list(true);
-    expect(ticked.cards.map((c) => c.id)).toEqual([cso.job.id, widened.job.id]);
+    expect(ticked.cards.map((c) => c.id)).toEqual([cso.job.id, widened.job.id, mixed.job.id]);
     expect(ticked.hiddenNotEligible).toBe(3);
-    expect(await cal(true)).toEqual([cso.job.id, widened.job.id]);
+    expect(await cal(true)).toEqual([cso.job.id, widened.job.id, mixed.job.id]);
 
     // A revoked flag does not count; a held one admits the detail that requires it.
     await db.insert(userQualifications).values({ userId: p.userId, qualificationId: k9.id, revokedAt: new Date() });
-    expect(await cal(true)).toEqual([cso.job.id, widened.job.id]);
+    expect(await cal(true)).toEqual([cso.job.id, widened.job.id, mixed.job.id]);
     await db.insert(userQualifications).values({ userId: p.userId, qualificationId: k9.id });
-    expect((await list(true)).cards.map((c) => c.id)).toEqual([cso.job.id, widened.job.id, flagged.job.id]);
-    expect(await cal(true)).toEqual([cso.job.id, widened.job.id, flagged.job.id]);
+    expect((await list(true)).cards.map((c) => c.id)).toEqual([cso.job.id, widened.job.id, flagged.job.id, mixed.job.id]);
+    expect(await cal(true)).toEqual([cso.job.id, widened.job.id, flagged.job.id, mixed.job.id]);
   });
 
   test("Only details I'm eligible for keeps the schedule check, and a Flexible shift leaves that check as it was", async () => {
@@ -403,7 +407,7 @@ describe("agency calendar", () => {
 
     const p = await f.person();
     await f.run((tx) => saveViewFilters(p, tx, { mine: false, remember: true, filters: { ...NO_FILTERS, positionTypeIds: [f.pos.CSO] }, personal: false }));
-    expect(resolveFilters({}, await f.run((tx) => getFilterPrefs(p, tx)), { personal: false })).toEqual({ ...NO_FILTERS, positionTypeIds: [f.pos.CSO] });
+    expect(resolveFilters({}, await f.run((tx) => getFilterPrefs(p, tx)), { personal: false, deputy: true })).toEqual({ ...NO_FILTERS, positionTypeIds: [f.pos.CSO] });
 
     // Filters saved before Position type existed: none picked, and their "workable" is the eligibility box.
     const old = { vendorIds: [], vendorTypeIds: [], typeIds: [], locationIds: [], statuses: [], personId: null, jobNumber: null, q: "fair", mine: false, openOnly: false, week: false, flex: false, workable: false, sort: "date" };
@@ -411,13 +415,44 @@ describe("agency calendar", () => {
       .update(users)
       .set({ detailFilters: { mine: false, remember: true, filters: old, personal: { openOnly: false, week: false, flex: false, workable: true, sort: "date" } } })
       .where(eq(users.id, p.userId));
-    expect(resolveFilters({}, await f.run((tx) => getFilterPrefs(p, tx)), { personal: true })).toEqual({ ...NO_FILTERS, q: "fair", workable: true });
+    expect(resolveFilters({}, await f.run((tx) => getFilterPrefs(p, tx)), { personal: true, deputy: true })).toEqual({ ...NO_FILTERS, q: "fair", workable: true });
   });
 
   test("the eligibility box's hint says what it uses", () => {
-    expect(scheduleNoteFor(null, false)).toBe("Uses your rank and flags. Add your schedule in Profile to check it too.");
-    expect(scheduleNoteFor({ active: true, kind: "weekly", bufferMinutes: 15 }, true)).toBe("Uses your rank and flags, your weekly schedule, your calendar, 15 min buffer");
-    expect(scheduleNoteFor({ active: false, kind: "weekly", bufferMinutes: 0 }, true)).toBe("Uses your rank and flags, your calendar");
+    expect(scheduleNoteFor(null, false, true)).toBe("Uses your rank and flags. Add your schedule in Profile to check it too.");
+    expect(scheduleNoteFor({ active: true, kind: "weekly", bufferMinutes: 15 }, true, true)).toBe("Uses your rank and flags, your weekly schedule, your calendar, 15 min buffer");
+    expect(scheduleNoteFor({ active: false, kind: "weekly", bufferMinutes: 0 }, true, true)).toBe("Uses your rank and flags, your calendar");
+    // No rank on file: no position fits, and the hint says so.
+    expect(scheduleNoteFor(null, false, false)).toBe("You have no rank on file, so no detail fits. Ask a coordinator to set it.");
+    expect(scheduleNoteFor({ active: true, kind: "weekly", bufferMinutes: 0 }, true, false)).toBe("You have no rank on file, so no detail fits. Ask a coordinator to set it.");
+  });
+
+  test("Only details I'm eligible for is for people who act as a deputy: a coordinator's saved or linked choice is ignored, an assistant coordinator keeps it", async () => {
+    const f = await setupFixture(get().db, "elgr");
+    const { db } = get();
+    const a = await f.mkJob();
+    const b = await f.mkJob();
+    await db.update(jobPositions).set({ positionTypeId: f.pos.CSO }).where(eq(jobPositions.id, b.positionId));
+    const personal = { openOnly: false, week: false, flex: false, workable: true, sort: "date" };
+    const saveWorkable = (userId: string) => db.update(users).set({ detailFilters: { mine: false, remember: false, filters: null, personal } }).where(eq(users.id, userId));
+
+    // A coordinator (no rank) with workable saved, or in the link: it resolves to off and every detail shows.
+    await saveWorkable(f.coord.userId);
+    const coordPrefs = await f.run((tx) => getFilterPrefs(f.coord, tx));
+    const coordView = { personal: true, deputy: actsAsDeputyOnOwnRecord(f.coord.role) };
+    expect(resolveFilters({}, coordPrefs, coordView).workable).toBe(false);
+    expect(resolveFilters({ workable: "1", vendor: f.vendorId }, coordPrefs, coordView).workable).toBe(false);
+    const coordFilters = { ...resolveFilters({}, coordPrefs, coordView), vendorIds: [f.vendorId] };
+    expect((await f.run((tx) => detailCards(f.coord, tx, range, coordFilters, NOW, { keepStarted: true }))).cards.map((c) => c.id)).toEqual([a.job.id, b.job.id]);
+    expect((await f.run((tx) => calendarEntries(f.coord, tx, range, coordFilters, NOW))).entries.map((e) => e.id)).toEqual([a.job.id, b.job.id]);
+
+    // An assistant coordinator (a CSO) keeps the box: their saved choice applies and hides the Deputy Sheriff detail.
+    const { actor: assistant } = await makeUser(db, "assistant_coordinator", "elgr-assistant@example.test", { rankId: f.rank.CSO });
+    await saveWorkable(assistant.userId);
+    const assistantView = { personal: true, deputy: actsAsDeputyOnOwnRecord(assistant.role) };
+    const assistantFilters = resolveFilters({}, await f.run((tx) => getFilterPrefs(assistant, tx)), assistantView);
+    expect(assistantFilters.workable).toBe(true);
+    expect((await f.run((tx) => detailCards(assistant, tx, range, { ...assistantFilters, vendorIds: [f.vendorId] }, NOW))).cards.map((c) => c.id)).toEqual([b.job.id]);
   });
 });
 

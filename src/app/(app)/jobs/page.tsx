@@ -26,7 +26,7 @@ import { PageTitle, TabLinks } from "../_personnel/TabLinks";
 import { activeCount, filterParams, listDays, resolveFilters } from "../_shared/detail-filters";
 import { DetailsViews } from "../_shared/DetailsViews";
 import { FilterPanel } from "../_shared/FilterPanel";
-import { isStaff } from "@/domain/auth/roles";
+import { actsAsDeputyOnOwnRecord, isStaff } from "@/domain/auth/roles";
 
 export const metadata: Metadata = { title: "Details" };
 
@@ -230,10 +230,10 @@ export default async function JobsPage({ searchParams }: Readonly<Props>) {
   if (goNumber !== null && (await withTx((tx) => visibleJobIdByNumber(actor, tx, goNumber)))) redirect(`/jobs/${goNumber}`);
   const prefs = await withTx((tx) => getFilterPrefs(actor, tx));
   // One filter set for every view (List, Calendar and Map), the For you filters included.
-  const filters = resolveFilters(sp, prefs, { personal: true });
+  const filters = resolveFilters(sp, prefs, { personal: true, deputy: actsAsDeputyOnOwnRecord(actor.role) });
   const loaded = view === "upcoming" ? await loadUpcoming(actor, staff, filters, now) : await loadStaffView(actor, view, filters, now);
   const list: ListData = { ...loaded, filters, remember: prefs.remember };
-  const scheduleNote = await withTx(async (tx) => scheduleNoteFor(await getWorkSchedule(actor, tx, actor.userId), (await getCalendarFeedStatus(actor, tx, actor.userId)).connected));
+  const scheduleNote = await withTx(async (tx) => scheduleNoteFor(await getWorkSchedule(actor, tx, actor.userId), (await getCalendarFeedStatus(actor, tx, actor.userId)).connected, actor.rankId !== null));
   const edit = staff ? await withTx((tx) => detailFormOptions(actor, tx, now)) : null;
   const personal = view === "upcoming";
   const fq = filterParams(list.filters).toString();
@@ -257,6 +257,7 @@ export default async function JobsPage({ searchParams }: Readonly<Props>) {
           remember={list.remember}
           active={activeCount(list.filters, true)}
           staff={staff}
+          deputy={actsAsDeputyOnOwnRecord(actor.role)}
           scheduleNote={scheduleNote}
           sort={personal}
         />
