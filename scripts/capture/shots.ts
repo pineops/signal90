@@ -643,12 +643,20 @@ coord("24-users-and-ranks", 5, D, async (page) => {
   await main(page).getByRole("button", { name: "Continue" }).click();
   await main(page).getByRole("group", { name: "Confirm the new email" }).waitFor();
 }, { target: card("Account") });
-// An active deputy with details worked and not billed, at the top of their page.
+// An active deputy with details worked and not billed, at the top of their page. Billable by billing's own rules
+// (loadUnbilledWhere): ended and not written off, a late cancellation, or worked on a job not canceled or declined and
+// not locked by its vendor's open hold (placed before the job started, while the job is still open).
 coord("24-users-and-ranks", 6, D, async (page, ctx) => {
   const row = await one<{ id: string }>(
     ctx,
     `select u.id from users u where u.role = 'personnel' and u.active and u.email <> '${DEPUTY}'
-       and exists (select 1 from assignments a join jobs j on j.id = a.job_id where a.user_id = u.id and a.status = 'signed_up' and j.state <> 'canceled' and j.end_at < now() and a.written_off_at is null)
+       and exists (
+         select 1 from assignments a join jobs j on j.id = a.job_id
+          where a.user_id = u.id and j.end_at < now() and a.written_off_at is null
+            and (a.status = 'late_canceled'
+              or (a.status = 'signed_up' and j.state not in ('canceled', 'declined')
+                and not (j.state in ('requested', 'scheduled', 'active')
+                  and exists (select 1 from vendor_holds h where h.vendor_id = j.vendor_id and h.resolved_at is null and j.start_at > h.placed_at)))))
      order by u.name limit 1`,
   );
   await page.goto(`/admin/users/${row.id}`);
