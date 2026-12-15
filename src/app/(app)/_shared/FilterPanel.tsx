@@ -34,8 +34,8 @@ function Group({ legend, name, options, picked }: Readonly<{ legend: string; nam
       <fieldset className="m-0 flex max-h-56 flex-col overflow-y-auto border-0 border-t border-divider px-3 py-1">
         <legend className="sr-only">{legend}</legend>
         {options.map((o) => (
-          <label key={o.id} className="flex min-h-10 items-center gap-2 text-sm pointer-coarse:min-h-11">
-            <input type="checkbox" name={name} value={o.id} defaultChecked={picked.includes(o.id)} className={box} />
+          <label key={o.id} className="flex min-h-10 shrink-0 items-start gap-2 py-2.5 text-sm pointer-coarse:min-h-11">
+            <input type="checkbox" name={name} value={o.id} defaultChecked={picked.includes(o.id)} className={`${box} mt-0.5`} />
             <span className="min-w-0 break-words">{o.name}</span>
           </label>
         ))}
