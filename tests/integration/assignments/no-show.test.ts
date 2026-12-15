@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
-import { assignments, auditLog, invoices, jobs, notifications, spotOffers, users, vendors } from "@/db/schema";
+import { assignments, auditLog, invoices, jobs, notifications, spotOffers, users, vendorHolds, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { assignPerson, liftVendorRestriction, markNoShow, restrictFromVendor } from "@/domain/assignments/coordinator";
 import { NO_SHOW_REPORTED_ACTION, NO_SHOW_UNDO_ACTION, signupHistory } from "@/domain/assignments/history";
@@ -49,10 +49,10 @@ describe("a deputy reports a detail they did not work, and staff undo a no-show"
   const ended = (job: { endAt: Date }) => new Date(job.endAt.getTime() + HOUR);
 
   /** A new deputy (or `who`) signed up 48 hours before the start of a new detail. */
-  async function signedUp(o: { who?: Actor; count?: number } = {}) {
+  async function signedUp(o: { who?: Actor; count?: number; vendor?: string } = {}) {
     const who = o.who ?? (await f.person());
     await get().db.update(users).set({ mailingAddress: "1 Main St, Town, TX 75001" }).where(eq(users.id, who.userId));
-    const { job, positionId } = await f.mkJob({ count: o.count });
+    const { job, positionId } = await f.mkJob({ count: o.count, vendor: o.vendor });
     const a = await f.run((tx) => signUp(who, tx, positionId, { ...warn, now: new Date(job.startAt.getTime() - 48 * HOUR) }));
     return { who, job, positionId, a };
   }
@@ -192,6 +192,24 @@ describe("a deputy reports a detail they did not work, and staff undo a no-show"
       expect((await row(a.id)).status).toBe("signed_up");
     });
 
+    test("once the detail has ended, a written-off sign-up cannot be reported", async () => {
+      const { who, job, a } = await signedUp();
+      await get().db.update(assignments).set({ writtenOffAt: ended(job) }).where(eq(assignments.id, a.id));
+      await refused(report(who, a.id, ended(job)), ValidationError, "This detail cannot be reported here. Ask a coordinator to mark the no-show.");
+      expect((await row(a.id)).status).toBe("signed_up");
+      expect(await audits(a.id, [NO_SHOW_REPORTED_ACTION])).toHaveLength(0);
+    });
+
+    test("once the detail has ended, a sign-up locked by a vendor payment hold cannot be reported", async () => {
+      const { who, job, a } = await signedUp({ vendor: f.otherVendorId });
+      const [hold] = await get().db.insert(vendorHolds).values({ vendorId: f.otherVendorId, placedAt: new Date(job.startAt.getTime() - 2 * HOUR), reason: "Unpaid invoices" }).returning();
+      await refused(report(who, a.id, ended(job)), ValidationError, "This detail cannot be reported here. Ask a coordinator to mark the no-show.");
+      expect((await row(a.id)).status).toBe("signed_up");
+      // While it is under way the choice is still open: the hold only matters for billing.
+      expect((await report(who, a.id, during(job))).status).toBe("no_show");
+      await get().db.update(vendorHolds).set({ resolvedAt: ended(job) }).where(eq(vendorHolds.id, hold.id));
+    });
+
     test("a second report is refused: one audit row, one set of alerts", async () => {
       const { who, job, a } = await signedUp();
       await report(who, a.id, ended(job));
@@ -252,16 +270,17 @@ describe("a deputy reports a detail they did not work, and staff undo a no-show"
       const late = await rowWith(who, "late_canceled");
       expect(await choice(who, late.a.id, ended(late.job))).toBeNull();
 
-      const sentBack = await signedUp({ who });
+      // Each of these is a new person, so an earlier detail left unbilled cannot lock the sign-up.
+      const sentBack = await signedUp();
       await returned(sentBack.a);
-      expect(await choice(who, sentBack.a.id, ended(sentBack.job))).toBeNull();
+      expect(await choice(sentBack.who, sentBack.a.id, ended(sentBack.job))).toBeNull();
 
       await report(who, a.id, ended(job));
       expect(await choice(who, a.id, ended(job))).toBeNull();
 
-      const writtenOff = await signedUp({ who });
+      const writtenOff = await signedUp();
       await get().db.update(assignments).set({ writtenOffAt: ended(writtenOff.job) }).where(eq(assignments.id, writtenOff.a.id));
-      expect(await choice(who, writtenOff.a.id, ended(writtenOff.job))).toBeNull();
+      expect(await choice(writtenOff.who, writtenOff.a.id, ended(writtenOff.job))).toBeNull();
     });
   });
 

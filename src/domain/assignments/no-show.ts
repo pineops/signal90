@@ -54,6 +54,11 @@ export async function reportNotWorked(actor: Actor, tx: Tx, assignmentId: string
   if (before.status !== "signed_up") throw new ValidationError("Only a detail you are signed up for can be reported as not worked.");
   if (now.getTime() < job.startAt.getTime()) throw new ValidationError("You can report this once the detail has started.");
   if (await hasReturnedInvoice(tx, assignmentId)) throw new ValidationError("Your invoice for this detail was sent back to you. Ask a coordinator to mark the no-show.");
+  // As the Bill page offers it (notWorkedChoice): once the detail has ended, only a sign-up in Ready to bill, so a
+  // written-off or payment-hold-locked one is left to a coordinator.
+  if (now.getTime() >= job.endAt.getTime() && !(await loadUnbilled(tx, first.userId, now)).some((u) => u.assignmentId === assignmentId)) {
+    throw new ValidationError("This detail cannot be reported here. Ask a coordinator to mark the no-show.");
+  }
 
   const [after] = await tx.update(assignments).set({ status: "no_show", updatedAt: now }).where(eq(assignments.id, assignmentId)).returning();
   await recordAudit(tx, { actor, action: NO_SHOW_REPORTED_ACTION, entityType: "assignment", entityId: assignmentId, before, after, reason: why });
