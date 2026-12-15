@@ -411,5 +411,42 @@ describe("a deputy reports a detail they did not work, and staff undo a no-show"
       await edit(job.id, [{ positionTypeId: Object.values(f.pos).find((id) => id !== f.pos["Deputy Sheriff"])!, count: 1 }]);
       expect((await row(a.id)).status).toBe("no_show");
     });
+
+    test("a fixed detail moved after the no-show: undo puts the new times on the sign-up", async () => {
+      const { who, job, a } = await signedUp();
+      // An earlier move of the detail already wrote the planned times, as carryPlannedTimes does.
+      await get().db.update(assignments).set({ plannedStartAt: job.startAt, plannedEndAt: job.endAt }).where(eq(assignments.id, a.id));
+      await report(who, a.id, during(job));
+      const startAt = new Date(job.startAt.getTime() + 2 * HOUR);
+      const endAt = new Date(job.endAt.getTime() + 2 * HOUR);
+      await f.run((tx) => updateJob(f.coord, tx, job.id, { startAt, endAt }, "one"));
+      await undo(f.coord, a.id, during(job));
+      const after = await row(a.id);
+      expect(after.status).toBe("signed_up");
+      expect(after.plannedStartAt?.getTime()).toBe(startAt.getTime());
+      expect(after.plannedEndAt?.getTime()).toBe(endAt.getTime());
+    });
+
+    test("a fixed detail moved after the no-show: the clash check uses the new times", async () => {
+      const { who, job, a } = await signedUp();
+      await get().db.update(assignments).set({ plannedStartAt: job.startAt, plannedEndAt: job.endAt }).where(eq(assignments.id, a.id));
+      await report(who, a.id, during(job));
+      const other = await f.mkJob();
+      // The other detail overlaps only the old times; the no-show detail now sits after it.
+      await get().db.update(jobs).set({ startAt: job.startAt, endAt: new Date(job.startAt.getTime() + 3 * HOUR) }).where(eq(jobs.id, other.job.id));
+      await f.run((tx) => assignPerson(f.coord, tx, other.positionId, who.userId, { overrideReason: "Needed at the gate", notify: false, now: during(job) }));
+      await f.run((tx) => updateJob(f.coord, tx, job.id, { startAt: new Date(job.startAt.getTime() + 4 * HOUR), endAt: new Date(job.endAt.getTime() + 4 * HOUR) }, "one"));
+      expect((await undo(f.coord, a.id, during(job))).status).toBe("signed_up");
+    });
+
+    test("a flexible detail keeps the person's own planned shift on undo", async () => {
+      const { who, job, a } = await signedUp();
+      const own = { plannedStartAt: new Date(job.startAt.getTime() + HOUR), plannedEndAt: new Date(job.endAt.getTime() - HOUR) };
+      await get().db.update(jobs).set({ flexEarliestStartAt: job.startAt, flexLatestEndAt: job.endAt }).where(eq(jobs.id, job.id));
+      await get().db.update(assignments).set(own).where(eq(assignments.id, a.id));
+      await report(who, a.id, during(job));
+      await undo(f.coord, a.id, during(job));
+      expect(await row(a.id)).toMatchObject(own);
+    });
   });
 });
