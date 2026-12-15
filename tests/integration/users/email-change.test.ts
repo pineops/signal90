@@ -13,6 +13,7 @@ import { completePasswordReset, RESET_TOKEN_PREFIX } from "@/domain/auth/sign-in
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { changeUserEmail, mayChangeEmail } from "@/domain/users/email-change";
 import { signOutOtherDevices } from "@/domain/users/own-sessions";
+import { lockUser } from "@/domain/assignments/person-lock";
 import { signOutEverywhere } from "@/domain/users/staff-access";
 import { deactivateUser } from "@/domain/users/users";
 import { setEmailSender } from "@/lib/email/sender";
@@ -348,6 +349,29 @@ describe("staff change an account's sign-in email", () => {
     expect(token).toBeDefined();
     const results = await race(deputy.id, holdRow(deputy.id), () => acceptInvite(token!, "a long enough password 1"));
     expect(results).toEqual(["done", "done"]);
+  });
+
+  test("an invite accepted while the change holds the person's lock is refused once the change ends it", async () => {
+    const deputy = await person("personnel");
+    await run((tx) => createInvite(coord, tx, deputy.id));
+    await drain();
+    const token = mailTo(deputy.email).at(-1)?.text.match(/accept-invite\?token=([A-Za-z0-9_-]+)/)?.[1];
+    expect(token).toBeDefined();
+    let accept!: Promise<unknown>;
+    // The acceptance starts first and waits on the person's lock; the change, holding it, ends the invite at its own
+    // later clock and commits; only then does the acceptance read the invite.
+    await run(async (tx) => {
+      await lockUser(tx, deputy.id);
+      accept = acceptInvite(token!, "a long enough password 1").then(
+        () => "accepted",
+        (e: unknown) => e,
+      );
+      await waitForLockWaits(get().db, 1);
+      await changeUserEmail(coord, tx, deputy.id, { email: fresh(), sendInvite: false });
+    });
+    const outcome = await accept;
+    expect(outcome).toBeInstanceOf(ValidationError);
+    expect(await get().db.select().from(accounts).where(eq(accounts.userId, deputy.id))).toEqual([]);
   });
 
   test("the person finishing a password reset with two links out at the same moment never deadlocks with the change", async () => {

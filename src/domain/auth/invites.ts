@@ -85,7 +85,6 @@ export async function acceptInvite(token: string, password: string): Promise<voi
   if (typeof password !== "string") throw new ValidationError("Enter a password.");
 
   await withTx(async (tx) => {
-    const now = new Date();
     // The person's lock first, as an email change and deactivation take it, then the invite.
     const [owner] = await tx.select({ userId: invites.userId }).from(invites).where(eq(invites.tokenHash, hashToken(token)));
     if (owner) await lockUser(tx, owner.userId);
@@ -94,6 +93,9 @@ export async function acceptInvite(token: string, password: string): Promise<voi
       .from(invites)
       .where(eq(invites.tokenHash, hashToken(token)))
       .for("update");
+    // Read once the locks are held: an email change that ended the invite while this waited did so at its own clock,
+    // which is later than one read before the wait.
+    const now = new Date();
     if (!invite || invite.usedAt || invite.expiresAt <= now) throw new ValidationError(INVALID_INVITE);
 
     const [user] = await tx.select({ active: users.active }).from(users).where(eq(users.id, invite.userId));
