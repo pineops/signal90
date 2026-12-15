@@ -29,11 +29,26 @@ const overflow = (page: Page) =>
       const innermost = past.filter((el) => !past.some((o) => o !== el && el.contains(o)));
       return innermost.slice(0, 5).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} "${(el.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(el.getBoundingClientRect().right)}`);
     };
-    const named = pastEdge(width);
+    // Text that spills out of a box too narrow for it, which no element's own box shows.
+    const textPast = (edge: number) => {
+      const out: string[] = [];
+      const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n && out.length < 5; n = walker.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        const right = range.getBoundingClientRect().right;
+        const parent = n.parentElement;
+        if (parent && right > edge && (escapes(parent) || ![parent, ...ancestors(parent)].some(scrolls))) {
+          out.push(`text in ${parent.tagName.toLowerCase()}.${String(parent.className).slice(0, 60)} "${(n.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(right)}`);
+        }
+      }
+      return out;
+    };
+    const named = [...pastEdge(width), ...textPast(width)];
     if (named.length) return named;
     // Nothing passes the screen edge, so something reaches into main's own padding: name what passes its content edge.
     const contentEdge = main.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(main).paddingRight) + 1;
-    return [`main is ${main.scrollWidth} px wide`, ...pastEdge(contentEdge)];
+    return [`main is ${main.scrollWidth} px wide`, ...pastEdge(contentEdge), ...textPast(contentEdge)];
   });
 const fits = async (page: Page) => {
   const out = await overflow(page);
