@@ -24,6 +24,9 @@ import { CountSection, Row, Rows } from "../../_coordinator/ui";
 import { ContactsManager } from "../../_coordinator/ContactsManager";
 import { EditLocation } from "../../../vendor/locations/LocationForms";
 import { AddDocumentLink, AddLocation, AddLogin, EditVendor, LiftRestriction, LocationActive, NoteTools, PaymentHold, Restrict, VendorActive } from "../VendorActions";
+import { VendorLoginTools } from "../VendorLoginTools";
+import { hasPassword } from "@/domain/auth/invites";
+import { mayChangeEmail } from "@/domain/users/email-change";
 import { vendorUpcomingDetails } from "@/domain/vendors/deactivate";
 import type { CancelItem } from "../../../_shared/CancelChecklist";
 
@@ -159,7 +162,11 @@ export default async function VendorPage({ params, searchParams }: Readonly<Prop
         deactivating && rec.vendor.active
           ? (await vendorUpcomingDetails(actor, tx, id)).map((d) => ({ id: d.id, label: `#${d.number} ${d.title}, ${dateTime(d.startAt)}`, signedUp: d.signedUp, latePay: d.latePay }))
           : null;
-      return { rec, upcoming, types: await vendorTypeChoices(actor, tx, rec.vendor.typeId), people: await staffDirectory(actor, tx), agencySchedule: s.invoiceSendSchedule, w9s: s.w9Enabled, w9Gaps: s.w9Enabled ? await vendorW9Gaps(actor, tx, id) : [] };
+      // Which logins set a password: they get no Resend invite, and Change email tells them rather than inviting.
+      const withPassword = new Set<string>();
+      // Sequential: one transaction.
+      for (const l of rec.logins) if (await hasPassword(tx, l.userId)) withPassword.add(l.userId);
+      return { rec, upcoming, withPassword, types: await vendorTypeChoices(actor, tx, rec.vendor.typeId), people: await staffDirectory(actor, tx), agencySchedule: s.invoiceSendSchedule, w9s: s.w9Enabled, w9Gaps: s.w9Enabled ? await vendorW9Gaps(actor, tx, id) : [] };
     } catch (e) {
       if (e instanceof NotFoundError) return null;
       throw e;
@@ -292,14 +299,26 @@ export default async function VendorPage({ params, searchParams }: Readonly<Prop
             {rec.logins.length === 0 ? (
               <p className="m-0 text-sm text-muted">No logins yet.</p>
             ) : (
-              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+              <ul className="m-0 flex list-none flex-col divide-y divide-divider p-0">
                 {rec.logins.map((l) => (
-                  <li key={l.userId} className="flex flex-col">
-                    <span className="font-semibold">{l.name}</span>
-                    <span className="text-sm text-muted">
-                      {l.email}. {l.lastSignInAt ? `Last sign-in ${dateLabel(l.lastSignInAt)}` : "Not signed in yet"}
-                      {l.active ? "" : ", deactivated"}.
+                  <li key={l.userId} className="flex flex-col gap-2 py-2.5">
+                    <span className="flex flex-col">
+                      <span id={`vendor-login-${l.userId}`} className="font-semibold">
+                        {l.name}
+                      </span>
+                      <span className="text-sm text-muted">
+                        {l.email}. {l.lastSignInAt ? `Last sign-in ${dateLabel(l.lastSignInAt)}` : "Not signed in yet"}
+                        {l.active ? "" : ", deactivated"}.
+                      </span>
                     </span>
+                    <VendorLoginTools
+                      vendorId={v.id}
+                      login={{ userId: l.userId, name: l.name, email: l.email, active: l.active }}
+                      labelledBy={`vendor-login-${l.userId}`}
+                      canChangeEmail={mayChangeEmail(actor, { id: l.userId, role: "vendor" })}
+                      hasPassword={data.withPassword.has(l.userId)}
+                      vendorActive={v.active}
+                    />
                   </li>
                 ))}
               </ul>

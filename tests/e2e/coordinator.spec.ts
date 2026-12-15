@@ -1049,3 +1049,51 @@ test("a coordinator changes a deputy's sign-in email from their Users page, and 
   await expect(page.getByRole("link", { name: fixed })).toBeVisible();
   expect(await rows("select 1 from invites where user_id = $1 and used_at is null and expires_at > now()", [deputy.id])).toHaveLength(1);
 });
+
+test("a coordinator fixes, re-invites, turns off and back on, and changes the email of a vendor's login from the vendor", async ({ page, context }) => {
+  const tag = Date.now();
+  const vendor = await vendorId(COORD.vendor);
+  const [login] = await rows<{ id: string }>("insert into users (id, name, email, role) values (gen_random_uuid()::text, $1, $2, 'vendor') returning id", [`Jordan Elis ${tag}`, `jordan.elis.${tag}@e2e.test`]);
+  await rows("insert into vendor_users (id, user_id, vendor_id) values (gen_random_uuid()::text, $1, $2)", [login.id, vendor]);
+  const status = (text: string) => page.getByRole("status").filter({ hasText: text });
+  const tools = page.getByRole("group", { name: `Jordan Ellis ${tag}` });
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+  await page.goto(`/coordinate/vendors/${vendor}`);
+
+  await page.getByRole("group", { name: `Jordan Elis ${tag}` }).getByRole("button", { name: "Edit name" }).click();
+  await page.getByLabel("Name", { exact: true }).fill(`Jordan Ellis ${tag}`);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText(`Change the name from Jordan Elis ${tag} to Jordan Ellis ${tag}?`)).toBeVisible();
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(status("Name saved.")).toBeVisible();
+
+  await tools.getByRole("button", { name: "Resend invite" }).click();
+  await page.getByRole("button", { name: "Send invite" }).click();
+  await expect(status("Invite sent")).toContainText(`Invite sent to jordan.elis.${tag}@e2e.test.`);
+
+  await tools.getByRole("button", { name: "Turn off" }).click();
+  await page.getByLabel("Reason").fill("No longer with the school board");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Turn off login" }).click();
+  await expect(status("Login turned off")).toBeVisible();
+  await expect(page.getByText(`jordan.elis.${tag}@e2e.test. Not signed in yet, deactivated.`)).toBeVisible();
+  expect((await one<{ active: boolean }>("select active from users where id = $1", [login.id])).active).toBe(false);
+
+  await tools.getByRole("button", { name: "Turn on" }).click();
+  await page.getByLabel("Reason").fill("Back with the school board");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Turn on login" }).click();
+  await expect(status("Login turned back on")).toBeVisible();
+  expect((await one<{ active: boolean }>("select active from users where id = $1", [login.id])).active).toBe(true);
+
+  const fixed = `jordan.ellis.${tag}@e2e.test`;
+  await tools.getByRole("button", { name: "Change email" }).click();
+  const form = page.getByRole("form", { name: "Change email" });
+  await form.getByLabel("New email").fill(fixed);
+  await form.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("group", { name: "Confirm the new email" })).toContainText(`from jordan.elis.${tag}@e2e.test to ${fixed}?`);
+  await page.getByRole("group", { name: "Confirm the new email" }).getByRole("button", { name: "Change email" }).click();
+  await expect(status("Sign-in email changed")).toContainText(`Invite sent to ${fixed}.`);
+  await expect(page.getByText(`${fixed}. Not signed in yet.`)).toBeVisible();
+});

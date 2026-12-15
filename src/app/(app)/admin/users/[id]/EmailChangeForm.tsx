@@ -6,6 +6,7 @@ import { FormField, Input } from "@/ui/components/FormField";
 import { useCoordAction } from "../../../coordinate/_coordinator/status";
 import { changeEmailAction } from "../../_admin/actions";
 import { Check } from "../../_admin/forms";
+import type { ActionResult } from "../../../_personnel/result";
 
 /** What happens to the person's links and who is emailed, in the confirm step. */
 function outcome(hasPassword: boolean, sendInvite: boolean): string {
@@ -15,9 +16,16 @@ function outcome(hasPassword: boolean, sendInvite: boolean): string {
 
 /**
  * Change email, for coordinators and admins on someone else's account: the new address, a new invite for someone who
- * never set a password (ticked to start), then a confirm step naming both addresses.
+ * never set a password (ticked to start), then a confirm step naming both addresses. `save` replaces the Users page's
+ * action (a vendor's Vendor logins card names the vendor too).
  */
-export function EmailChangeForm({ userId, name, email, hasPassword }: Readonly<{ userId: string; name: string; email: string; hasPassword: boolean }>) {
+export function EmailChangeForm({
+  userId,
+  name,
+  email,
+  hasPassword,
+  save = (input) => changeEmailAction({ id: userId, ...input }),
+}: Readonly<{ userId: string; name: string; email: string; hasPassword: boolean; save?: (input: { email: string; sendInvite: boolean }) => Promise<ActionResult> }>) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [sendInvite, setSendInvite] = useState(!hasPassword);
@@ -42,7 +50,7 @@ export function EmailChangeForm({ userId, name, email, hasPassword }: Readonly<{
           Change {name}&apos;s sign-in email from {email} to {value.trim().toLowerCase()}? {outcome(hasPassword, sendInvite)}
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" busy={busy} onClick={() => run(() => changeEmailAction({ id: userId, email: value, sendInvite: !hasPassword && sendInvite }), close)}>
+          <Button size="sm" busy={busy} onClick={() => run(() => save({ email: value, sendInvite: !hasPassword && sendInvite }), close)}>
             Change email
           </Button>
           <Button size="sm" variant="secondary" onClick={() => setConfirming(false)}>

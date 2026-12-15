@@ -1,0 +1,114 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/ui/components/Button";
+import { FormField, Input } from "@/ui/components/FormField";
+import { EmailChangeForm } from "../../admin/users/[id]/EmailChangeForm";
+import { changeVendorLoginEmailAction, renameVendorLoginAction, resendVendorLoginInviteAction, turnOffVendorLoginAction, turnOnVendorLoginAction } from "../_coordinator/actions";
+import { useCoordAction } from "../_coordinator/status";
+
+type Login = { userId: string; name: string; email: string; active: boolean };
+type Step = "name" | "off" | "on" | "invite";
+
+/** The question before a change, with the button that makes it and Back. */
+function Confirm({ text, label, danger, busy, onYes, onBack }: Readonly<{ text: string; label: string; danger?: boolean; busy: boolean; onYes: () => void; onBack: () => void }>) {
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-line p-3">
+      <p className="m-0 text-sm">{text}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant={danger ? "danger" : "primary"} busy={busy} onClick={onYes}>
+          {label}
+        </Button>
+        <Button size="sm" variant="secondary" onClick={onBack}>
+          Back
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const FIELD: Record<Exclude<Step, "invite">, { label: string; hint?: string }> = {
+  name: { label: "Name" },
+  off: { label: "Reason", hint: "Staff only. Kept in the audit log." },
+  on: { label: "Reason", hint: "Kept in the audit log." },
+};
+
+/**
+ * One login's tools on a vendor's Vendor logins card (spec section 8): Edit name, Change email (coordinators and
+ * admins), Turn off or Turn on with a reason, and Resend invite while the login never set a password. Each asks once
+ * before it runs. `labelledBy` is the id of the login's name on the card.
+ */
+export function VendorLoginTools({ vendorId, login, labelledBy, canChangeEmail, hasPassword, vendorActive }: Readonly<{ vendorId: string; login: Login; labelledBy: string; canChangeEmail: boolean; hasPassword: boolean; vendorActive: boolean }>) {
+  const [step, setStep] = useState<Step | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [value, setValue] = useState("");
+  const { run, busy } = useCoordAction();
+  const ids = { vendorId, userId: login.userId };
+  const open = (s: Step) => {
+    setStep(s);
+    setConfirming(s === "invite");
+    setValue(s === "name" ? login.name : "");
+  };
+  const close = () => {
+    setStep(null);
+    setConfirming(false);
+    setValue("");
+  };
+
+  if (step === null)
+    return (
+      <div role="group" aria-labelledby={labelledBy} className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" onClick={() => open("name")}>
+            Edit name
+          </Button>
+          {login.active && !hasPassword && vendorActive ? (
+            <Button size="sm" variant="secondary" onClick={() => open("invite")}>
+              Resend invite
+            </Button>
+          ) : null}
+          <Button size="sm" variant="secondary" onClick={() => open(login.active ? "off" : "on")}>
+            {login.active ? "Turn off" : "Turn on"}
+          </Button>
+        </div>
+        {login.active && canChangeEmail ? (
+          <EmailChangeForm userId={login.userId} name={login.name} email={login.email} hasPassword={hasPassword} save={(input) => changeVendorLoginEmailAction({ ...ids, ...input })} />
+        ) : null}
+      </div>
+    );
+
+  if (confirming) {
+    const confirms: Record<Step, { text: string; label: string; danger?: boolean; call: () => ReturnType<typeof renameVendorLoginAction> }> = {
+      name: { text: `Change the name from ${login.name} to ${value.trim()}?`, label: "Save name", call: () => renameVendorLoginAction({ ...ids, name: value }) },
+      off: { text: `Turn off ${login.name}'s login? They are signed out and cannot sign in. The vendor and its other logins are not affected.`, label: "Turn off login", danger: true, call: () => turnOffVendorLoginAction({ ...ids, reason: value }) },
+      on: { text: `Turn ${login.name}'s login back on? They sign in with their password, or reset it.`, label: "Turn on login", call: () => turnOnVendorLoginAction({ ...ids, reason: value }) },
+      invite: { text: `Send ${login.name} a new invite at ${login.email}? Any earlier link still works until it expires.`, label: "Send invite", call: () => resendVendorLoginInviteAction(ids) },
+    };
+    const c = confirms[step];
+    return <Confirm text={c.text} label={c.label} danger={c.danger} busy={busy} onYes={() => run(c.call, close)} onBack={() => (step === "invite" ? close() : setConfirming(false))} />;
+  }
+
+  const field = FIELD[step as Exclude<Step, "invite">];
+  return (
+    <form
+      aria-labelledby={labelledBy}
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setConfirming(true);
+      }}
+    >
+      <FormField label={field.label} hint={field.hint}>
+        <Input value={value} onChange={(e) => setValue(e.target.value)} required maxLength={step === "name" ? 200 : 500} autoFocus />
+      </FormField>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm">
+          Continue
+        </Button>
+        <Button type="button" size="sm" variant="secondary" onClick={close}>
+          Close
+        </Button>
+      </div>
+    </form>
+  );
+}

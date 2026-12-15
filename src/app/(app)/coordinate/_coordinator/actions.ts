@@ -32,6 +32,8 @@ import { agencyDateOnly, agencyDayKey } from "@/domain/time/agency-time";
 import { approveJobChange, approveRequest, cancelOrRequest, declineJobChange, declineRequest, vendorCancelJob, waiveLateCancelPay } from "@/domain/vendor-portal/requests";
 import { addLocation, addVendorDocument, createVendor, createVendorLogin, placePaymentHold, resolvePaymentHold, setLocationActive, updateVendor, type LocationInput, type VendorInput } from "@/domain/vendors/vendors";
 import { addVendorContact, addVendorContactForJob } from "@/domain/vendors/contacts";
+import { changeVendorLoginEmail, renameVendorLogin, resendVendorLoginInvite, turnOffVendorLogin, turnOnVendorLogin } from "@/domain/vendors/vendor-logins";
+import { hasPassword } from "@/domain/auth/invites";
 import { assertCan, isVendorManager } from "@/domain/auth/policy";
 import { jobVendorId } from "@/domain/auth/scope";
 import type { Actor } from "@/domain/actor";
@@ -800,6 +802,44 @@ export async function addLoginAction(input: { vendorId: string; name: string; em
   return act(async (actor, tx) => {
     await createVendorLogin(actor, tx, input.vendorId, input);
     return { ok: true, message: "Login added. An invitation was emailed." };
+  });
+}
+
+/** Vendor logins card: each names the vendor and the login, and is refused for a login that is not the vendor's. */
+export async function renameVendorLoginAction(input: { vendorId: string; userId: string; name: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    await renameVendorLogin(actor, tx, input.vendorId, input.userId, input.name);
+    return { ok: true, message: "Name saved." };
+  });
+}
+
+/** `sendInvite` counts only for a login that never set a password. */
+export async function changeVendorLoginEmailAction(input: { vendorId: string; userId: string; email: string; sendInvite: boolean }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    const u = await changeVendorLoginEmail(actor, tx, input.vendorId, input.userId, { email: input.email, sendInvite: input.sendInvite });
+    if (await hasPassword(tx, u.id)) return { ok: true, message: "Sign-in email changed and they were signed out everywhere. The old and the new address were both told." };
+    return { ok: true, message: input.sendInvite ? `Sign-in email changed. Invite sent to ${u.email}.` : "Sign-in email changed. No invite was sent." };
+  });
+}
+
+export async function turnOffVendorLoginAction(input: { vendorId: string; userId: string; reason: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    await turnOffVendorLogin(actor, tx, input.vendorId, input.userId, input.reason);
+    return { ok: true, message: "Login turned off. They were signed out and cannot sign in." };
+  });
+}
+
+export async function turnOnVendorLoginAction(input: { vendorId: string; userId: string; reason: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    await turnOnVendorLogin(actor, tx, input.vendorId, input.userId, input.reason);
+    return { ok: true, message: "Login turned back on. They sign in with their password, or reset it." };
+  });
+}
+
+export async function resendVendorLoginInviteAction(input: { vendorId: string; userId: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    const email = await resendVendorLoginInvite(actor, tx, input.vendorId, input.userId);
+    return { ok: true, message: `Invite sent to ${email}. Any earlier link still works until it expires.` };
   });
 }
 
