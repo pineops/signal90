@@ -17,7 +17,14 @@ Which invoices come to a coordinator depends on the **Invoice review** setting (
 
    Each vendor's **Email approved invoices to this vendor** switch decides which choice comes first. You can still pick either one each time.
 
-4. Later, on a sent invoice:
+4. While an approved invoice waits for the vendor's next send, its page has **Take out of the send**, **Edit** and **Send back**, and so does its row on **Send invoices** (see [Batches and the Send invoices page](19-sending-invoices.md)). **Take out of the send** returns it to review: edit it, approve it again or send it back to the deputy. The vendor sees nothing. An invoice paid on the spot that waits to go with the batch has the same three, until it is sent:
+   - **Take out of the send**: it stays paid and closed, and the vendor gets no copy with this send. **Send paid invoice** can still send it later.
+   - **Edit**: it stays paid, and the vendor gets the corrected copy with the next send.
+   - **Send back**: the payment recorded on the spot is cleared. The deputy fixes the hours, bills again on the same number and records the payment again.
+
+   Taking an invoice out goes on its timeline as **Taken out of the send**, which the vendor does not see, and in the audit log.
+
+5. Later, on a sent invoice:
    - **Send now** sends an approved invoice that was kept back (**Send now, with the next batch** when the vendor is batched).
    - **Send paid invoice** sends an invoice paid on the spot, marked Paid with $0.00 due (**Send paid invoice with the next batch** when batched).
    - **Resend invoice** sends it again. **Also send to** adds one extra email address for this resend only. The W-9 never goes to that extra address.

@@ -15,3 +15,17 @@
 The same page has the vendor's locations, site contacts, **Contracts and documents**, **Deputy notes**, **Restricted deputies** (coordinators, admins and assistant coordinators; the restricted person is not told the reason, and a restricted assistant coordinator does not see the reason on their own row) and **Vendor logins** (**Add login** sends an invite).
 
 A restricted deputy no longer sees this vendor's details at all: they leave the lists, and opening one by its number or a link answers as if the detail did not exist, with its roster, activity and deputy notes. A detail they are already on (signed up, waiting on a shorter shift, a backup, worked, billed or paid) stays visible to them. Lifting the restriction shows the vendor's details again. An assistant coordinator who is restricted still sees the vendor's details for office work, but cannot sign up for or work them. If you clear **Remove them from this vendor's future details**, the details they are already signed up for stay as they are. To take an assistant coordinator off those details, a coordinator or admin does it. **Remove them from this vendor's future details** starts ticked. An assistant coordinator who restricts another assistant coordinator on one of this vendor's future details must clear it to save. Or ask a coordinator or admin to restrict them and take them off.
+
+## Vendor logins
+
+The **Vendor logins** card lists each person who signs in for the vendor, with their email and last sign-in. Vendor logins are not on **Users**; you fix them here. Each login has:
+
+- **Edit name**: type the **Name**, choose **Continue**, then **Save name**.
+- **Change email** (coordinators and admins): the same steps and rules as on a person's page. See [Changing a sign-in email](24-users-and-ranks.md#changing-a-sign-in-email).
+- **Turn off**: give a **Reason** (staff only, kept in the audit log), choose **Continue**, then **Turn off login**. They are signed out and cannot sign in. The vendor and its other logins are not affected.
+- **Turn on**: give a **Reason**, choose **Continue**, then **Turn on login**. They sign in with their password, or reset it. A login that never set a password needs **Resend invite** next, and a login of a deactivated vendor cannot sign in until the vendor is reactivated.
+- **Resend invite**, while the login never set a password and the vendor is active: choose **Send invite** to email a new invite. Any earlier link still works until it expires.
+
+Each step asks before it changes anything, and every change goes in the audit log.
+
+![The Vendor logins card](../images/coordinator-admin/16-vendors-and-payment-holds-3-desktop.webp)

@@ -104,6 +104,29 @@ const payable = (page: Page) => main(page).getByRole("article", { name: payableL
 /** Set on the practice deputy by the capture, on staging only, so the sign-in pages can be shown for real. From DEMO_PASSWORD, or random for each run. */
 export const DEMO_PASSWORD = demoPassword();
 
+// Shift teams (owner decision 2026-12-14, Flexible): the demo agency has none of its own, so these shots add made-up
+// teams and times for the picture only; `after` removes exactly the rows they added, and the practice deputy's shift.
+let demoShiftIds: { teams: string[]; times: string[] } = { teams: [], times: [] };
+async function addDemoShifts(ctx: ShotCtx): Promise<void> {
+  if (!ctx.query) throw new Error("needs the staging database");
+  const teams = await ctx.query<{ id: string }>(
+    `insert into shift_teams (id, name, cycle, anchor_date, sort_order) values
+       (gen_random_uuid()::text, 'Alpha', '11001110011000', '2026-01-05', 1), (gen_random_uuid()::text, 'Bravo', '11001110011000', '2026-01-12', 2)
+     on conflict (name) do nothing returning id`,
+  );
+  const times = await ctx.query<{ id: string }>(
+    `insert into shift_times (id, label, start_time, end_time, sort_order) values
+       (gen_random_uuid()::text, '6 AM to 6 PM', '06:00', '18:00', 1), (gen_random_uuid()::text, '6 PM to 6 AM', '18:00', '06:00', 2) returning id`,
+  );
+  demoShiftIds = { teams: teams.map((t) => t.id), times: times.map((t) => t.id) };
+}
+const removeDemoShifts = async (ctx: ShotCtx) => {
+  await ctx.query?.(`update users set shift_team_id = null, shift_time_id = null where email = $1`, [DEPUTY]);
+  await ctx.query?.(`delete from shift_teams where id = any($1::text[])`, [demoShiftIds.teams]);
+  await ctx.query?.(`delete from shift_times where id = any($1::text[])`, [demoShiftIds.times]);
+  demoShiftIds = { teams: [], times: [] };
+};
+
 /* ------------------------------------------------------------------------------------------------------------------ */
 /* Deputy manual                                                                                                       */
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -141,6 +164,16 @@ deputy("04-mailing-address", 1, B, visit("/profile"), { target: card("Contact") 
 deputy("05-work-schedule-and-calendar-link", 1, B, visit("/profile"), { target: card("My schedule") });
 deputy("05-work-schedule-and-calendar-link", 2, B, visit("/profile"), { target: card("Outlook calendar") });
 deputy("05-work-schedule-and-calendar-link", 3, B, visit("/profile"), { target: card("Calendar link") });
+// The practice deputy on the built-in Flexible team and time, with the shift request form below.
+deputy("05-work-schedule-and-calendar-link", 4, P, async (page, ctx) => {
+  await addDemoShifts(ctx);
+  await ctx.query!(
+    `update users set shift_team_id = (select id from shift_teams where flexible), shift_time_id = (select id from shift_times where flexible) where email = $1`,
+    [DEPUTY],
+  );
+  await page.goto("/profile");
+  await top(main(page).locator("#shift"));
+}, { stagingOnly: true, after: removeDemoShifts, target: (page) => main(page).locator("#shift") });
 
 deputy("06-hidden-vendors", 1, B, visit("/jobs"), { target: (page) => main(page).getByRole("list", { name: "Details" }).getByRole("listitem").filter({ hasText: "Hide this vendor" }).first() });
 deputy("06-hidden-vendors", 2, B, visit("/profile"), { target: card("Goal and hidden vendors") });
@@ -511,6 +544,12 @@ coord("15-no-shows-and-suspensions", 2, D, async (page, ctx) => {
 
 coord("16-vendors-and-payment-holds", 1, D, visit("/coordinate/vendors"));
 coord("16-vendors-and-payment-holds", 2, D, (page) => first(page, "/coordinate/vendors", "/coordinate/vendors/0"));
+// The practice vendor's own vendor, so the card has a login with its tools.
+coord("16-vendors-and-payment-holds", 3, D, async (page, ctx) => {
+  const row = await one<{ id: string }>(ctx, `select vu.vendor_id as id from vendor_users vu join users u on u.id = vu.user_id where u.email = '${PRACTICE_USER_EMAILS.vendor}' limit 1`);
+  await page.goto(`/coordinate/vendors/${row.id}`);
+  await top(card("Vendor logins")(page));
+}, { stagingOnly: true, target: card("Vendor logins") });
 
 coord("17-locations-and-pins", 1, D, async (page) => {
   await first(page, "/coordinate/vendors", "/coordinate/vendors/0");
@@ -543,6 +582,13 @@ coord("19-sending-invoices", 2, D, (page) => first(page, "/coordinate/vendors", 
 
 coord("20-payment-responsibility-and-issues", 1, D, visit("/coordinate/payments"));
 coord("20-payment-responsibility-and-issues", 2, D, openPayment);
+coord("20-payment-responsibility-and-issues", 3, D, visit("/coordinate/payments?view=paid"));
+// The list at the bottom: the table's own frame, around its caption.
+const notBilledList = (page: Page) => main(page).getByRole("table", { name: /^Not billed yet \(/ }).locator("xpath=..");
+coord("20-payment-responsibility-and-issues", 4, D, async (page) => {
+  await page.goto("/coordinate/payments");
+  await top(notBilledList(page));
+}, { target: notBilledList });
 
 coord("21-ops-plan-review-and-library", 1, D, visit("/coordinate/ops-plans"));
 
@@ -580,6 +626,27 @@ coord("24-users-and-ranks", 3, D, async (page, ctx) => {
   await main(page).getByRole("group", { name: /^Checklist for/ }).waitFor();
 }, { stagingOnly: true, target: card("Access") });
 
+// Change email on a deputy's page, at the check before it is saved. Nothing is saved.
+coord("24-users-and-ranks", 5, D, async (page) => {
+  await page.goto("/admin/users");
+  await main(page).getByRole("link", { name: "Riley Practice", exact: true }).first().click();
+  await main(page).getByRole("button", { name: "Change email" }).click();
+  await main(page).getByLabel("New email").fill("riley.practice.new@training.example");
+  await main(page).getByRole("button", { name: "Continue" }).click();
+  await main(page).getByRole("group", { name: "Confirm the new email" }).waitFor();
+}, { target: card("Account") });
+// An active deputy with details worked and not billed, at the top of their page.
+coord("24-users-and-ranks", 6, D, async (page, ctx) => {
+  const row = await one<{ id: string }>(
+    ctx,
+    `select u.id from users u where u.role = 'personnel' and u.active and u.email <> '${DEPUTY}'
+       and exists (select 1 from assignments a join jobs j on j.id = a.job_id where a.user_id = u.id and a.status = 'signed_up' and j.state <> 'canceled' and j.end_at < now() and a.written_off_at is null)
+     order by u.name limit 1`,
+  );
+  await page.goto(`/admin/users/${row.id}`);
+  await main(page).getByRole("heading", { name: /^Not billed yet/ }).waitFor();
+}, { stagingOnly: true });
+
 coord("25-settings", 1, D, visit("/admin"));
 coord("25-settings", 2, D, visit("/admin/seasons"));
 coord("25-settings", 3, D, visit("/admin/settings/reminders"));
@@ -611,6 +678,12 @@ coord("28-training-mode", 3, B, async (page) => {
   await page.getByRole("region", { name: "Training mode" }).waitFor();
   await page.goto("/home");
 }, { fresh: true, stagingOnly: true });
+
+// Shift teams with made-up teams and times of the agency's own, and the built-in Flexible ones last.
+coord("39-shift-teams-and-sign-up-requests", 1, D, async (page, ctx) => {
+  await addDemoShifts(ctx);
+  await page.goto("/admin/shifts");
+}, { stagingOnly: true, after: removeDemoShifts, fullPage: true });
 
 coord("29-email-outbox", 1, D, visit("/coordinate/outbox"));
 

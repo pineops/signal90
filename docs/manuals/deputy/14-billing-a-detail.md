@@ -24,6 +24,10 @@ After a detail ends, you bill the vendor from Signal 90. If you bill the schedul
 
    ![Billing, Waiting](../images/deputy/14-billing-a-detail-4-phone.webp)
 
+If you cannot get to Signal 90, a coordinator can bill a detail you worked for you. You get an alert, "A coordinator billed #(detail number) for you", with a link to the invoice, and the invoice shows under **Waiting** as usual. A coordinator cannot mark it **Paid at the detail**. If the vendor already paid you, mark it received under **Waiting** (see [Marking an invoice paid](16-marking-paid.md)).
+
+If a coordinator sends back an invoice you marked **Paid at the detail** before it went to the vendor, the payment you recorded is cleared. Bill it again from **To bill** and tick **Paid at the detail** again.
+
 > Nothing can be billed before the detail's scheduled end time, and the end time you bill cannot be later than now. Times well past the schedule, or times that overlap another detail you billed, go to a coordinator for review, and the button reads **Submit for review**.
 
 > On the night clocks fall back, 1:00 to 1:59 AM happens twice, so a start or end in that hour cannot be billed. Enter 2:00 AM or later (or 12:59 AM or earlier) and say why in the reason.

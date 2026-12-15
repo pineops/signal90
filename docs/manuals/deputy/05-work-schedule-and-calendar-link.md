@@ -4,7 +4,11 @@ Tell Signal 90 when you are on duty. It then shows which details you can work an
 
 ## Your agency shift
 
-If your agency uses shift teams, **Profile**, **My schedule** shows your shift, such as "Your shift: Alpha, 6 AM to 6 PM.", or "No shift set." Sign-up checks your details against it. If your agency requires a shift, you cannot sign up until you have one: "You need a shift to sign up."
+If your agency uses shift teams, **Profile**, **My schedule** shows your shift, such as "Your shift: Alpha 6 AM to 6 PM.", or "No shift set." Sign-up checks your details against it. If your agency requires a shift, you cannot sign up until you have one: "You need a shift to sign up."
+
+If you have no fixed days or hours, such as reserve or posse, ask for **Flexible**, last in each list. You can pick Flexible for the team, the shift time or both, such as "Your shift: Flexible." On Flexible, sign-up does not check your details against a shift or the rest before one.
+
+![Your shift on Profile](../images/deputy/05-work-schedule-and-calendar-link-4-phone.webp)
 
 1. Pick your **Team** and **Shift time**.
 2. Set **Starts on** to the day you want it to start, and add a **Note** if you like.

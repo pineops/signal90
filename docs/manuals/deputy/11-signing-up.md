@@ -33,7 +33,7 @@ When a detail is **Full**, choose **Join backup list**. If a spot opens, backups
 
 ## Your agency shift and approval requests
 
-If a coordinator put you on an agency shift, two more checks show: **Not during your shift** and, when the agency has a rest rule, **Rest before your next shift**. A cross reads, for example, "You work Alpha 6 AM to 6 PM that day" or "Ends 5 hours before your 6 AM shift. The agency requires 8 hours of rest." Your shift shows on **Profile**, where you can ask for a change (see [Your work schedule and calendar link](05-work-schedule-and-calendar-link.md)). If your agency requires a shift, a **Your shift is set** check shows too.
+If a coordinator put you on an agency shift, two more checks show: **Not during your shift** and, when the agency has a rest rule, **Rest before your next shift**. A cross reads, for example, "You work Alpha 6 AM to 6 PM that day" or "Ends 5 hours before your 6 AM shift. The agency requires 8 hours of rest." Your shift shows on **Profile**, where you can ask for a change (see [Your work schedule and calendar link](05-work-schedule-and-calendar-link.md)). If your agency requires a shift, a **Your shift is set** check shows too. On a **Flexible** team or shift time there is no shift or rest check, because Signal 90 cannot tell when you are on duty.
 
 1. When only your shift, the rest rule or a missing flag stops you and a spot is open, the card says "You can ask a coordinator to approve this."
 2. Type a **Note**, for example that you are on leave that day, and choose **Request approval**. Read the warning and choose **Accept and request approval**.
