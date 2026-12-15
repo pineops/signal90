@@ -33,6 +33,7 @@ import { approveJobChange, approveRequest, cancelOrRequest, declineJobChange, de
 import { addLocation, addVendorDocument, createVendor, createVendorLogin, placePaymentHold, resolvePaymentHold, setLocationActive, updateVendor, type LocationInput, type VendorInput } from "@/domain/vendors/vendors";
 import { addVendorContact, addVendorContactForJob } from "@/domain/vendors/contacts";
 import { changeVendorLoginEmail, renameVendorLogin, resendVendorLoginInvite, turnOffVendorLogin, turnOnVendorLogin } from "@/domain/vendors/vendor-logins";
+import { turnOnNote } from "@/domain/vendors/vendor-login-copy";
 import { hasPassword } from "@/domain/auth/invites";
 import { assertCan, isVendorManager } from "@/domain/auth/policy";
 import { jobVendorId } from "@/domain/auth/scope";
@@ -831,8 +832,8 @@ export async function turnOffVendorLoginAction(input: { vendorId: string; userId
 
 export async function turnOnVendorLoginAction(input: { vendorId: string; userId: string; reason: string }): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    await turnOnVendorLogin(actor, tx, input.vendorId, input.userId, input.reason);
-    return { ok: true, message: "Login turned back on. They sign in with their password, or reset it." };
+    const state = await turnOnVendorLogin(actor, tx, input.vendorId, input.userId, input.reason);
+    return { ok: true, message: `Login turned back on. ${turnOnNote(state)}` };
   });
 }
 

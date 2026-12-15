@@ -11,6 +11,7 @@ import { checkSessionAllowed, loadActiveActor } from "@/domain/auth/sign-in-poli
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
 import { deactivateVendor } from "@/domain/vendors/deactivate";
 import { createVendorLogin } from "@/domain/vendors/vendors";
+import { turnOnNote } from "@/domain/vendors/vendor-login-copy";
 import { changeVendorLoginEmail, renameVendorLogin, resendVendorLoginInvite, turnOffVendorLogin, turnOnVendorLogin } from "@/domain/vendors/vendor-logins";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
@@ -144,6 +145,29 @@ describe("staff fix, turn off and re-invite a vendor's logins from the vendor", 
     // Through its own vendor, the same login can be changed.
     await f.run((tx) => renameVendorLogin(f.coord, tx, f.otherVendorId, theirs.id, "Sam Okafor-Reyes"));
     expect((await row(theirs.id)).name).toBe("Sam Okafor-Reyes");
+  });
+
+  test("turning a login on tells which case it is in: set up, never set up, or its vendor turned off", async () => {
+    const g = await setupFixture(get().db, "vlo");
+    const make = (n: string) => g.run((tx) => createVendorLogin(g.coord, tx, g.vendorId, { email: `vlo-${n}@example.test`, name: `Robin Hale ${n}` }));
+    const never = await make("never");
+    const setUp = await make("setup");
+    await givePassword(setUp.id);
+    for (const l of [never, setUp]) await g.run((tx) => turnOffVendorLogin(g.coord, tx, g.vendorId, l.id, "Away"));
+
+    const neverOn = await g.run((tx) => turnOnVendorLogin(g.coord, tx, g.vendorId, never.id, "Back"));
+    expect(neverOn).toEqual({ vendorActive: true, hasPassword: false });
+    expect(turnOnNote(neverOn)).toContain("Resend invite");
+    const setUpOn = await g.run((tx) => turnOnVendorLogin(g.coord, tx, g.vendorId, setUp.id, "Back"));
+    expect(setUpOn).toEqual({ vendorActive: true, hasPassword: true });
+    expect(turnOnNote(setUpOn)).toBe("They sign in with their password, or reset it.");
+
+    await g.run((tx) => turnOffVendorLogin(g.coord, tx, g.vendorId, setUp.id, "Away again"));
+    await g.run((tx) => deactivateVendor(g.coord, tx, g.vendorId, { reason: "Closed for the season", cancelJobIds: [], forVendor: false }));
+    const closedOn = await g.run((tx) => turnOnVendorLogin(g.coord, tx, g.vendorId, setUp.id, "Back"));
+    expect(closedOn).toEqual({ vendorActive: false, hasPassword: true });
+    expect(turnOnNote(closedOn)).toBe("They cannot sign in until the vendor is reactivated.");
+    expect(await checkSessionAllowed(get().db, setUp.id)).toBe("ACCOUNT_DISABLED");
   });
 
   test("a login of a deactivated vendor gets no invite: it could not sign in", async () => {

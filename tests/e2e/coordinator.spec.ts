@@ -1068,23 +1068,35 @@ test("a coordinator fixes, re-invites, turns off and back on, and changes the em
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(status("Name saved.")).toBeVisible();
 
+  // Each confirm step takes focus, and Back puts it on the button that opened it.
   await tools.getByRole("button", { name: "Resend invite" }).click();
-  await page.getByRole("button", { name: "Send invite" }).click();
+  const invite = page.getByRole("group", { name: `Confirm sending Jordan Ellis ${tag} a new invite` });
+  await expect(invite).toBeFocused();
+  await invite.getByRole("button", { name: "Back" }).click();
+  await expect(tools.getByRole("button", { name: "Resend invite" })).toBeFocused();
+  await tools.getByRole("button", { name: "Resend invite" }).click();
+  await invite.getByRole("button", { name: "Send invite" }).click();
   await expect(status("Invite sent")).toContainText(`Invite sent to jordan.elis.${tag}@e2e.test.`);
 
   await tools.getByRole("button", { name: "Turn off" }).click();
   await page.getByLabel("Reason").fill("No longer with the school board");
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Turn off login" }).click();
+  const off = page.getByRole("group", { name: `Confirm turning off Jordan Ellis ${tag}'s login` });
+  await expect(off).toBeFocused();
+  await off.getByRole("button", { name: "Turn off login" }).click();
   await expect(status("Login turned off")).toBeVisible();
+  await expect(tools.getByRole("button", { name: "Turn on" })).toBeFocused();
   await expect(page.getByText(`jordan.elis.${tag}@e2e.test. Not signed in yet, deactivated.`)).toBeVisible();
   expect((await one<{ active: boolean }>("select active from users where id = $1", [login.id])).active).toBe(false);
 
   await tools.getByRole("button", { name: "Turn on" }).click();
   await page.getByLabel("Reason").fill("Back with the school board");
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Turn on login" }).click();
-  await expect(status("Login turned back on")).toBeVisible();
+  // It never set a password: no promise that it signs in with one.
+  const on = page.getByRole("group", { name: `Confirm turning on Jordan Ellis ${tag}'s login` });
+  await expect(on).toContainText(`Turn Jordan Ellis ${tag}'s login back on? They never set a password. Send them a new invite with Resend invite.`);
+  await on.getByRole("button", { name: "Turn on login" }).click();
+  await expect(status("Login turned back on")).toContainText("Login turned back on. They never set a password. Send them a new invite with Resend invite.");
   expect((await one<{ active: boolean }>("select active from users where id = $1", [login.id])).active).toBe(true);
 
   const fixed = `jordan.ellis.${tag}@e2e.test`;

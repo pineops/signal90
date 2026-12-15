@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { users, vendors, vendorUsers } from "@/db/schema";
 import type { Actor } from "../actor";
-import { createInvite } from "../auth/invites";
+import { createInvite, hasPassword } from "../auth/invites";
 import { assertCan } from "../auth/policy";
 import { NotFoundError, ValidationError } from "../errors";
 import { agencyDayKey } from "../time/agency-time";
@@ -50,9 +50,14 @@ export async function turnOffVendorLogin(actor: Actor, tx: Tx, vendorId: string,
   await deactivateUser(actor, tx, userId, { reason, lastDay: agencyDayKey(now) }, now);
 }
 
-export async function turnOnVendorLogin(actor: Actor, tx: Tx, vendorId: string, userId: string, reason: string): Promise<void> {
-  await assertVendorLogin(actor, tx, vendorId, userId);
+/**
+ * Turns one login back on, with a reason. Returns what decides whether it can sign in now (turnOnNote): its vendor may
+ * still be off, and a login that never set a password needs a new invite.
+ */
+export async function turnOnVendorLogin(actor: Actor, tx: Tx, vendorId: string, userId: string, reason: string): Promise<{ vendorActive: boolean; hasPassword: boolean }> {
+  const { vendorActive } = await assertVendorLogin(actor, tx, vendorId, userId);
   await reactivateUser(actor, tx, userId, reason);
+  return { vendorActive, hasPassword: await hasPassword(tx, userId) };
 }
 
 /**
