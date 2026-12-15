@@ -29,7 +29,8 @@ const overflow = (page: Page) =>
       const innermost = past.filter((el) => !past.some((o) => o !== el && el.contains(o)));
       return innermost.slice(0, 5).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} "${(el.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(el.getBoundingClientRect().right)}`);
     };
-    // Text that spills out of a box too narrow for it, which no element's own box shows.
+    // Text that spills out of a box too narrow for it, which no element's own box shows. Clipped text (screen reader text) never shows.
+    const clips = (el: Element) => ["auto", "scroll", "hidden", "clip"].includes(getComputedStyle(el).overflowX);
     const textPast = (edge: number) => {
       const out: string[] = [];
       const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
@@ -38,7 +39,7 @@ const overflow = (page: Page) =>
         range.selectNodeContents(n);
         const right = range.getBoundingClientRect().right;
         const parent = n.parentElement;
-        if (parent && right > edge && (escapes(parent) || ![parent, ...ancestors(parent)].some(scrolls))) {
+        if (parent && right > edge && ![parent, ...ancestors(parent)].some(clips)) {
           out.push(`text in ${parent.tagName.toLowerCase()}.${String(parent.className).slice(0, 60)} "${(n.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(right)}`);
         }
       }
