@@ -36,6 +36,13 @@ function behalfBack(owner: string, name: string, from: "job" | "payments" | null
 const scheduled = (d: { jobNumber: number; vendorName: string; startAt: Date; endAt: Date }, now: Date) =>
   `#${d.jobNumber} ${d.vendorName}, ${relativeDay(d.startAt, now) === "Today" ? "today" : dayLabel(d.startAt)}. Scheduled ${timeRange(d.startAt, d.endAt)}.`;
 
+/** "11:00 PM" when the detail ends today, "2:00 AM tomorrow" or "2:00 AM on Thu, Dec 17" when it ends on a later day. */
+function endsAt(end: Date, now: Date): string {
+  const day = relativeDay(end, now);
+  if (day === "Today") return clock(end);
+  return day === "Tomorrow" ? `${clock(end)} tomorrow` : `${clock(end)} on ${day}`;
+}
+
 /** The billing form for one worked (or late-canceled) detail of the person's own, or, for staff, of someone they bill for. */
 export default async function BillPage({ params, searchParams }: Readonly<Props>) {
   const actor = await personnelActor();
@@ -124,7 +131,7 @@ export default async function BillPage({ params, searchParams }: Readonly<Props>
         </div>
         <NotWorked assignmentId={id}>
           <p className="m-0">
-            You can bill this detail after it ends at <time dateTime={before.endAt.toISOString()}>{clock(before.endAt)}</time>.
+            You can bill this detail after it ends at <time dateTime={before.endAt.toISOString()}>{endsAt(before.endAt, now)}</time>.
           </p>
         </NotWorked>
       </div>

@@ -14,6 +14,8 @@ import { sendBackInvoice } from "@/domain/invoices/review";
 import { updateSettings } from "@/domain/settings/settings";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
+import { agencyDateParts, agencyInstant } from "@/domain/time/agency-time";
+import { clock } from "@/app/(app)/_personnel/format";
 
 /**
  * The Bill page offers "Didn't work this detail?" only on the person's own signed-up sign-up: around the bill form once
@@ -133,6 +135,23 @@ describe("bill page: Didn't work this detail?", () => {
     expect(html).toContain("You can bill this detail after it ends at");
     expect(html).toContain("I didn&#x27;t work it");
     expect(html).not.toContain("Nothing to bill here");
+  });
+
+  test("started, ending on the next agency day: the end time names the day", async () => {
+    const now = new Date();
+    const p = agencyDateParts(now);
+    const end = agencyInstant(p.year, p.month, p.day + 1, 2, 0);
+    const { a } = await detail(new Date(now.getTime() - HOUR), end);
+    const html = renderToStaticMarkup(await page(a.id));
+    expect(html).toContain(`You can bill this detail after it ends at <time dateTime="${end.toISOString()}">${clock(end)} tomorrow</time>.`);
+  });
+
+  test("staff on someone else's started, not ended detail: Nothing to bill here", async () => {
+    const { a } = await detail(new Date(Date.now() - HOUR), new Date(Date.now() + 2 * HOUR));
+    session.actor = fx.coord;
+    const tree = await page(a.id);
+    expect(find(tree, NotWorked)).toBeNull();
+    expect(renderToStaticMarkup(tree)).toContain("Nothing to bill here");
   });
 
   test("not started yet: Nothing to bill here", async () => {
