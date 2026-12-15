@@ -6,6 +6,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { PDFParse } from "pdf-parse";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { assignments, auditLog, files, invoiceBatches, invoiceEvents, invoices, jobs, notifications, paymentMethods, users, vendors } from "@/db/schema";
@@ -657,6 +658,64 @@ describe("batched invoice sending", () => {
     expect(r.sentAt).toBeNull();
     expect(r.batchId).toBeNull();
     expect(await db.select().from(invoiceEvents).where(and(eq(invoiceEvents.invoiceId, inv.id), eq(invoiceEvents.event, "sent")))).toHaveLength(0);
+  });
+
+  /**
+   * Two queued invoices on one detail that waits for all deputies, and a third deputy on it marked a no-show. A send
+   * starts while another transaction holds one invoice's row lock and makes the detail wait (`change`); the send has
+   * read both invoices as ready and waits on that lock until the change commits.
+   */
+  async function sendWhileDetailChanges(input: Parameters<typeof sendInvoiceBatch>[3], change: "review" | "deputy") {
+    const { db } = get();
+    const p = await person("Ari Sibling");
+    const q = await person("Bea Into Review");
+    const r = await person("Cy Back On");
+    const d = await detail([p, q, r]);
+    const kept = await bill(p, d.rows[0].id, d.job);
+    const other = await bill(q, d.rows[1].id, d.job);
+    await db.update(assignments).set({ status: "no_show" }).where(eq(assignments.id, d.rows[2].id));
+    let send!: Promise<unknown>;
+    await db.transaction(async (tx) => {
+      await tx.select().from(invoices).where(eq(invoices.id, other.id)).for("update");
+      // A writer that does not touch the vendor row: the invoice goes back to review, or the no-show is undone.
+      if (change === "review") await tx.update(invoices).set({ status: "pending_review", readyAt: null }).where(eq(invoices.id, other.id));
+      else await tx.update(assignments).set({ status: "signed_up" }).where(eq(assignments.id, d.rows[2].id));
+      send = db.transaction((tx2) => sendInvoiceBatch(fx.coord, tx2, fx.vendorId, input, FRIDAY)).then(
+        (res) => res,
+        (e: unknown) => e,
+      );
+      await waitForLockWaits(db, 1, 3000);
+    });
+    return { kept, other, outcome: await send };
+  }
+
+  test("an invoice whose detail starts waiting while the send waits on its lock is held without includeWaiting", async () => {
+    for (const change of ["review", "deputy"] as const) {
+      const { kept, outcome } = await sendWhileDetailChanges(SEND, change);
+      expect(outcome, change).toBeInstanceOf(ValidationError);
+      expect((outcome as Error).message, change).toBe("Every invoice in this batch is waiting on its detail. Send them early with a reason, or wait.");
+      expect(await row(kept.id), change).toMatchObject({ status: "ready_to_send", sentAt: null, batchId: null });
+      // Out of the way of the next round.
+      await get().db.update(invoices).set({ status: "paid", readyAt: null }).where(eq(invoices.status, "ready_to_send"));
+    }
+  });
+
+  test("an invoice whose detail starts waiting while the send waits on its lock needs a reason to go with includeWaiting", async () => {
+    const { kept, outcome } = await sendWhileDetailChanges({ ...SEND, includeWaiting: true }, "review");
+    expect(outcome).toBeInstanceOf(ValidationError);
+    expect((outcome as Error).message).toBe("Give a reason for sending early.");
+    expect(await row(kept.id)).toMatchObject({ status: "ready_to_send", sentAt: null, batchId: null });
+  });
+
+  test("an invoice whose detail starts waiting while the send waits on its lock goes with includeWaiting and a reason, as an early send", async () => {
+    const { db } = get();
+    const { kept, other, outcome } = await sendWhileDetailChanges({ ...SEND, includeWaiting: true, reason: "Vendor asked for it" }, "review");
+    expect(outcome).toMatchObject({ sent: 1 });
+    expect((await row(kept.id)).status).toBe("sent");
+    expect((await row(other.id)).status).toBe("pending_review");
+    const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.entityId, (outcome as { batchId: string }).batchId), eq(auditLog.action, "invoice_batch.send")));
+    expect(audit.after).toMatchObject({ early: true });
+    expect(audit.reason).toBe("Vendor asked for it");
   });
 
   test("a second send, and two sends at once, are refused once the batch has gone", async () => {

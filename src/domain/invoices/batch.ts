@@ -334,6 +334,9 @@ export async function dueInvoiceBatches(tx: Tx, s: AgencySettings, now: Date): P
   return (await loadBatches(tx, s, now)).filter((b) => b.due);
 }
 
+const ALL_WAITING = "Every invoice in this batch is waiting on its detail. Send them early with a reason, or wait.";
+const EARLY_NEEDS_REASON = "Give a reason for sending early.";
+
 /**
  * The batch's invoices this actor may send: an assistant coordinator's own invoice stays queued for someone else to
  * send (listed as skipped), and one waiting on its detail goes only with `includeWaiting`.
@@ -343,7 +346,7 @@ function sendableInvoices(actor: Actor, all: BatchInvoice[], includeWaiting: boo
   const skipped = all.filter(own).map((i) => ({ invoiceId: i.id, reason: OWN_INVOICE_SEND }));
   if (skipped.length === all.length) throw new ValidationError(OWN_INVOICE_SEND);
   const eligible = all.filter((i) => !own(i) && (includeWaiting || !i.waiting));
-  if (eligible.length === 0) throw new ValidationError("Every invoice in this batch is waiting on its detail. Send them early with a reason, or wait.");
+  if (eligible.length === 0) throw new ValidationError(ALL_WAITING);
   return { skipped, eligible };
 }
 
@@ -364,9 +367,8 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
   if (!batch) throw new ValidationError(`There are no invoices ready to send to ${vendor.name}.`);
 
   const { skipped, eligible } = sendableInvoices(actor, batch.invoices, input.includeWaiting);
-  const early = !batch.due || eligible.some((i) => i.waiting);
   const reason = input.reason?.trim() || null;
-  if (early && !reason) throw new ValidationError("Give a reason for sending early.");
+  if ((!batch.due || eligible.some((i) => i.waiting)) && !reason) throw new ValidationError(EARLY_NEEDS_REASON);
   if (input.attachW9ForAll) await assertW9sAttachable(tx);
   const wantsW9 = (i: BatchInvoice) => i.attachW9 || input.attachW9ForAll;
   const chosen = eligible.filter((i) => !(input.missingW9 === "hold" && wantsW9(i) && !i.hasW9));
@@ -380,8 +382,15 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
     .orderBy(asc(invoices.id))
     .for("update");
   const current = new Map(locked.filter((l) => isQueued(l)).map((l) => [l.id, l]));
-  const included = chosen.filter((i) => current.has(i.id));
-  if (included.length === 0) throw new ValidationError("These invoices changed while you were sending. Reload Send invoices and try again.");
+  const stillQueued = chosen.filter((i) => current.has(i.id));
+  if (stillQueued.length === 0) throw new ValidationError("These invoices changed while you were sending. Reload Send invoices and try again.");
+  // Which details wait was read before these locks too. Read it again now, so a detail that started waiting in
+  // between (an invoice back in review, a deputy back on it) holds its invoices by the same rules.
+  const fresh = new Map((await loadBatches(tx, s, now, vendorId))[0]?.invoices.map((i) => [i.id, i.waiting]));
+  const included = stillQueued.map((i) => ({ ...i, waiting: fresh.get(i.id) ?? i.waiting })).filter((i) => input.includeWaiting || !i.waiting);
+  if (included.length === 0) throw new ValidationError(ALL_WAITING);
+  const early = !batch.due || included.some((i) => i.waiting);
+  if (early && !reason) throw new ValidationError(EARLY_NEEDS_REASON);
   await assertInvoiceEmailReady(tx, { vendorName: vendor.name, billingEmails: vendor.billingEmails });
 
   const [row] = await tx
@@ -418,7 +427,8 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
       reason: reason ?? undefined,
     });
   }
-  const held = batch.invoices.filter((i) => !included.includes(i));
+  const includedIds = new Set(included.map((i) => i.id));
+  const held = batch.invoices.filter((i) => !includedIds.has(i.id));
   await recordAudit(tx, {
     actor,
     action: "invoice_batch.send",
