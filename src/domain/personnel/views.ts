@@ -169,7 +169,8 @@ export async function loadJobCards(actor: Actor, tx: Tx, rows: Job[], now: Date 
           id: p.id,
           name: p.name,
           count: p.count,
-          filled: on.filter((a) => a.status !== "backup" && a.status !== "pending_short" && !offers.has(a.id)).length,
+          // A no-show holds no spot (owner 2026-12-15); the query keeps it for the person's own row.
+          filled: on.filter((a) => a.status !== "backup" && a.status !== "pending_short" && a.status !== "no_show" && !offers.has(a.id)).length,
           offered: on.filter((a) => offers.has(a.id)).length,
           backups: on.filter((a) => a.status === "backup").length,
           rateCents: positionRateCents(job.rateCents, { rateDifferentialCents: p.differential }),

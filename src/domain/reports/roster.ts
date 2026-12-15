@@ -42,8 +42,8 @@ export type Roster = { details: RosterDetail[]; totals: { details: number; minut
 
 /** The sign-ups a roster lists: worked, billed, paid, no-shows, late cancellations and those still signed up. */
 const LISTED = ["signed_up", "billed", "paid", "no_show", "late_canceled"] as const;
-/** The sign-ups that fill a spot (the same as the Jobs report). */
-const FILLING = new Set(["signed_up", "billed", "paid", "no_show"]);
+/** The sign-ups that fill a spot (the same as the Jobs report). A no-show fills none (owner 2026-12-15). */
+const FILLING = new Set(["signed_up", "billed", "paid"]);
 
 /** Refused before any pay is worked out when the period holds more details or sign-ups than a report may. */
 const tooLarge = (limit: number) =>

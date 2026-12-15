@@ -44,6 +44,10 @@ const WORK_TYPES_0_18_0 = [
   "message.received",
 ];
 
+/** A deputy's Alerts list since 0.23.0: 0.18.0's, with an undone no-show after a removal. */
+const AFTER_REMOVED = WORK_TYPES_0_18_0.indexOf("assignment.removed") + 1;
+const WORK_TYPES = [...WORK_TYPES_0_18_0.slice(0, AFTER_REMOVED), "assignment.no_show_undone", ...WORK_TYPES_0_18_0.slice(AFTER_REMOVED)];
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const p = join(dir, name);
@@ -62,9 +66,10 @@ describe("the alert types on a person's own Alerts list", () => {
   });
 
   test("deputies and vendor managers keep their lists", () => {
-    expect(personalAlertTypes(deputy, ON).map((t) => t.type)).toEqual(WORK_TYPES_0_18_0);
-    expect(personalAlertTypes(manager, ON).map((t) => t.type)).toEqual([...WORK_TYPES_0_18_0, ...VENDOR_REQUESTS]);
-    expect(personalAlertTypes({ ...deputy, managedVendorIds: [] }, ON).map((t) => t.type)).toEqual(WORK_TYPES_0_18_0);
+    expect(personalAlertTypes(deputy, ON)).toContainEqual({ type: "assignment.no_show_undone", label: "A coordinator undoes a no-show" });
+    expect(personalAlertTypes(deputy, ON).map((t) => t.type)).toEqual(WORK_TYPES);
+    expect(personalAlertTypes(manager, ON).map((t) => t.type)).toEqual([...WORK_TYPES, ...VENDOR_REQUESTS]);
+    expect(personalAlertTypes({ ...deputy, managedVendorIds: [] }, ON).map((t) => t.type)).toEqual(WORK_TYPES);
     // Their lists carry no category and do not change with W-9s.
     expect(personalAlertTypes(manager, ON).every((t) => t.category === undefined)).toBe(true);
     expect(personalAlertTypes(deputy, { w9s: false })).toEqual(personalAlertTypes(deputy, ON));
@@ -72,10 +77,11 @@ describe("the alert types on a person's own Alerts list", () => {
 
   test("an assistant chooses every alert their group or the deputy group gets, grouped by category", () => {
     const list = personalAlertTypes(asst, ON);
+    expect(list.find((t) => t.type === "assignment.not_worked_reported")).toEqual({ type: "assignment.not_worked_reported", label: "Reported not working", category: "Sign-ups" });
     expect(list.map((t) => t.type)).toEqual(expect.arrayContaining(["invoice.review_waiting", "hire_date_request.new", "job.changed", "w9.approved"]));
     expect(list.find((t) => t.type === "invoice.review_waiting")).toEqual({ type: "invoice.review_waiting", label: "Invoice waiting for review", category: "Billing and invoices" });
     // Every staff member also chooses the alerts a deputy's list has, since they work details too, less the always-sent ones.
-    const choosable = WORK_TYPES_0_18_0.filter((t) => !ALWAYS_SENT.includes(t));
+    const choosable = WORK_TYPES.filter((t) => !ALWAYS_SENT.includes(t));
     for (const a of [asst, coordinator, admin]) expect(personalAlertTypes(a, ON).map((t) => t.type)).toEqual(expect.arrayContaining([...choosable, ...VENDOR_REQUESTS]));
   });
 
@@ -117,7 +123,7 @@ describe("the alert types on a person's own Alerts list", () => {
   });
 
   test("the own-work set is today's work and vendor request types", () => {
-    expect([...OWN_WORK_TYPES].sort(byText)).toEqual([...WORK_TYPES_0_18_0, ...VENDOR_REQUESTS].sort(byText));
+    expect([...OWN_WORK_TYPES].sort(byText)).toEqual([...WORK_TYPES, ...VENDOR_REQUESTS].sort(byText));
   });
 
   test("the types sent as someone's own work are the own-work set and every type an emit marks as own work", () => {

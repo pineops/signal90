@@ -33,6 +33,11 @@ export const DEPARTURE_REMOVE_ACTION = "assignment.departure_remove";
 /** The removal reason a departure stores on the row, and the label staff read. Nobody else is told why. */
 export const LEFT_THE_AGENCY = "Left the agency";
 
+/** The audit action written when the person reports a started detail they did not work (reportNotWorked): a no-show. */
+export const NO_SHOW_REPORTED_ACTION = "assignment.no_show_reported";
+/** The audit action written when staff undo a no-show (undoNoShow): the person is signed up again. */
+export const NO_SHOW_UNDO_ACTION = "assignment.no_show_undo";
+
 /** Audit actions that end a sign-up, and the label each one shows on a detail's deputy list. */
 const ENDING: Record<string, string> = {
   [GAVE_AWAY_ACTION]: "Gave away",
@@ -42,6 +47,7 @@ const ENDING: Record<string, string> = {
   [SUSPENSION_REMOVE_ACTION]: REMOVED_BY_SUSPENSION,
   [DEPARTURE_REMOVE_ACTION]: LEFT_THE_AGENCY,
   "assignment.no_show": "No-show",
+  [NO_SHOW_REPORTED_ACTION]: "No-show (self-reported)",
   "assignment.late_cancel": "Vendor canceled late",
   [JOB_CANCELED_ACTION]: "Canceled",
   [LATE_CANCEL_VOID_ACTION]: "Late-cancel pay canceled",

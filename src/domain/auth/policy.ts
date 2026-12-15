@@ -30,6 +30,8 @@ const RULES = {
   "job.backup": { min: "personnel" },
   "job.watch": { min: "personnel" },
   "assignment.cancelOwn": { min: "personnel", ownerScoped: true },
+  /** Report a started detail the person was signed up for and did not work: a no-show (owner decision 2026-12-15). */
+  "assignment.reportNotWorked": { min: "personnel", ownerScoped: true },
   "assignment.assign": { min: "assistant", managerScoped: true },
   "assignment.remove": { min: "assistant", managerScoped: true },
   "assignment.noShow": { min: "assistant" },

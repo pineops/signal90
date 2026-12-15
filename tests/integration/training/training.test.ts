@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { PDFParse } from "pdf-parse";
 import sharp from "sharp";
 import { useTestDb } from "../../setup/test-db";
@@ -17,6 +17,7 @@ import { assignments, files, invoices, jobPositions, jobs, jobTypes, positionTyp
 import { dropOwnPushAction } from "@/ui/shell/device-actions";
 import { runInRequest } from "@/ui/shell/request";
 import type { Actor } from "@/domain/actor";
+import { notWorkedChoice, reportNotWorked } from "@/domain/assignments/no-show";
 import { lockJob, signUp } from "@/domain/assignments/signup";
 import { billAssignment } from "@/domain/billing/bill";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
@@ -30,8 +31,10 @@ import { canOpenOutbox, listOutbox } from "@/domain/training/outbox";
 import { resetTrainingData } from "@/domain/training/reset";
 import { uploadW9 } from "@/domain/w9/w9";
 import { giveApprovedW9 } from "../w9/helpers";
-import { INVOICE_EMAIL_QUEUE, getBoss, stopBoss, type InvoiceEmailJob } from "@/jobs/boss";
+import type { NotifyJob } from "@/domain/notifications/notify";
+import { INVOICE_EMAIL_QUEUE, NOTIFY_EMAIL_QUEUE, getBoss, stopBoss, type InvoiceEmailJob } from "@/jobs/boss";
 import { handleInvoiceEmailJob } from "@/jobs/email-worker";
+import { handleNotificationEmailJob } from "@/jobs/notification-worker";
 import { runTick, SCHEDULE } from "@/jobs/schedule";
 import { trainingResetTick } from "@/jobs/training-reset";
 import { getAuth } from "@/lib/auth";
@@ -347,6 +350,38 @@ describe("training mode", () => {
     } finally {
       await nightly(true);
     }
+  });
+
+  test("in training, a deputy's report writes only to the training database and its alert email lands in the Outbox", async () => {
+    mail.clear();
+    smtpConnections = 0;
+    const training = dbFor("training");
+    const liveBefore = await counts(liveDb);
+    const asDeputy = await practice("deputy");
+    const reported = await asDeputy.run(async (tx) => {
+      // A seeded detail the practice deputy worked, ended and offered on the Bill page (not confidential, so the email names it).
+      const worked = await tx
+        .select({ id: assignments.id })
+        .from(assignments)
+        .innerJoin(jobs, eq(jobs.id, assignments.jobId))
+        .where(and(eq(assignments.userId, asDeputy.actor.userId), eq(assignments.status, "signed_up"), isNull(assignments.writtenOffAt), inArray(jobs.state, ["scheduled", "active"]), eq(jobs.confidential, false), sql`${jobs.endAt} < now()`));
+      for (const w of worked) if (await notWorkedChoice(asDeputy.actor, tx, w.id, new Date())) return reportNotWorked(asDeputy.actor, tx, w.id, "Sick, called the office at 6 AM");
+      throw new Error("The demo data has no worked detail to report.");
+    });
+    const [row] = await training.select({ status: assignments.status }).from(assignments).where(eq(assignments.id, reported.id));
+    expect(row.status).toBe("no_show");
+    expect(await liveDb.select().from(assignments).where(eq(assignments.id, reported.id))).toEqual([]);
+    expect(await counts(liveDb)).toEqual(liveBefore);
+
+    // The training worker sends the staff alert emails: each lands in the training Outbox, none reaches a mail server.
+    const boss = await getBoss({ mode: "training" });
+    const queued = await boss.fetch<NotifyJob>(NOTIFY_EMAIL_QUEUE, { batchSize: 100, includeMetadata: true });
+    for (const j of queued) await runInMode("training", () => handleNotificationEmailJob(j));
+    const outbox = await training.select().from(trainingOutbox);
+    expect(outbox.some((m) => m.subject.endsWith(": reported not working"))).toBe(true);
+    expect(mail.sent).toHaveLength(0);
+    expect(smtpConnections).toBe(0);
+    expect((await liveDb.select({ n: count() }).from(trainingOutbox))[0].n).toBe(0);
   });
 
   test("in training no mail server is contacted and an invoice email lands in the Outbox with its recipients and attachments", async () => {
