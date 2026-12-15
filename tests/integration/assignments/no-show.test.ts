@@ -4,7 +4,7 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { assignments, auditLog, invoices, jobs, notifications, spotOffers, users, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
-import { assignPerson, markNoShow } from "@/domain/assignments/coordinator";
+import { assignPerson, liftVendorRestriction, markNoShow, restrictFromVendor } from "@/domain/assignments/coordinator";
 import { NO_SHOW_REPORTED_ACTION, NO_SHOW_UNDO_ACTION, signupHistory } from "@/domain/assignments/history";
 import { notWorkedChoice, reportNotWorked, undoNoShow } from "@/domain/assignments/no-show";
 import { signUp } from "@/domain/assignments/signup";
@@ -368,6 +368,17 @@ describe("a deputy reports a detail they did not work, and staff undo a no-show"
       await f.run((tx) => assignPerson(f.coord, tx, other.positionId, who.userId, { overrideReason: "Needed at the gate", notify: false, now: during(job) }));
       await refused(undo(f.coord, a.id, during(job)), ValidationError, `${await nameOf(who.userId)} is on Detail #${other.job.number} at the same time.`);
       expect((await row(a.id)).status).toBe("no_show");
+    });
+
+    test("refused while the person is restricted from the vendor, and allowed once it is lifted", async () => {
+      const { who, job, a } = await signedUp();
+      await report(who, a.id, during(job));
+      const restriction = await f.run((tx) => restrictFromVendor(f.coord, tx, who.userId, f.vendorId, { reason: "Conduct", removeFromFutureDetails: false }));
+      await refused(undo(f.coord, a.id, during(job)), ValidationError, `${await nameOf(who.userId)} is restricted from this vendor. Lift the restriction first.`);
+      expect((await row(a.id)).status).toBe("no_show");
+      expect(await audits(a.id, [NO_SHOW_UNDO_ACTION])).toHaveLength(0);
+      await f.run((tx) => liftVendorRestriction(f.coord, tx, restriction.id, "Resolved"));
+      expect((await undo(f.coord, a.id, during(job))).status).toBe("signed_up");
     });
 
     test("before the end, undo sends no \"bill it now\" and the ready alert still comes at the end", async () => {

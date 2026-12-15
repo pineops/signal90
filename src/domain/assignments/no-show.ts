@@ -11,6 +11,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { audienceFor } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
 import { NO_SHOW_REPORTED_ACTION, NO_SHOW_UNDO_ACTION } from "./history";
+import { isRestricted } from "./restrictions";
 import { loadLocked, lockUser, type Assignment } from "./signup";
 
 /** Statuses that hold a spot on a position and the person's time. A no-show holds neither (owner 2026-12-15). */
@@ -108,6 +109,8 @@ export async function undoNoShow(actor: Actor, tx: Tx, assignmentId: string, rea
   const before = await readAssignment(tx, assignmentId);
   if (before.status !== "no_show") throw new ValidationError("Only a no-show can be undone.");
   if (job.state === "canceled" || job.state === "declined") throw new ValidationError("This detail is canceled. Its no-shows stay as they are.");
+  // A restriction cannot be overridden, as in Assign: it is checked after the locks, before anything is written.
+  if (await isRestricted(tx, before.userId, job.vendorId)) throw new ValidationError(`${await nameOf(tx, before.userId)} is restricted from this vendor. Lift the restriction first.`);
   const [held] = await tx
     .select({ n: count() })
     .from(assignments)
