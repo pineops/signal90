@@ -317,14 +317,18 @@ export async function createJobInSeries(actor: Actor, tx: Tx, input: JobInput, s
 
 async function syncPositions(tx: Tx, jobId: string, wanted: Normalized[]): Promise<boolean> {
   const existing = await positionRows(tx, jobId);
-  // A no-show holds no spot (owner 2026-12-15): it neither counts against a smaller headcount nor keeps a position from
-  // being taken off. Taking the position off retires it (takeOffPositions), so the no-show row stays for the history.
+  // A no-show holds no spot (owner 2026-12-15), so it does not count against a smaller headcount. It still keeps its
+  // position from being taken off: undo puts the person back on that same position.
   const held = await tx
-    .select({ positionId: assignments.jobPositionId })
+    .select({ positionId: assignments.jobPositionId, status: assignments.status })
     .from(assignments)
-    .where(and(eq(assignments.jobId, jobId), notInArray(assignments.status, ["canceled", "removed", "no_show"])));
+    .where(and(eq(assignments.jobId, jobId), notInArray(assignments.status, ["canceled", "removed"])));
   const used = new Map<string, number>();
-  for (const h of held) used.set(h.positionId, (used.get(h.positionId) ?? 0) + 1);
+  const occupied = new Set<string>();
+  for (const h of held) {
+    occupied.add(h.positionId);
+    if (h.status !== "no_show") used.set(h.positionId, (used.get(h.positionId) ?? 0) + 1);
+  }
 
   const claimed = new Set<string>();
   const plan = wanted.map((w) => {
@@ -333,7 +337,7 @@ async function syncPositions(tx: Tx, jobId: string, wanted: Normalized[]): Promi
     return { w, match };
   });
   for (const e of existing) {
-    if (!claimed.has(e.id) && (used.get(e.id) ?? 0) > 0) throw new ValidationError("A position with sign-ups cannot be removed.");
+    if (!claimed.has(e.id) && occupied.has(e.id)) throw new ValidationError("A position with sign-ups cannot be removed.");
   }
   for (const { w, match } of plan) {
     if (match && w.count < (used.get(match.id) ?? 0)) throw new ValidationError("A position cannot hold fewer spots than it has sign-ups.");

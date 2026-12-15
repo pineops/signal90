@@ -448,10 +448,12 @@ describe("a deputy reports a detail they did not work, and staff undo a no-show"
       expect((await row(a.id)).status).toBe("no_show");
     });
 
-    test("a position holding only a no-show can be taken off: the row stays, as a no-show", async () => {
+    test("a position holding only a no-show cannot be taken off, so the no-show can still be undone", async () => {
       const { who, job, a } = await signedUp({ count: 1 });
       await report(who, a.id, during(job));
-      await edit(job.id, [{ positionTypeId: Object.values(f.pos).find((id) => id !== f.pos["Deputy Sheriff"])!, count: 1 }]);
+      await expect(edit(job.id, [{ positionTypeId: Object.values(f.pos).find((id) => id !== f.pos["Deputy Sheriff"])!, count: 1 }])).rejects.toThrow(
+        "A position with sign-ups cannot be removed.",
+      );
       expect((await row(a.id)).status).toBe("no_show");
     });
 
