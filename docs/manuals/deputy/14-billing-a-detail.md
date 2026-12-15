@@ -34,7 +34,7 @@ If a coordinator sends back an invoice you marked **Paid at the detail** before 
 
 ## If you did not work it
 
-If you signed up for a detail but did not work it, such as when you were sick or another deputy covered it, do not bill it. Tell the coordinator from its bill page instead. You can do this once the detail has started.
+If you signed up for a detail but did not work it, such as when you were sick or another deputy covered it, do not bill it. Tell the coordinator from its bill page instead. You can do this once the detail has started. It is not offered once a coordinator has sent your invoice for the detail back to you; then ask a coordinator to mark the no-show.
 
 1. Open the bill page. From **Billing**, choose **Review and send invoice** on the detail. While the detail is still going on, open the detail and choose **Didn't work this detail?** under **Your sign-up**.
 2. Under **Didn't work this detail?**, write the **Note for the coordinator**. Say why, such as sick or who covered it.

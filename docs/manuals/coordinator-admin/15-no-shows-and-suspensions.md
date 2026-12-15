@@ -7,7 +7,7 @@
 
    ![Staffing on a past detail](../images/coordinator-admin/15-no-shows-and-suspensions-1-desktop.webp)
 
-A deputy who did not work a detail can also report it themselves, from the detail's bill page, with a note for the coordinator. Assistant coordinators, coordinators and admins get an alert, "(name) reported not working #(detail number)", with the note and a link to **Manage this detail**. Under **Sign-up history**, the row reads **No-show (self-reported)** with their note. It counts the same as a no-show you mark.
+A deputy who did not work a detail can also report it themselves, from the detail's bill page, with a note for the coordinator. Assistant coordinators, coordinators and admins get an alert, "(name) reported not working #(detail number)", with the note and a link to **Manage this detail**. Under **Sign-up history, oldest first**, the row reads **No-show (self-reported)** with their note. It counts the same as a no-show you mark.
 
 ## Undoing a no-show
 
