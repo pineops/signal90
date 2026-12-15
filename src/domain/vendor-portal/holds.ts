@@ -19,15 +19,31 @@ export async function openHold(tx: Tx, vendorId: string): Promise<VendorHold | n
   return row ?? null;
 }
 
+/** Each of the vendors' unresolved hold (a vendor has at most one), by vendor, in one query. */
+export async function openHolds(tx: Tx, vendorIds: string[]): Promise<Map<string, VendorHold>> {
+  if (vendorIds.length === 0) return new Map();
+  const rows = await tx
+    .select()
+    .from(vendorHolds)
+    .where(and(inArray(vendorHolds.vendorId, vendorIds), isNull(vendorHolds.resolvedAt)))
+    .orderBy(asc(vendorHolds.placedAt));
+  // Oldest first, so the newest wins, as in openHold.
+  return new Map(rows.map((h) => [h.vendorId, h]));
+}
+
 /**
- * A job is locked while its vendor has an open hold, the job is not canceled or declined, and it starts after
- * the hold was placed: work done before the hold stays billable.
+ * Whether the vendor's open hold (`hold`, null without one) locks the job: the job is not canceled or declined, and
+ * it starts after the hold was placed, so work done before the hold stays billable.
  */
+export function holdLocksJob(job: Pick<Job, "state" | "startAt">, hold: Pick<VendorHold, "placedAt"> | null | undefined): boolean {
+  return !!hold && (OPEN_STATES as readonly string[]).includes(job.state) && job.startAt.getTime() > hold.placedAt.getTime();
+}
+
+/** A job is locked while its vendor has an open hold that locks it (holdLocksJob). */
 export async function isJobLocked(tx: Tx, jobId: string): Promise<boolean> {
   const [row] = await tx.select({ state: jobs.state, vendorId: jobs.vendorId, startAt: jobs.startAt }).from(jobs).where(eq(jobs.id, jobId));
   if (!row || !(OPEN_STATES as readonly string[]).includes(row.state)) return false;
-  const hold = await openHold(tx, row.vendorId);
-  return !!hold && row.startAt.getTime() > hold.placedAt.getTime();
+  return holdLocksJob(row, await openHold(tx, row.vendorId));
 }
 
 export type LockedDetail = Job & { vendorName: string; holdPlacedAt: Date };

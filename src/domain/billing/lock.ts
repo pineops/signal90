@@ -10,7 +10,7 @@ import { NotFoundError, ValidationError } from "@/domain/errors";
 import { emit } from "@/domain/notifications/notify";
 import { getSettings, type AgencySettings } from "@/domain/settings/settings";
 import { agencyTimeZone, agencyDateParts } from "@/domain/time/agency-time";
-import { isJobLocked } from "@/domain/vendor-portal/holds";
+import { holdLocksJob, openHolds } from "@/domain/vendor-portal/holds";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -80,20 +80,17 @@ export async function loadUnbilledWhere(tx: Tx, where: SQL | undefined, now: Dat
     .from(assignments)
     .innerJoin(jobs, eq(jobs.id, assignments.jobId))
     .where(and(where, inArray(assignments.status, ["signed_up", "late_canceled"]), isNull(assignments.writtenOffAt)));
+  // The vendors' open holds, read once for every row rather than per job.
+  const holds = await openHolds(tx, [...new Set(rows.map((r) => r.job.vendorId))]);
   const out: Array<UnbilledItem & { userId: string }> = [];
-  // Sequential: these queries share one transaction's connection, which runs one at a time.
   for (const { a, job } of rows) {
-    let endAt: Date;
-    // Late-cancel pay counts once the detail's scheduled end has passed, like a worked detail: it cannot be billed before.
-    if (a.status === "late_canceled") {
-      if (job.endAt.getTime() > now.getTime()) continue;
-      endAt = job.endAt;
-    } else {
-      if (job.state === "canceled" || job.state === "declined" || job.endAt.getTime() > now.getTime()) continue;
-      if (await isJobLocked(tx, job.id)) continue;
-      endAt = job.endAt;
+    // Nothing is billable before the detail's scheduled end, late-cancel pay included.
+    if (job.endAt.getTime() > now.getTime()) continue;
+    if (a.status !== "late_canceled") {
+      if (job.state === "canceled" || job.state === "declined") continue;
+      if (holdLocksJob(job, holds.get(job.vendorId))) continue;
     }
-    out.push({ assignmentId: a.id, jobId: job.id, jobNumber: job.number, title: job.title, endAt, userId: a.userId });
+    out.push({ assignmentId: a.id, jobId: job.id, jobNumber: job.number, title: job.title, endAt: job.endAt, userId: a.userId });
   }
   return out.sort((x, y) => x.endAt.getTime() - y.endAt.getTime() || x.assignmentId.localeCompare(y.assignmentId));
 }
@@ -164,7 +161,7 @@ async function unbilledByPerson(tx: Tx, people: People, now: Date): Promise<Map<
       status: assignments.status,
       state: jobs.state,
       endAt: jobs.endAt,
-      // Locked by an open vendor hold placed before the job started (see isJobLocked).
+      // Locked by an open vendor hold placed before the job started (see holdLocksJob).
       locked: sql<boolean>`exists (select 1 from vendor_holds h where h.vendor_id = ${jobs.vendorId} and h.resolved_at is null and ${jobs.startAt} > h.placed_at)`,
     })
     .from(assignments)
