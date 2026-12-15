@@ -2,7 +2,7 @@ import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getIP, isAPIError } from "better-auth/api";
 import { whenBusy } from "@/lib/db-errors";
-import { setSessionCookie } from "better-auth/cookies";
+import { deleteSessionCookie, setSessionCookie } from "better-auth/cookies";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { eq } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
@@ -25,6 +25,7 @@ import {
   normalizeEmail,
   recordSignIn,
   revokeEarlierResetTokens,
+  setNewSessionLifetime,
   signInCodeRequired,
   takeAttempt,
   type ThrottleKind,
@@ -215,7 +216,12 @@ function signInPolicy(db: Db, security: AgencySettings["security"]): BetterAuthP
             const trusted = security.trustedDeviceDays > 0 && (viaTrustedDevice || tickedTrust);
             const lifetimeS = trusted ? security.trustedDeviceDays * DAY_S : UNTRUSTED_SESSION_S;
             const expiresAt = new Date(Date.now() + lifetimeS * 1000);
-            await db.update(sessions).set({ expiresAt }).where(eq(sessions.id, created.session.id));
+            // The session ended while the sign-in completed (an email change, say): it stays ended, and the cookie
+            // Better Auth already set for it is removed.
+            if (!(await setNewSessionLifetime(db, created.session.id, expiresAt))) {
+              deleteSessionCookie(ctx);
+              return;
+            }
             await setSessionCookie(
               ctx,
               { session: { ...created.session, expiresAt }, user: created.user },

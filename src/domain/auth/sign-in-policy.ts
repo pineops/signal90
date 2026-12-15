@@ -1,6 +1,6 @@
 import { and, asc, count, eq, gt, isNotNull, isNull, like, lt, lte, min, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
-import { accounts, authThrottle, invites, users, vendors, vendorUsers, verifications } from "@/db/schema";
+import { accounts, authThrottle, invites, sessions, users, vendors, vendorUsers, verifications } from "@/db/schema";
 import { lockUser } from "../assignments/person-lock";
 import { managedVendorIdsOf } from "../vendors/managers";
 import type { Actor } from "../actor";
@@ -218,6 +218,19 @@ export async function recordSignIn(db: Db, userId: string, now = new Date()): Pr
       after: { lastSignInAt: now },
     });
   });
+}
+
+/**
+ * Gives the session a completed sign-in just made its real lifetime (see the sign-in policy plugin). False when the
+ * session ended meanwhile, for example through an email change, so it stays ended and no cookie is issued for it.
+ */
+export async function setNewSessionLifetime(db: Db, sessionId: string, expiresAt: Date): Promise<boolean> {
+  const updated = await db
+    .update(sessions)
+    .set({ expiresAt })
+    .where(and(eq(sessions.id, sessionId), gt(sessions.expiresAt, new Date())))
+    .returning({ id: sessions.id });
+  return updated.length > 0;
 }
 
 /** Forgets every trusted device of the account, so its next sign-in needs the emailed code. */
