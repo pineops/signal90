@@ -24,10 +24,16 @@ const overflow = (page: Page) =>
     }
     // An absolutely placed element (such as screen reader text) escapes a scroll region that is not its containing block.
     const escapes = (el: Element) => ["absolute", "fixed"].includes(getComputedStyle(el).position);
-    const past = [...main.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().right > width && (escapes(el) || ![...ancestors(el)].some(scrolls)));
-    const innermost = past.filter((el) => !past.some((o) => o !== el && el.contains(o)));
-    const named = innermost.slice(0, 5).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} "${(el.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(el.getBoundingClientRect().right)}`);
-    return named.length ? named : [`main is ${main.scrollWidth} px wide`];
+    const pastEdge = (edge: number) => {
+      const past = [...main.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().right > edge && (escapes(el) || ![...ancestors(el)].some(scrolls)));
+      const innermost = past.filter((el) => !past.some((o) => o !== el && el.contains(o)));
+      return innermost.slice(0, 5).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} "${(el.textContent ?? "").trim().slice(0, 30)}" right ${Math.round(el.getBoundingClientRect().right)}`);
+    };
+    const named = pastEdge(width);
+    if (named.length) return named;
+    // Nothing passes the screen edge, so something reaches into main's own padding: name what passes its content edge.
+    const contentEdge = main.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(main).paddingRight) + 1;
+    return [`main is ${main.scrollWidth} px wide`, ...pastEdge(contentEdge)];
   });
 const fits = async (page: Page) => {
   const out = await overflow(page);
