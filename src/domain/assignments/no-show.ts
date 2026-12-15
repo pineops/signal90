@@ -119,8 +119,9 @@ export async function undoNoShow(actor: Actor, tx: Tx, assignmentId: string, rea
 
   const [after] = await tx.update(assignments).set({ status: "signed_up", updatedAt: now }).where(eq(assignments.id, assignmentId)).returning();
   await recordAudit(tx, { actor, action: NO_SHOW_UNDO_ACTION, entityType: "assignment", entityId: assignmentId, before, after, reason: why });
-  // Once the detail has ended the person can bill it at once; before, the ready alert still comes at the end.
-  const billNow = now.getTime() >= job.endAt.getTime() ? " You can bill it now." : "";
+  // Once the detail has ended the person can bill it at once; before, the ready alert still comes at the end. A
+  // written-off sign-up stays unbillable, so it is not offered.
+  const billNow = now.getTime() >= job.endAt.getTime() && !after.writtenOffAt ? " You can bill it now." : "";
   await emit(
     tx,
     {

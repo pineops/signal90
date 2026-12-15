@@ -380,5 +380,15 @@ describe("a deputy reports a detail they did not work, and staff undo a no-show"
       await billingReadyTick(ended(job));
       expect(await inbox(who.userId, "billing.ready")).toHaveLength(1);
     });
+
+    test("a written-off sign-up undone after the end sends no \"bill it now\": billing it stays refused", async () => {
+      const { who, job, a } = await signedUp();
+      await report(who, a.id, ended(job));
+      await get().db.update(assignments).set({ writtenOffAt: ended(job) }).where(eq(assignments.id, a.id));
+      await undo(f.coord, a.id, new Date(job.endAt.getTime() + 2 * HOUR));
+      const [told] = await inbox(who.userId, "assignment.no_show_undone");
+      expect(told.body).not.toContain("You can bill it now.");
+      expect(told.body).toContain(`Reason: ${REASON}`);
+    });
   });
 });
