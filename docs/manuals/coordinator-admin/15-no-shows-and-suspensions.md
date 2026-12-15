@@ -12,11 +12,11 @@ A deputy who did not work a detail can also report it themselves, from the detai
 ## Undoing a no-show
 
 1. Open the detail, choose **Manage this detail** and find the person's row under **Staffing**. Any no-show can be undone, whether you marked it or the person reported it.
-2. Choose **Undo no-show** on their row. Enter **Why undo the no-show for** them (required) and choose **Undo no-show**. They are signed up for the detail again, they get an alert with your reason, and they can bill it. If the detail ended longer ago than the billing grace period, their billing lock comes back until they bill it.
+2. Choose **Undo no-show** on their row. Enter **Why undo the no-show for** them (required) and choose **Undo no-show**. They are signed up for the detail again and get an alert with your reason. Once the detail has ended they can bill it, unless it was written off or the vendor has a payment hold; undo does not reverse a write-off. If the detail ended longer ago than the billing grace period, their billing lock comes back until they bill it.
 
    ![Staffing with Undo no-show on a no-show row](../images/coordinator-admin/15-no-shows-and-suspensions-3-desktop.webp)
 
-Assistant coordinators, coordinators and admins can undo a no-show. An assistant coordinator cannot undo a no-show on themselves; a coordinator, an admin or another assistant coordinator does it. The undo is refused when someone else now holds the spot, when the person is on another detail at the same time, or when the detail is canceled.
+Assistant coordinators, coordinators and admins can undo a no-show. An assistant coordinator cannot undo a no-show on themselves; a coordinator, an admin or another assistant coordinator does it. The undo is refused when the position is full, when the person is on another detail at the same time, when they are restricted from the vendor, or when the detail is canceled.
 
 ## If someone else worked it
 
