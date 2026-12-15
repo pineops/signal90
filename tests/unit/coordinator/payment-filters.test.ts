@@ -114,6 +114,13 @@ describe("Payments filters", () => {
     expect(parsePaymentFilters({ view: "other" }).view).toBe("unpaid");
   });
 
+  test("the number search keeps 40 characters, never half of one: 39 letters and an emoji keep the whole emoji", () => {
+    const number = parsePaymentFilters({ view: "paid", number: `${"a".repeat(39)}\u{1F600}` }).number!;
+    expect(number).toBe(`${"a".repeat(39)}\u{1F600}`);
+    expect(() => encodeURIComponent(number)).not.toThrow();
+    expect(Array.from(parsePaymentFilters({ view: "paid", number: "\u{1F600}".repeat(50) }).number!)).toHaveLength(40);
+  });
+
   test("a detail not billed yet: vendor, person, date and amount narrow it; an invoice status, days waiting or sent hides it", () => {
     const r = { vendorId: "v1", payeeUserId: "d1", issuedAt: new Date("2026-11-10T18:00:00Z"), totalCents: 28000 };
     expect(matchesNotBilledRow(r, parsePaymentFilters({}))).toBe(true);

@@ -86,7 +86,8 @@ export function parsePaymentFilters(sp: Params): PaymentFilters {
   const page = one(sp.page);
   return {
     view: one(sp.view) === "paid" ? "paid" : "unpaid",
-    number: one(sp.number).slice(0, 40) || null,
+    // 40 characters, counted whole: a slice by code units could keep half of an emoji, which cannot be encoded.
+    number: Array.from(one(sp.number)).slice(0, 40).join("") || null,
     page: /^\d{1,6}$/.test(page) && Number(page) > 0 ? Number(page) : 1,
     statuses: [...new Set(statuses)],
     daysPreset,
