@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
-import { asc, eq, like, sql } from "drizzle-orm";
+import { eq, like, sql } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
@@ -50,36 +50,64 @@ describe("the built-in Flexible shift team and time", () => {
     expect(times).toEqual([expect.objectContaining({ label: "Flexible", startTime: null, endTime: null })]);
   });
 
-  test("the migration renames a team or time already named Flexible", async () => {
-    // Its data statements (the renames, then the two built-in rows), where an agency had its own "Flexible" of each,
-    // in a transaction undone afterwards.
+  /**
+   * Runs the migration's data statements (the renames, then the two built-in rows) where an agency had its own teams
+   * and times with the given names, in a transaction undone afterwards. Returns every row named Flexible-something, by
+   * name, with the ids each name had before.
+   */
+  async function migrateWith(names: string[]) {
     const file = readFileSync(join(process.cwd(), "src/db/migrations/0071_flexible_shift.sql"), "utf8");
     const undo = new Error("undo");
-    let teams: Array<{ name: string; flexible: boolean }> = [];
-    let times: Array<{ label: string; flexible: boolean }> = [];
+    const byName = (rows: Array<{ id: string; name: string; flexible: boolean }>) => Object.fromEntries(rows.map(({ name, ...r }) => [name, r]));
+    let teams: Record<string, { id: string; flexible: boolean }> = {};
+    let times: Record<string, { id: string; flexible: boolean }> = {};
+    const before = { teams: new Map<string, string>(), times: new Map<string, string>() };
     await get()
       .db.transaction(async (tx) => {
         await tx.delete(shiftTeams).where(eq(shiftTeams.flexible, true));
         await tx.delete(shiftTimes).where(eq(shiftTimes.flexible, true));
-        await tx.insert(shiftTeams).values({ name: "Flexible", cycle: "1", anchorDate: "2035-01-01" });
-        await tx.insert(shiftTimes).values({ label: "Flexible", startTime: "06:00", endTime: "18:00" });
+        for (const name of names) {
+          const [t] = await tx.insert(shiftTeams).values({ name, cycle: "1", anchorDate: "2035-01-01" }).returning();
+          const [s] = await tx.insert(shiftTimes).values({ label: name, startTime: "06:00", endTime: "18:00" }).returning();
+          before.teams.set(name, t.id);
+          before.times.set(name, s.id);
+        }
         const data = file.split("--> statement-breakpoint").filter((s) => /^(UPDATE|INSERT) /m.test(s));
         for (const statement of data) await tx.execute(sql.raw(statement));
-        teams = await tx.select({ name: shiftTeams.name, flexible: shiftTeams.flexible }).from(shiftTeams).where(like(shiftTeams.name, "Flexible%")).orderBy(asc(shiftTeams.name));
-        times = await tx.select({ label: shiftTimes.label, flexible: shiftTimes.flexible }).from(shiftTimes).where(like(shiftTimes.label, "Flexible%")).orderBy(asc(shiftTimes.label));
+        teams = byName(await tx.select({ id: shiftTeams.id, name: shiftTeams.name, flexible: shiftTeams.flexible }).from(shiftTeams).where(like(shiftTeams.name, "Flexible%")));
+        times = byName(await tx.select({ id: shiftTimes.id, name: shiftTimes.label, flexible: shiftTimes.flexible }).from(shiftTimes).where(like(shiftTimes.label, "Flexible%")));
         throw undo;
       })
       .catch((e: unknown) => {
         if (e !== undo) throw e;
       });
-    expect(teams).toEqual([
-      { name: "Flexible", flexible: true },
-      { name: "Flexible (earlier)", flexible: false },
-    ]);
-    expect(times).toEqual([
-      { label: "Flexible", flexible: true },
-      { label: "Flexible (earlier)", flexible: false },
-    ]);
+    return { teams, times, before };
+  }
+
+  test("the migration renames a team or time already named Flexible", async () => {
+    const { teams, times, before } = await migrateWith(["Flexible"]);
+    expect(teams).toEqual({
+      Flexible: { id: expect.any(String), flexible: true },
+      "Flexible (earlier)": { id: before.teams.get("Flexible"), flexible: false },
+    });
+    expect(times).toEqual({
+      Flexible: { id: expect.any(String), flexible: true },
+      "Flexible (earlier)": { id: before.times.get("Flexible"), flexible: false },
+    });
+  });
+
+  test("the migration picks a name not yet taken when Flexible (earlier) exists too, keeping each row's id", async () => {
+    const { teams, times, before } = await migrateWith(["Flexible", "Flexible (earlier)"]);
+    expect(teams).toEqual({
+      Flexible: { id: expect.any(String), flexible: true },
+      "Flexible (earlier)": { id: before.teams.get("Flexible (earlier)"), flexible: false },
+      "Flexible (earlier 2)": { id: before.teams.get("Flexible"), flexible: false },
+    });
+    expect(times).toEqual({
+      Flexible: { id: expect.any(String), flexible: true },
+      "Flexible (earlier)": { id: before.times.get("Flexible (earlier)"), flexible: false },
+      "Flexible (earlier 2)": { id: before.times.get("Flexible"), flexible: false },
+    });
   });
 
   test("a second flexible row is refused", async () => {
