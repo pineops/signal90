@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("react", async () => (await import("../ui/mini-render")).reactMock());
 vi.mock("@/app/(app)/coordinate/_coordinator/status", () => ({ useCoordAction: () => ({ run: (fn: () => unknown, done?: () => void) => { fn(); done?.(); }, busy: false, error: null }) }));
@@ -16,6 +16,7 @@ vi.mock("@/app/(app)/coordinate/_coordinator/actions", () => ({
 }));
 
 const { mount } = await import("../ui/mini-render");
+const actions = await import("@/app/(app)/coordinate/_coordinator/actions");
 const { StaffInvoiceActions } = await import("@/app/(app)/invoices/[id]/StaffInvoiceActions");
 
 type Props = Parameters<typeof StaffInvoiceActions>[0];
@@ -58,5 +59,27 @@ describe("a paid invoice queued for the next send", () => {
     expect(["Take out of the send", "Edit", "Send back"].map((b) => s.has(b))).toEqual([true, true, true]);
     s.click("Send back");
     expect(hintOf(s, "Comment for the deputy")).toBe("Jordan Example fixes the hours and bills again on the same number.");
+  });
+});
+
+describe("an edit saved from a queued invoice", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const save = (o: Partial<Props>) => {
+    const s = show({ status: "ready_to_send", ...o });
+    s.click("Edit");
+    s.submit();
+    return vi.mocked(actions.editInvoiceAction).mock.calls[0][0];
+  };
+
+  test("a late cancellation sends no times, as its times are fixed", () => {
+    expect(save({ lateCancel: true })).toMatchObject({ invoiceId: "inv-1", start: "", end: "" });
+  });
+
+  test("worked hours send both times", () => {
+    expect(save({ lateCancel: false })).toMatchObject({ invoiceId: "inv-1", start: "2026-03-02T17:00", end: "2026-03-02T23:00" });
+  });
+
+  test("a late cancellation paid on the spot sends no times either", () => {
+    expect(save({ status: "paid", paidOnSpot: true, lateCancel: true })).toMatchObject({ start: "", end: "" });
   });
 });

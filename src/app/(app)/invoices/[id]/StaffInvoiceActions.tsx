@@ -511,7 +511,8 @@ export function StaffInvoiceActions({
 
   const submitCall = (w9Confirmed = false) => {
     const call = {
-      edit: () => editInvoiceAction({ invoiceId, ...edit, reason: text, w9Confirmed }),
+      // A late cancellation's times are fixed: the form hides them and the save sends none.
+      edit: () => editInvoiceAction({ invoiceId, ...edit, ...(lateCancel ? { start: "", end: "" } : {}), reason: text, w9Confirmed }),
       back: () => sendBackInvoiceAction({ invoiceId, comment: text, payeeName }),
       close: () => closeInvoiceAction({ invoiceId, outcome: outcome === "resolved" ? "paid" : outcome, reason: text }),
       waiting: () => issueWaitingOnAction({ issueId: issueId!, party, note: text }),
