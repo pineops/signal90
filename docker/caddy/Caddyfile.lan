@@ -21,9 +21,7 @@
 			roll_keep_for 336h
 		}
 		format filter {
-			request>uri query {
-				delete token
-			}
+			request>uri regexp "(/reset-password/)[^/?]+|([?&]token=)[^&]*" "${1}${2}REDACTED"
 			request>headers>Referer delete
 			wrap json
 		}

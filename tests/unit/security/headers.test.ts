@@ -108,7 +108,7 @@ describe("security headers", () => {
   });
 
   test("both Caddyfiles carry the same request log block, with token and Referer removed", async () => {
-    // Tokens travel in query strings (calendar feed, invitation, password reset); a Referer can carry those URLs.
+    // Secrets travel in the path (password reset) and in a token query value (calendar feed, invitation); a Referer can carry those URLs.
     const block = [
       "\tlog {",
       "\t\toutput file /data/access.log {",
@@ -117,9 +117,7 @@ describe("security headers", () => {
       "\t\t\troll_keep_for 336h",
       "\t\t}",
       "\t\tformat filter {",
-      "\t\t\trequest>uri query {",
-      "\t\t\t\tdelete token",
-      "\t\t\t}",
+      "\t\t\trequest>uri regexp \"(/reset-password/)[^/?]+|([?&]token=)[^&]*\" \"${1}${2}REDACTED\"",
       "\t\t\trequest>headers>Referer delete",
       "\t\t\twrap json",
       "\t\t}",
@@ -130,6 +128,19 @@ describe("security headers", () => {
       expect(caddy, file).toContain(`\tencode zstd gzip\n${block}\n`);
       expect(caddy.match(/^\tlog \{/gm), file).toHaveLength(1);
     }
+  });
+
+  test("the request log filter redacts a reset token in the path and any token query value, and nothing else", async () => {
+    const line = (await readFile("docker/caddy/Caddyfile.lan", "utf8")).split("\n").find((l) => l.includes("request>uri regexp"))!;
+    const [, pattern, replacement] = /regexp "([^"]+)" "([^"]+)"/.exec(line)!;
+    // Go (Caddy) and JavaScript agree on this pattern: no lookarounds, no named groups. Go writes a group as ${1}, JS as $1.
+    const re = new RegExp(pattern, "g");
+    const redact = (uri: string) => uri.replace(re, replacement.replace(/\$\{(\d)\}/g, "$$$1"));
+    expect(redact("/api/auth/reset-password/abc123?callbackURL=%2Freset-password")).toBe("/api/auth/reset-password/REDACTED?callbackURL=%2Freset-password");
+    expect(redact("/api/v1/calendar.ics?token=abc")).toBe("/api/v1/calendar.ics?token=REDACTED");
+    expect(redact("/accept-invite?token=abc&x=1")).toBe("/accept-invite?token=REDACTED&x=1");
+    expect(redact("/reset-password?a=1&token=abc")).toBe("/reset-password?a=1&token=REDACTED");
+    expect(redact("/jobs?vendor=3")).toBe("/jobs?vendor=3");
   });
 
   // Only where Docker exists (GitHub); .github/workflows/ci.yml validates the same files with more settings.
