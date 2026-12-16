@@ -132,6 +132,7 @@ test("the to-do list shows every section in order, with the alerts bell on phone
   await expect(page.getByRole("link", { name: /^Alerts/ })).toBeVisible();
   const headings = await page.getByRole("main").getByRole("heading", { level: 2 }).allInnerTexts();
   const order = [
+    "Ops plans",
     "Locked detail started: cancel",
     "Vendor requests",
     "Deputy notes to review",
@@ -140,7 +141,6 @@ test("the to-do list shows every section in order, with the alerts bell on phone
     "Invoices to review",
     "Send invoices",
     "Payment issues with you",
-    "Ops plans",
     "Unfilled, starting within 72 hours",
     "Sign-up locks",
   ];
