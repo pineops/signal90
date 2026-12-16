@@ -67,7 +67,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (!server || server.exitCode !== null) return;
+  if (server?.exitCode !== null) return;
   if (process.platform === "win32" && server.pid) killTree(server.pid);
   else server.kill("SIGTERM");
   await once(server, "exit");

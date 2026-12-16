@@ -21,6 +21,8 @@ import { agencyDateParts } from "@/domain/time/agency-time";
 import { approveSignupRequest } from "@/domain/shifts/requests";
 import { approveJobChange, approveRequest } from "@/domain/vendor-portal/requests";
 
+/** The order the app locks ids in (src/domain/assignments/holder-lock.ts). */
+const byId = (a: string, b: string) => Number(a > b) - Number(a < b);
 const RETRY = "Someone signed up for this detail while you were saving. Try again.";
 
 /** The detail page's series save runs as `actor` in the test's transaction `tx`, in place of a signed-in session. */
@@ -76,7 +78,7 @@ describe("a time edit locks the people on the detail", () => {
   };
   /** The details the person holds a spot on. */
   const holding = async (userId: string) =>
-    (await get().db.select({ jobId: assignments.jobId }).from(assignments).where(and(eq(assignments.userId, userId), inArray(assignments.status, ["signed_up", "pending_short"])))).map((r) => r.jobId).sort();
+    (await get().db.select({ jobId: assignments.jobId }).from(assignments).where(and(eq(assignments.userId, userId), inArray(assignments.status, ["signed_up", "pending_short"])))).map((r) => r.jobId).sort(byId);
   const timesOf = async (jobId: string) => {
     const [row] = await get().db.select({ startAt: jobs.startAt, endAt: jobs.endAt }).from(jobs).where(eq(jobs.id, jobId));
     return row;

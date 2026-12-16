@@ -235,6 +235,59 @@ async function buildLabels(db: Db): Promise<void> {
   }
 }
 
+type Fixture = Awaited<ReturnType<typeof setupFixture>>;
+
+/** When the detail releases: never for a confidential one, else as the spec says. */
+function releaseFor(s: Spec): Date | null {
+  if (s.confidential) return null;
+  if (s.releaseIn === undefined) return agencyInstant(2035, 5, 1, 9, 0);
+  if (s.releaseIn === null) return null;
+  return new Date(NOW.getTime() + s.releaseIn * MIN);
+}
+
+/** The create input for one spec. */
+function detailInput(
+  s: Spec,
+  ctx: { vendorIds: Record<VendorKey, string>; places: Record<PlaceKey, string>; typeId: string; f: Fixture; flag: Record<string, string> },
+): JobInput {
+  const { vendorIds, places, typeId, f, flag } = ctx;
+  const [sh, eh] = typeof s.slot === "string" ? SLOTS[s.slot] : s.slot;
+  const startAt = agencyInstant(2035, 6, 13 + s.day, sh, 0);
+  const endAt = agencyInstant(2035, 6, 13 + s.day, eh, 0);
+  return {
+    vendorId: vendorIds[s.vendor],
+    locationId: s.place ? places[s.place] : null,
+    typeId,
+    title: s.title,
+    description: s.description,
+    notes: null,
+    startAt,
+    endAt,
+    rateCents: s.rate,
+    positions: s.positions.map((p) => ({
+      positionTypeId: f.pos[p.type],
+      count: p.count,
+      ...(p.ranks ? { eligibleRankIdsOverride: p.ranks.map((r) => f.rank[r]) } : {}),
+      ...(p.flags ? { requiredQualificationIdsOverride: p.flags.map((q) => flag[q]) } : {}),
+    })),
+    opsPlanRequired: false,
+    opsPlanDueAt: null,
+    contactName: null,
+    contactPhone: null,
+    held: s.held ?? false,
+    flex: s.flex ? { earliestStartAt: new Date(startAt.getTime() - 2 * HOUR), latestEndAt: new Date(endAt.getTime() + 2 * HOUR), allowShorter: s.flex.allowShorter } : null,
+    confidential: s.confidential ?? false,
+    confidentialReason: s.confidential ? "Protected visit" : null,
+  };
+}
+
+/** The rows some details carry beyond the create input: a retired position and safety notes or an address. */
+async function seedExtras(db: Db, f: Fixture, s: Spec, jobId: string): Promise<void> {
+  if (s.retiredCso) await db.insert(jobPositions).values({ jobId, positionTypeId: f.pos.CSO, count: 1, retiredAt: agencyInstant(2035, 6, 1, 9, 0) });
+  if (s.safety === "notes") await db.insert(jobSafety).values({ jobId, notes: "Two entrances; check in at the north one." });
+  if (s.safety === "address") await db.insert(jobSafetyAddresses).values({ jobId, address: "400 Hypothetical Court" });
+}
+
 export async function seedEquivalenceData(db: Db): Promise<EquivalenceWorld> {
   const f = await setupFixture(db, "eqv");
   const coordinator = f.coord;
@@ -269,45 +322,16 @@ export async function seedEquivalenceData(db: Db): Promise<EquivalenceWorld> {
   const details: EquivalenceWorld["details"] = [];
   for (let i = 0; i < DETAIL_COUNT; i++) {
     const s = specFor(i);
-    const [sh, eh] = typeof s.slot === "string" ? SLOTS[s.slot] : s.slot;
-    const startAt = agencyInstant(2035, 6, 13 + s.day, sh, 0);
-    const endAt = agencyInstant(2035, 6, 13 + s.day, eh, 0);
-    const input: JobInput = {
-      vendorId: vendorIds[s.vendor],
-      locationId: s.place ? places[s.place] : null,
-      typeId: types[s.type],
-      title: s.title,
-      description: s.description,
-      notes: null,
-      startAt,
-      endAt,
-      rateCents: s.rate,
-      positions: s.positions.map((p) => ({
-        positionTypeId: f.pos[p.type],
-        count: p.count,
-        ...(p.ranks ? { eligibleRankIdsOverride: p.ranks.map((r) => f.rank[r]) } : {}),
-        ...(p.flags ? { requiredQualificationIdsOverride: p.flags.map((q) => flag[q]) } : {}),
-      })),
-      opsPlanRequired: false,
-      opsPlanDueAt: null,
-      contactName: null,
-      contactPhone: null,
-      held: s.held ?? false,
-      flex: s.flex ? { earliestStartAt: new Date(startAt.getTime() - 2 * HOUR), latestEndAt: new Date(endAt.getTime() + 2 * HOUR), allowShorter: s.flex.allowShorter } : null,
-      confidential: s.confidential ?? false,
-      confidentialReason: s.confidential ? "Protected visit" : null,
-    };
+    const input = detailInput(s, { vendorIds, places, typeId: types[s.type], f, flag });
     const job = await f.run((tx) => (s.series ? createJobInSeries(coordinator, tx, input, series.id) : createJob(coordinator, tx, input)));
     if (job.number !== i + 1) throw new Error(`Detail ${i} got number ${job.number}; the fixture expects numbers 1 to ${DETAIL_COUNT}.`);
-    const releaseAt = s.confidential ? null : s.releaseIn === undefined ? agencyInstant(2035, 5, 1, 9, 0) : s.releaseIn === null ? null : new Date(NOW.getTime() + s.releaseIn * MIN);
+    const releaseAt = releaseFor(s);
     const state = s.state ?? "scheduled";
     await db
       .update(jobs)
       .set({ releaseAt, state, ...(state === "canceled" ? { canceledAt: agencyInstant(2035, 6, 1, 9, 0), cancelReason: "Vendor closed the site" } : {}) })
       .where(eq(jobs.id, job.id));
-    if (s.retiredCso) await db.insert(jobPositions).values({ jobId: job.id, positionTypeId: f.pos.CSO, count: 1, retiredAt: agencyInstant(2035, 6, 1, 9, 0) });
-    if (s.safety === "notes") await db.insert(jobSafety).values({ jobId: job.id, notes: "Two entrances; check in at the north one." });
-    if (s.safety === "address") await db.insert(jobSafetyAddresses).values({ jobId: job.id, address: "400 Hypothetical Court" });
+    await seedExtras(db, f, s, job.id);
     details.push({ id: job.id, number: job.number });
   }
   await db.update(vendorLocations).set({ active: false }).where(eq(vendorLocations.id, places.annex));

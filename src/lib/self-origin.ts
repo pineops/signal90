@@ -7,5 +7,6 @@ import { isIP } from "node:net";
 export function selfOrigin(host: string, port: number): string {
   if (host === "" || host === "0.0.0.0") return `http://127.0.0.1:${port}`;
   if (host === "::") return `http://[::1]:${port}`;
-  return `http://${isIP(host) === 6 ? `[${host}]` : host}:${port}`;
+  const name = isIP(host) === 6 ? `[${host}]` : host;
+  return `http://${name}:${port}`;
 }

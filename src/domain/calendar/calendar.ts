@@ -229,6 +229,14 @@ function keptByFilters(f: DetailFilters, q: string, job: typeof jobs.$inferSelec
   return matchesText(q, job, e.vendorName, e.locationName);
 }
 
+/** The pay a viewer sees: their own position's rate when they hold one, else the base and the highest. */
+function rateRange(baseCents: number, ownPositionId: string | undefined, positions: Array<{ id: string; diff: number }>): { rateCents: number; maxRateCents: number } {
+  const ownPosition = ownPositionId ? positions.find((p) => p.id === ownPositionId) : undefined;
+  const rateCents = baseCents + (ownPosition?.diff ?? 0);
+  const maxRateCents = ownPosition ? rateCents : baseCents + Math.max(0, ...positions.map((p) => p.diff));
+  return { rateCents, maxRateCents };
+}
+
 export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, f: DetailFilters, now: Date = new Date()): Promise<{ entries: CalEntry[]; truncated: boolean }> {
   if (actor.role === "vendor") throw new ForbiddenError();
   assertCan(actor, "job.read");
@@ -279,9 +287,7 @@ export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, 
 
     const span = { startAt: job.startAt, endAt: job.endAt };
     // As on the job card: a person on the detail sees their own position's pay; everyone else the base and the highest.
-    const ownPosition = own ? positions.find((p) => p.id === own.positionId) : undefined;
-    const rateCents = job.rateCents + (ownPosition?.diff ?? 0);
-    const maxRateCents = ownPosition ? rateCents : job.rateCents + Math.max(0, ...positions.map((p) => p.diff));
+    const { rateCents, maxRateCents } = rateRange(job.rateCents, own?.positionId, positions);
     out.push({
       id: job.id,
       number: job.number,

@@ -199,7 +199,7 @@ describe("the Management session", () => {
 });
 
 describe("the Audit log report (owner decision 3)", () => {
-  test("only coordinators and admins may use the Audit log dataset, and the reports list filters by it", async () => {
+  test("only coordinators and admins may use the Audit log dataset, and the reports list filters by it", () => {
     expect(mayUseDataset("assistant_coordinator", "audit")).toBe(false);
     expect(mayUseDataset("coordinator", "audit")).toBe(true);
     expect(mayUseDataset("admin", "audit")).toBe(true);

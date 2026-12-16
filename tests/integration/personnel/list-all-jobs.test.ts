@@ -14,6 +14,11 @@ import { agencyInstant } from "@/domain/time/agency-time";
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const MIN = 60_000;
+function stateOf(i: number): "requested" | "canceled" | "scheduled" {
+  if (i % 17 === 5) return "requested";
+  if (i % 19 === 7) return "canceled";
+  return "scheduled";
+}
 const SORTS: JobSort[] = ["date", "vendor", "location", "rate", "total_pay"];
 const FROM = agencyInstant(2035, 3, 1, 0, 0);
 const RANGE = { from: FROM, to: agencyInstant(2035, 4, 15, 0, 0) };
@@ -57,7 +62,7 @@ describe("listAllJobs", () => {
             startAt,
             endAt: new Date(startAt.getTime() + (3 + (i % 4)) * HOUR),
             rateCents: 6000 + (i % 3) * 500,
-            state: i % 17 === 5 ? ("requested" as const) : i % 19 === 7 ? ("canceled" as const) : ("scheduled" as const),
+            state: stateOf(i),
             held: i % 23 === 11,
             confidential: i % 29 === 13,
             releaseAt: new Date("2000-01-01"),

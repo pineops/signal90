@@ -23,6 +23,8 @@ const expected: Record<string, unknown> = !RECORD && existsSync(FIXTURE) ? JSON.
 const recorded: Record<string, unknown> = {};
 
 const DAY = 86_400_000;
+/** The code-unit order the default sort gives. */
+const byKey = (a: string, b: string) => Number(a > b) - Number(a < b);
 const ACTORS = ["deputy", "deputyNoRank", "assistant", "coordinator", "vendorManager"] as const;
 const SORTS: JobSort[] = ["date", "vendor", "location", "rate", "total_pay"];
 
@@ -92,7 +94,7 @@ describe("Details, Calendar and filter outputs match the recording", () => {
     mkdirSync(dirname(FIXTURE), { recursive: true });
     // One entry per line, keys sorted: a changed output shows as its own line in a diff.
     const lines = Object.keys(recorded)
-      .toSorted()
+      .toSorted(byKey)
       .map((k) => `${JSON.stringify(k)}: ${JSON.stringify(recorded[k])}`);
     writeFileSync(FIXTURE, `{\n${lines.join(",\n")}\n}\n`);
   });
@@ -133,6 +135,6 @@ describe("Details, Calendar and filter outputs match the recording", () => {
       expect((entries[`${who}/none/calendarEntries`] as { entries: unknown[] }).entries.length, who).toBeGreaterThan(0);
       expect((entries[`${who}/none/filterOptions`] as { vendors: unknown[] }).vendors.length, who).toBeGreaterThan(0);
     }
-    if (!RECORD) expect(Object.keys(expected).length).toBe(ACTORS.length * (Object.keys(FILTER_SETS).length * 3 + SORTS.length * 2));
+    if (!RECORD) expect(Object.keys(expected)).toHaveLength(ACTORS.length * (Object.keys(FILTER_SETS).length * 3 + SORTS.length * 2));
   });
 });
