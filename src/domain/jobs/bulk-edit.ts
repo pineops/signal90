@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, notInArray } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { jobPositions, jobs, positionTypes, vendors } from "@/db/schema";
 import type { Actor } from "../actor";
+import { assertSameHolders, lockHolders, type HolderSet } from "../assignments/holder-lock";
 import { assertCan } from "../auth/policy";
 import { rowVendorId } from "../auth/scope";
 import { DomainError, NotFoundError, ValidationError } from "../errors";
@@ -77,10 +78,14 @@ async function snapshot(tx: Tx, job: Job): Promise<EditSnapshot> {
   return { startAt: job.startAt, endAt: job.endAt, rateCents: job.rateCents, description: job.description, positions: rows };
 }
 
-async function loadTargets(tx: Tx, ids: string[]): Promise<Array<{ job: Job; vendorName: string }>> {
+function targetIds(ids: string[]): string[] {
   const unique = [...new Set(ids)];
   if (unique.length === 0) throw new ValidationError("Choose at least one detail.");
   if (unique.length > MAX_BULK_EDIT) throw new ValidationError(`Edit at most ${MAX_BULK_EDIT} details at a time.`);
+  return unique;
+}
+
+async function loadTargets(tx: Tx, unique: string[]): Promise<Array<{ job: Job; vendorName: string }>> {
   const rows = await tx
     .select({ job: jobs, vendorName: vendors.name })
     .from(jobs)
@@ -135,9 +140,14 @@ function problemOf(e: unknown): string {
   throw e;
 }
 
-async function run(actor: Actor, tx: Tx, ids: string[], patch: EditPatch, now: Date, save: boolean): Promise<{ rows: EditRow[]; changes: JobChange[]; unresolved: boolean }> {
+async function run(actor: Actor, tx: Tx, ids: string[], patch: EditPatch, now: Date, save: boolean, held: HolderSet | null = null): Promise<{ rows: EditRow[]; changes: JobChange[]; unresolved: boolean }> {
   if (isEmpty(patch)) throw new ValidationError("Change at least one thing.");
-  const targets = await loadTargets(tx, ids);
+  const unique = targetIds(ids);
+  // A save with clock times moves the planned times of everyone on the details: they are locked before the details, as
+  // a sign-up takes them, unless the caller already did (`held`). A preview writes nothing and locks no one.
+  const people = save && (patch.startTime || patch.endTime) ? (held ?? (await lockHolders(tx, unique))) : null;
+  const targets = await loadTargets(tx, unique);
+  if (people) await assertSameHolders(tx, unique, people);
   // Every detail must be the actor's to edit (a vendor manager: only their vendors' details, never a confidential one).
   if (targets.length === 0) assertCan(actor, "job.update");
   for (const t of targets) assertCan(actor, "job.update", { vendorId: rowVendorId(t.job) });
@@ -192,10 +202,11 @@ export async function previewEdit(actor: Actor, tx: Tx, ids: string[], patch: Ed
 
 /**
  * Saves the edit on every detail or on none: any refusal throws a ValidationError naming the details. People on
- * the changed details get one alert each that lists every one of their details that changed.
+ * the changed details get one alert each that lists every one of their details that changed. `held`: the people on
+ * `ids`, locked by a caller that holds some of the details already (lockHolders before its own job locks).
  */
-export async function applyEdit(actor: Actor, tx: Tx, ids: string[], patch: EditPatch, now: Date = new Date()): Promise<EditRow[]> {
-  const { rows, changes, unresolved } = await run(actor, tx, ids, patch, now, true);
+export async function applyEdit(actor: Actor, tx: Tx, ids: string[], patch: EditPatch, now: Date = new Date(), held: HolderSet | null = null): Promise<EditRow[]> {
+  const { rows, changes, unresolved } = await run(actor, tx, ids, patch, now, true, held);
   const refused = rows.filter((r) => r.problem);
   if (refused.length) {
     const reasons = refused.map((r) => `#${r.number} ${r.title}, ${DAY.format(r.before.startAt)}: ${r.problem}`).join(" ");

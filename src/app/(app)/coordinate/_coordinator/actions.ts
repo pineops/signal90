@@ -1,6 +1,7 @@
 "use server";
 
 import { assignPerson, liftVendorRestriction, markNoShow, removePerson, restrictFromVendor } from "@/domain/assignments/coordinator";
+import { lockHolders } from "@/domain/assignments/holder-lock";
 import { undoNoShow } from "@/domain/assignments/no-show";
 import { approveAddressReview } from "@/domain/addresses/review";
 import { assignReplacement, cancelOffer } from "@/domain/assignments/giveaway";
@@ -173,6 +174,10 @@ export async function editDetailAction(input: {
 }): Promise<ActionResult> {
   if (input.scope === "one" || !(input.times?.startTime || input.times?.endTime)) return updateDetailAction(input);
   return act(async (actor, tx) => {
+    // The new times move everyone's planned times, so the people on every date are locked before updateJob holds the
+    // dates, as a sign-up takes them; applyEdit checks the set again under its locks.
+    const ids = await seriesIds(tx, input.jobId, "series");
+    const held = await lockHolders(tx, ids);
     const full = detailInput({ ...input.detail, safetyNotes: "", safetyAddresses: [] }, input.date);
     const patch: Partial<JobInput> = { ...full };
     delete patch.vendorId;
@@ -188,8 +193,7 @@ export async function editDetailAction(input: {
     }
     // Positions and description alert here; the times alert from applyEdit below, so nothing is told twice.
     const saved = await updateJob(actor, tx, input.jobId, patch, "series", { alertContent: true });
-    const ids = await seriesIds(tx, input.jobId, "series");
-    await applyEdit(actor, tx, ids, editPatch({ ...input.times!, ...(input.conflictOverride ? { conflictOverride: input.conflictOverride } : {}) }));
+    await applyEdit(actor, tx, ids, editPatch({ ...input.times!, ...(input.conflictOverride ? { conflictOverride: input.conflictOverride } : {}) }), new Date(), held);
     return { ok: true, message: `Saved ${saved.length} details.` };
   });
 }

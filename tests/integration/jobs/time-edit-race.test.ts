@@ -1,24 +1,34 @@
-import { beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { outcomeWhileLocked, waitForLockWaits } from "../../setup/lock-wait";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture, HOUR } from "../assignments/helpers";
 import type { Tx } from "@/db/client";
-import { assignments, jobChangeRequests, jobPositions, jobs, signupRequests } from "@/db/schema";
+import { assignments, jobChangeRequests, jobPositions, jobSeries, jobs, signupRequests } from "@/db/schema";
+import { editDetailAction } from "@/app/(app)/coordinate/_coordinator/actions";
 import type { Actor } from "@/domain/actor";
 import { claimSpot } from "@/domain/assignments/backups";
 import { assignPerson } from "@/domain/assignments/coordinator";
 import { undoNoShow } from "@/domain/assignments/no-show";
 import { lockUser, signUp } from "@/domain/assignments/signup";
 import { ValidationError } from "@/domain/errors";
+import { applyEdit, previewEdit, type EditPatch } from "@/domain/jobs/bulk-edit";
 import { updateJob, type Job, type JobInput } from "@/domain/jobs/jobs";
 import { ScheduleConflictError } from "@/domain/jobs/schedule-conflicts";
 import { getSettings } from "@/domain/settings/settings";
+import { agencyDateParts } from "@/domain/time/agency-time";
 import { approveSignupRequest } from "@/domain/shifts/requests";
 import { approveJobChange, approveRequest } from "@/domain/vendor-portal/requests";
 
 const RETRY = "Someone signed up for this detail while you were saving. Try again.";
+
+/** The detail page's series save runs as `actor` in the test's transaction `tx`, in place of a signed-in session. */
+const session = vi.hoisted(() => ({ actor: null as unknown, tx: null as unknown }));
+vi.mock("@/app/(app)/_personnel/result", () => ({
+  act: async (fn: (actor: unknown, tx: unknown) => Promise<unknown>) => (await fn(session.actor, session.tx)) ?? { ok: true },
+  actOutsideTx: vi.fn(),
+}));
 
 /**
  * A time edit moves every holder's planned times. Each person on the detail is locked before the detail, as a sign-up
@@ -70,6 +80,49 @@ describe("a time edit locks the people on the detail", () => {
   const timesOf = async (jobId: string) => {
     const [row] = await get().db.select({ startAt: jobs.startAt, endAt: jobs.endAt }).from(jobs).where(eq(jobs.id, jobId));
     return row;
+  };
+
+  /** Clock times that move a 17:00-23:00 detail onto a 10:00-14:00 one the same day, as ontoPatch does. */
+  const ONTO = { startTime: "12:00", endTime: "18:00" };
+  const bulk = (ids: string[], patch: EditPatch = ONTO) => (t: Tx) => applyEdit(f.coord, t, ids, patch);
+
+  /** A series of two 17:00-23:00 details on consecutive days, and a 10:00-14:00 detail on the later day. */
+  async function seriesPair() {
+    const first = await f.mkJob();
+    const { a: later, b } = await pair();
+    const [s] = await get().db.insert(jobSeries).values({ name: "Night games" }).returning();
+    await get().db.update(jobs).set({ seriesId: s.id }).where(inArray(jobs.id, [first.job.id, later.job.id]));
+    return { first, later, b };
+  }
+
+  /** The detail page's save of this and later details with new clock times (editDetailAction), in `t`. */
+  const seriesEdit = (from: Job) => (t: Tx) => {
+    session.actor = f.coord;
+    session.tx = t;
+    const d = agencyDateParts(from.startAt);
+    const date = `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
+    const detail = {
+      vendorId: from.vendorId,
+      locationId: "",
+      typeId: from.typeId,
+      title: from.title,
+      description: "Bring a radio",
+      notes: "",
+      ...ONTO,
+      rate: "70.00",
+      positions: [{ positionTypeId: f.pos["Deputy Sheriff"], count: 1 }],
+      opsPlanRequired: false,
+      contactName: "",
+      contactPhone: "",
+      held: false,
+      flex: null,
+      safetyNotes: "",
+      safetyAddresses: [],
+    };
+    return editDetailAction({ jobId: from.id, detail, date, scope: "series", times: ONTO }).then((r) => {
+      if (!r.ok) throw new Error(r.error);
+      return r;
+    });
   };
 
   /**
@@ -174,6 +227,77 @@ describe("a time edit locks the people on the detail", () => {
       expect(await holding(p.userId)).toEqual([a.job.id]);
       expect(outcome).toBe("waited");
     });
+
+    test("a bulk time edit and a sign-up by one of its holders cannot both commit", async () => {
+      const { a, b } = await pair();
+      const c = await f.mkJob();
+      const p = await f.person();
+      await put(p, a);
+      await put(await f.person(), c);
+      const { outcome } = await whileEditing(bulk([c.job.id, a.job.id]), () => sign(p, b));
+      expect(await holding(p.userId)).toEqual([a.job.id]);
+      expect(outcome).toBe("waited");
+    });
+
+    test("a series time edit and a sign-up by one of its holders cannot both commit", async () => {
+      const { first, later, b } = await seriesPair();
+      const p = await f.person();
+      await put(p, later);
+      const { outcome } = await whileEditing(seriesEdit(first.job), () => sign(p, b));
+      expect(await holding(p.userId)).toEqual([later.job.id]);
+      expect(outcome).toBe("waited");
+    });
+  });
+
+  test("two bulk edits over overlapping details with shared holders both finish without a deadlock", async () => {
+    const a = await f.mkJob();
+    const b = await f.mkJob({ count: 2 });
+    const c = await f.mkJob();
+    const p = await f.person();
+    const q = await f.person();
+    await put(p, a);
+    await put(p, b);
+    await put(q, b);
+    await put(q, c);
+    const { db } = get();
+    let edits: Promise<PromiseSettledResult<unknown>[]> | undefined;
+    // Both edits queue behind one of the people, then run together, the second over its details in reverse.
+    await db.transaction(async (gate) => {
+      await lockUser(gate, p.userId);
+      edits = Promise.allSettled([run(bulk([a.job.id, b.job.id], { startTime: "09:00", endTime: "11:00" })), run(bulk([c.job.id, b.job.id], { startTime: "09:30", endTime: "11:30" }))]);
+      await waitForLockWaits(db, 2, 3000);
+    });
+    const codeOf = (e: unknown) => (e as { cause?: { code?: string }; code?: string }).cause?.code ?? (e as { code?: string }).code ?? e;
+    expect((await edits!).map((s) => (s.status === "fulfilled" ? "fulfilled" : codeOf(s.reason)))).toEqual(["fulfilled", "fulfilled"]);
+  });
+
+  test("a bulk edit preview takes no person lock", async () => {
+    const { a } = await pair();
+    const p = await f.person();
+    await put(p, a);
+    const outcome = await outcomeWhileLocked(get().db, (t) => lockUser(t, p.userId), () => run((t) => previewEdit(f.coord, t, [a.job.id], ONTO)));
+    expect(outcome).toBe("done");
+  });
+
+  test("a sign-up landing between the read and the job locks refuses a bulk edit with the retry message", async () => {
+    const { db } = get();
+    const { a } = await pair({ count: 2 });
+    const p = await f.person();
+    const q = await f.person();
+    await put(p, a);
+    const { signupWarningVersion } = await run((t) => getSettings(t));
+    let editing: Promise<unknown> | undefined;
+    await db.transaction(async (holder) => {
+      await holder.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, a.job.id)).for("update");
+      editing = run(bulk([a.job.id])).then(
+        () => "saved",
+        (e: unknown) => e,
+      );
+      await waitForLockWaits(db);
+      await signUp(q, holder, a.positionId, { warningVersion: signupWarningVersion, now: new Date(a.job.startAt.getTime() - 48 * HOUR) });
+    });
+    expect(await editing).toEqual(new ValidationError(RETRY));
+    expect(await timesOf(a.job.id)).toEqual({ startAt: a.job.startAt, endAt: a.job.endAt });
   });
 
   test("two time edits of different details that share a holder run one after the other", async () => {
@@ -305,6 +429,21 @@ describe("a time edit locks the people on the detail", () => {
       await put(p, a);
       await get().db.update(jobs).set({ state: "requested" }).where(eq(jobs.id, a.job.id));
       expect(await detailFreeWhileWaiting(p, a.job.id, (t) => approveRequest(f.coord, t, a.job.id, ontoPatch(b.job)))).toEqual({ free: true, saved: "saved" });
+    });
+
+    test("a bulk time edit", async () => {
+      const { a } = await pair();
+      const p = await f.person();
+      await put(p, a);
+      expect(await detailFreeWhileWaiting(p, a.job.id, bulk([a.job.id]))).toEqual({ free: true, saved: "saved" });
+    });
+
+    test("a series time edit from the detail page", async () => {
+      const { first, later } = await seriesPair();
+      const p = await f.person();
+      await put(p, later);
+      // The first date has no one on it: the save must not hold it either while it waits for the later date's person.
+      expect(await detailFreeWhileWaiting(p, first.job.id, seriesEdit(first.job))).toEqual({ free: true, saved: "saved" });
     });
   });
 });
