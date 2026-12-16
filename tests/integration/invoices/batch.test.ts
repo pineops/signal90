@@ -25,6 +25,7 @@ import { uploadW9 } from "@/domain/w9/w9";
 import { approveCurrentW9 } from "../w9/helpers";
 import { invoiceTimeline, vendorMarkPaid } from "@/domain/billing/payments";
 import { deliverInvoiceBatchEmail, redactProviderError } from "@/domain/invoices/batch";
+import { MAX_EMAIL_ATTACHMENT_BYTES } from "@/domain/invoices/email-parts";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
 import { byText } from "@/lib/sort";
@@ -1043,14 +1044,14 @@ describe("batched invoice sending", () => {
       const [first, second, third] = mail.sent;
       expect(first.attachments!.map((x) => x.filename)).toEqual(["Invoices bat Vendor 2036-01-04.pdf", "W-9 Ann Part.pdf"]);
       expect(first.text).toContain("The W-9s for Bo Part and Cy Part follow in 2 more emails.");
-      expect(second.subject).toContain("(part 2 of 3)");
+      expect(second.subject).toMatch(/^Invoice email from .+, continued \(part 2 of 3\)$/);
       expect(second.to).toEqual(["ap@vendor.example"]);
       expect(second.replyTo).toBe("billing@sheriff.example");
       expect(w9sOf(second)).toEqual(["W-9 Bo Part.pdf"]);
       expect(second.text).toContain("W-9 for Bo Part is attached.");
       expect(third.subject).toContain("(part 3 of 3)");
       expect(w9sOf(third)).toEqual(["W-9 Cy Part.pdf"]);
-      for (const m of mail.sent) expect(m.attachments!.reduce((n, x) => n + (x.content as Buffer).length, 0)).toBeLessThanOrEqual(7 * MB);
+      for (const m of mail.sent) expect(m.attachments!.reduce((n, x) => n + (x.content as Buffer).length, 0)).toBeLessThanOrEqual(MAX_EMAIL_ATTACHMENT_BYTES);
       for (const id of ids) expect((await row(id)).w9SentAt).toBeInstanceOf(Date);
       expect(await alerts()).toEqual([]);
     });
@@ -1078,7 +1079,7 @@ describe("batched invoice sending", () => {
 
     test("a later email that fails is not sent again with the invoices: the batch stays sent and coordinators are told which W-9s did not go", async () => {
       const { db } = get();
-      const people = [await withW9("Fay Fits", 4), await withW9("Gus Later", 4)];
+      const people = [await withW9("Fay Fits", 4), await withW9("Gus Later", 4), await withW9("Hal Last", 4)];
       const ids = [];
       for (const p of people) ids.push((await billed(p)).id);
       const r = await db.transaction((tx) => sendInvoiceBatch(fx.coord, tx, fx.vendorId, SEND, FRIDAY));
@@ -1086,7 +1087,7 @@ describe("batched invoice sending", () => {
       setEmailSender({
         send: (m) => {
           calls++;
-          if (m.subject.includes("part 2 of 2")) return Promise.reject(new Error("552 message size exceeds limit"));
+          if (m.subject.includes("part 2 of 3")) return Promise.reject(new Error("552 message size exceeds limit"));
           mail.sent.push(m);
           return Promise.resolve();
         },
@@ -1097,16 +1098,17 @@ describe("batched invoice sending", () => {
         setEmailSender(mail);
       }
       expect(mail.sent).toHaveLength(1);
-      // The invoices once, then the later part three times.
+      // The invoices once, then part 2 three times; part 3 is not tried once part 2 has failed.
       expect(calls).toBe(4);
       const [batch] = await db.select().from(invoiceBatches).where(eq(invoiceBatches.id, r.batchId));
       expect(batch.emailStatus).toBe("sent");
       for (const id of ids) expect((await row(id)).status).toBe("sent");
       expect((await row(ids[0])).w9SentAt).toBeInstanceOf(Date);
       expect((await row(ids[1])).w9SentAt).toBeNull();
+      expect((await row(ids[2])).w9SentAt).toBeNull();
       const told = await alerts();
       expect(told).toHaveLength(1);
-      expect(told[0]).toContain("Gus Later");
+      expect(told[0]).toContain("The W-9s for Gus Later and Hal Last could not be emailed: the mail server did not accept them after repeated attempts.");
       // Nothing is left to send: running the queue again sends nothing more.
       await drain();
       expect(mail.sent).toHaveLength(1);

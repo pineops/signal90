@@ -498,7 +498,7 @@ async function buildBatchMessage(
   batchId: string,
   storage?: Storage,
   reads?: W9ReadAudit[],
-): Promise<{ msg: OutgoingEmail; w9Ids: string[]; later: LaterPart[]; tooLarge: W9File[] } | null> {
+): Promise<{ msg: OutgoingEmail; w9Ids: string[]; later: LaterPart[]; tooLarge: string[] } | null> {
   const [batch] = await tx.select().from(invoiceBatches).where(eq(invoiceBatches.id, batchId));
   if (!batch) throw new NotFoundError("Invoice batch not found.");
   const settings = await getSettings(tx);
@@ -570,7 +570,7 @@ async function buildBatchMessage(
     const part = await buildEmail(tx, "invoice.w9_part", vendor.billingEmails, invoiceW9PartValues({ agencyName: agency.name, vendorName: vendor.name, part: i + 2, parts, names: names(files) }));
     laterParts.push({ msg: { ...part, replyTo, attachments: files.map((f) => f.attachment), invoice: true }, w9Ids: ids(files), names: names(files) });
   }
-  return { msg: { ...msg, replyTo, attachments: [invoicesPdf, ...first.map((f) => f.attachment)], invoice: true }, w9Ids: ids(first), later: laterParts, tooLarge };
+  return { msg: { ...msg, replyTo, attachments: [invoicesPdf, ...first.map((f) => f.attachment)], invoice: true }, w9Ids: ids(first), later: laterParts, tooLarge: names(tooLarge) };
 }
 
 const DELIMITER = /[\s,;<>"']/;
@@ -752,7 +752,7 @@ export async function deliverInvoiceBatchEmail(batchId: string, o: { finalAttemp
   let delivered = false;
   let w9Ids: string[] = [];
   let later: LaterPart[] = [];
-  let tooLarge: W9File[] = [];
+  let tooLarge: string[] = [];
   let sentAt = new Date();
   const reads: W9ReadAudit[] = [];
   try {
@@ -788,15 +788,16 @@ export async function deliverInvoiceBatchEmail(batchId: string, o: { finalAttemp
     console.error(`Invoice batch ${batchId} was emailed; closing its hold failed afterwards:`, errorForLog(err));
   }
   await recordSent(`Invoice batch ${batchId}`, () => markBatchSent(batchId, w9Ids, sentAt), () => alertBatchNotMarked(batchId));
+  // Sequential: the parts go in order, after the invoices. Once one fails every try, the rest are not tried: the mail
+  // server is likely down, and trying each would keep the queue's one worker busy for minutes per email.
   const failed: string[] = [];
-  // Sequential: the parts go in order, after the invoices.
   for (const part of later) {
-    if (await sendWithRetries(() => getEmailSender().send(part.msg), o.laterPartWaitsMs ?? LATER_PART_WAITS_MS)) {
+    if (failed.length === 0 && (await sendWithRetries(() => getEmailSender().send(part.msg), o.laterPartWaitsMs ?? LATER_PART_WAITS_MS))) {
       const at = new Date();
       await recordSent(`Invoice batch ${batchId} W-9s`, () => markW9sSent(part.w9Ids, at), () => Promise.resolve());
     } else failed.push(...part.names);
   }
-  if (tooLarge.length || failed.length) await alertW9sNotSent(batchId, tooLarge.map((f) => f.name), failed);
+  if (tooLarge.length || failed.length) await alertW9sNotSent(batchId, tooLarge, failed);
 }
 
 /** The invoices whose payee's W-9 went in a later email. */
@@ -815,7 +816,7 @@ const w9sFor = (names: string[]) => `W-9${names.length > 1 ? "s" : ""} for ${nam
 async function alertW9sNotSent(batchId: string, tooLarge: string[], failed: string[]): Promise<void> {
   const lines: string[] = [];
   if (tooLarge.length) lines.push(`The ${w9sFor(tooLarge)} ${tooLarge.length > 1 ? "are" : "is"} too large to email.`);
-  if (failed.length) lines.push(`The email with the ${w9sFor(failed)} was not accepted after repeated attempts.`);
+  if (failed.length) lines.push(`The ${w9sFor(failed)} could not be emailed: the mail server did not accept ${failed.length > 1 ? "them" : "it"} after repeated attempts.`);
   try {
     await withTx(async (tx) => {
       const [row] = await tx.select({ vendorId: vendors.id, vendorName: vendors.name }).from(invoiceBatches).innerJoin(vendors, eq(vendors.id, invoiceBatches.vendorId)).where(eq(invoiceBatches.id, batchId));

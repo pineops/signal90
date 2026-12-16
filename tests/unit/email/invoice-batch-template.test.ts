@@ -57,8 +57,8 @@ test("W-9s that follow in later emails, and one too large to email, are named", 
 
 test("a later part says which part it is and names the W-9s it carries", () => {
   const { subject, text } = renderMessage(MESSAGES["invoice.w9_part"], invoiceW9PartValues({ agencyName: "Example County Sheriff", vendorName: "Example Stadium", part: 2, parts: 3, names: ["Bo Example", "Cy Example"] }));
-  expect(subject).toBe("W-9s from Example County Sheriff (part 2 of 3)");
-  expect(text).toContain("Example County Sheriff is sending W-9s for the invoices it emailed to Example Stadium (part 2 of 3).");
+  expect(subject).toBe("Invoice email from Example County Sheriff, continued (part 2 of 3)");
+  expect(text).toContain("This email continues the invoice email Example County Sheriff sent to Example Stadium (part 2 of 3).");
   expect(text).toContain("W-9 for Bo Example is attached.");
   expect(text).toContain("W-9 for Cy Example is attached.");
 });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { PDFParse } from "pdf-parse";
 import { renderBatchPdf } from "@/lib/pdf/batch-cover-pdf";
-import type { InvoicePdfData } from "@/lib/pdf/invoice-pdf";
+import { renderInvoicePdf, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
 import { createCanvas } from "@napi-rs/canvas";
 import { MESSAGES } from "@/domain/email-messages/catalog";
 import { renderMessage } from "@/domain/email-messages/render";
@@ -219,6 +219,23 @@ describe("batch cover summary", () => {
     const logo = { bytes: createCanvas(256, 256).toBuffer("image/png"), mimeType: "image/png", width: 256, height: 256 };
     const images = (b: Buffer) => b.toString("latin1").match(/\/Subtype \/Image/g)?.length ?? 0;
     expect(images(await withInvoices(10, logo))).toBe(images(await withInvoices(1, logo)));
+  });
+
+  test("the closing line says the invoices follow only when they do, and the file is titled for the invoices", async () => {
+    const summaryOnly = (await new PDFParse({ data: new Uint8Array(await renderBatchPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows: [coverRow(0)] })) }).getText()).text;
+    expect(summaryOnly).not.toContain("follows in this file");
+    expect(summaryOnly).toContain("Each invoice is paid to the payee named on it.");
+    const parsed = new PDFParse({ data: new Uint8Array(await withInvoices(2)) });
+    expect((await parsed.getInfo()).info.Title).toBe("Invoices for Lakeside Stadium");
+  });
+
+  test("each invoice page starts where an invoice's own file does, at the top margin", async () => {
+    const pdf = await withInvoices(2);
+    const own = await renderInvoicePdf(invoiceOf(0));
+    const top = (items: Array<{ y: number }>) => Math.max(...items.map((t) => t.y));
+    const { pages } = await new PDFParse({ data: new Uint8Array(pdf) }).getText();
+    const firstInvoicePage = pages.length - 1;
+    expect(top(await drawnText(pdf, firstInvoicePage))).toBeCloseTo(top(await drawnText(own, 1)), 1);
   });
 });
 

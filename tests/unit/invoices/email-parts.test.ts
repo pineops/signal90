@@ -6,8 +6,10 @@ const w9 = (name: string, mb: number): W9File => ({ name, invoiceIds: [name], at
 const names = (files: W9File[]) => files.map((f) => f.name);
 
 describe("packing W-9s under the email size cap", () => {
-  test("the cap is 7 MB of attachments", () => {
-    expect(MAX_EMAIL_ATTACHMENT_BYTES).toBe(7 * MB);
+  test("the cap is 7,000,000 bytes of attachments, about 9.6 million once encoded for mail", () => {
+    expect(MAX_EMAIL_ATTACHMENT_BYTES).toBe(7_000_000);
+    // Base64 with a line break every 76 characters.
+    expect(Math.ceil(MAX_EMAIL_ATTACHMENT_BYTES / 3) * 4 * (78 / 76)).toBeLessThan(9_700_000);
   });
 
   test("W-9s that fit beside the invoices go in the first email, in order", () => {
@@ -25,12 +27,12 @@ describe("packing W-9s under the email size cap", () => {
   });
 
   test("a W-9 exactly at the room left still fits", () => {
-    const r = packW9s(2 * MB, [w9("A", 5)]);
+    const r = packW9s(MAX_EMAIL_ATTACHMENT_BYTES - 5 * MB, [w9("A", 5)]);
     expect(names(r.first)).toEqual(["A"]);
   });
 
   test("a W-9 over the cap on its own is not emailed, and the others still go", () => {
-    const r = packW9s(1 * MB, [w9("A", 2), w9("Big", 7.5), w9("B", 1)]);
+    const r = packW9s(1 * MB, [w9("A", 2), w9("Big", 6.7), w9("B", 1)]);
     expect(names(r.tooLarge)).toEqual(["Big"]);
     expect(names(r.first)).toEqual(["A", "B"]);
   });

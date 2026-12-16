@@ -2,10 +2,10 @@ import type { OutgoingEmail } from "@/lib/email/types";
 import { errorForLog } from "@/lib/log-error";
 
 /**
- * The most an invoice email attaches: 7 MB, about 9.5 MB once encoded for mail, so a vendor whose mail server takes
- * 10 MB still receives it (owner decision 2026-12-16).
+ * The most an invoice email attaches: 7,000,000 bytes, about 9.6 million once encoded for mail, so a vendor whose mail
+ * server takes 10 MB still receives it (owner decision 2026-12-16).
  */
-export const MAX_EMAIL_ATTACHMENT_BYTES = 7 * 1024 * 1024;
+export const MAX_EMAIL_ATTACHMENT_BYTES = 7_000_000;
 
 export type EmailAttachment = NonNullable<OutgoingEmail["attachments"]>[number];
 

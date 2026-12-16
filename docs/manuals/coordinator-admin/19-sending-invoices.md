@@ -26,7 +26,7 @@ Each batch goes in one email with one PDF: a summary that lists every invoice an
 
 Mail servers refuse emails that are too large, so an invoice email attaches at most 7 MB. The invoices PDF goes first, then as many W-9s as fit. W-9s that do not fit follow in more emails, marked "part 2 of 3" and so on, and the first email says which W-9s follow. A single invoice works the same way: when the invoice and the W-9 together are too large, the W-9 follows in a second email.
 
-A W-9 larger than 7 MB on its own is not emailed. The email says it is too large, and coordinators get an alert naming the deputy, so you can send it another way. The same alert names any W-9s in a later email the mail server did not accept after three tries; the invoices still count as sent, and those W-9s are not sent again by themselves. A W-9 counts as sent with an invoice only when its email went.
+A W-9 larger than 7 MB on its own is not emailed. The email says it is too large, and coordinators get an alert naming the deputy, so you can send it another way. If the mail server does not accept a later email after three tries, the W-9s in it and in any emails after it are not sent, and the same alert names them. The invoices still count as sent, and those W-9s are not sent again by themselves. A W-9 counts as sent with an invoice only when its email went.
 
 ## Quotes before a detail
 

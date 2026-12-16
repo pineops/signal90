@@ -240,8 +240,8 @@ const SPECIAL = {
     label: "W-9s sent in a later email",
     who: "The vendor's billing addresses",
     when: "An invoice email attaches at most 7 MB. W-9s that do not fit go in these emails, each under that size.",
-    subject: "W-9s from {{agency.name}} ({{part.label}})",
-    body: "{{agency.name}} is sending W-9s for the invoices it emailed to {{vendor.name}} ({{part.label}}).\n\n{{batch.w9Lines}}\n\nReply to this message with any billing questions.",
+    subject: "Invoice email from {{agency.name}}, continued ({{part.label}})",
+    body: "This email continues the invoice email {{agency.name}} sent to {{vendor.name}} ({{part.label}}).\n\n{{batch.w9Lines}}\n\nReply to this message with any billing questions.",
     placeholders: ["agency.name", "vendor.name", "part.label", "batch.w9Lines"],
     required: [
       { key: "part.label", message: "Which email of several this is must stay in this message." },
