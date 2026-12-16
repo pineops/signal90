@@ -4,7 +4,7 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { assignments, auditLog, jobPositions, jobs, jobTypes, positionTypes, qualifications, shiftTeams, shiftTimes, userQualifications, users, vendorLocations, vendors, vendorTypes } from "@/db/schema";
 import { signUp } from "@/domain/assignments/signup";
-import { offerSpot } from "@/domain/assignments/giveaway";
+import { offerSpot, withdrawOffer } from "@/domain/assignments/giveaway";
 import { loadJobCards } from "@/domain/personnel/views";
 import { setWorkSchedule } from "@/domain/planning/schedule";
 import { calendarEntries, detailCards, filterOptions, getFilterPrefs, listedDay, NO_FILTERS, saveFilterPrefs, saveViewFilters } from "@/domain/calendar/calendar";
@@ -214,6 +214,61 @@ describe("agency calendar", () => {
     expect((await f.run((tx) => calendarEntries(p, tx, range, filters, NOW))).entries.map((e) => e.id)).toEqual([offered.job.id]);
     // The giver still holds the spot: it is not open to them.
     expect((await f.run((tx) => detailCards(giver, tx, range, filters, NOW))).cards).toEqual([]);
+  });
+
+  describe("a spot being given away shows the detail as Open (job card rule)", () => {
+    /** A detail with two spots, both signed up, and one of them offered. */
+    async function givenAway(prefix: string) {
+      const f = await setupFixture(get().db, prefix);
+      const d = await f.mkJob({ count: 2 });
+      const keeper = await f.person();
+      const giver = await f.person();
+      await f.run((tx) => signUp(keeper, tx, d.positionId, { warningVersion: 1 }));
+      const a = await f.run((tx) => signUp(giver, tx, d.positionId, { warningVersion: 1 }));
+      await f.run((tx) => offerSpot(giver, tx, a.id, "Plans changed"));
+      const entry = async (viewer: Parameters<typeof calendarEntries>[0], now = NOW) =>
+        (await f.run((tx) => calendarEntries(viewer, tx, range, { ...NO_FILTERS, vendorIds: [f.vendorId] }, now))).entries.find((e) => e.id === d.job.id);
+      return { f, d, keeper, giver, offerId: a.id, entry };
+    }
+
+    test("a detail whose only free spot is being given away shows Open with no filter", async () => {
+      const { f, d, keeper, giver, entry } = await givenAway("calgv1");
+      const deputy = await f.person();
+      const { actor: assistant } = await makeUser(get().db, "assistant_coordinator", "calgv1-assistant@example.test");
+      for (const viewer of [deputy, f.coord, assistant, keeper, giver]) {
+        expect(await entry(viewer)).toMatchObject({ status: "open", needed: 2, filled: 1 });
+      }
+      // The Details list and the Map read the same entries: a Status filter of Open keeps it.
+      const list = await f.run((tx) => detailCards(deputy, tx, range, { ...NO_FILTERS, vendorIds: [f.vendorId], statuses: ["open"] }, NOW));
+      expect(list.cards.map((c) => c.id)).toEqual([d.job.id]);
+    });
+
+    test("it shows Filled again when the giveaway is taken over", async () => {
+      const { f, d, giver, offerId, entry } = await givenAway("calgv2");
+      const taker = await f.person();
+      await f.run((tx) => signUp(taker, tx, d.positionId, { warningVersion: 1 }));
+      expect((await get().db.select().from(assignments).where(eq(assignments.id, offerId)))[0].status).toBe("canceled");
+      for (const viewer of [taker, giver, f.coord]) expect(await entry(viewer)).toMatchObject({ status: "filled", filled: 2 });
+    });
+
+    test("it shows Filled again when the giveaway is withdrawn", async () => {
+      const { f, giver, offerId, entry } = await givenAway("calgv3");
+      await f.run((tx) => withdrawOffer(giver, tx, offerId));
+      for (const viewer of [giver, f.coord]) expect(await entry(viewer)).toMatchObject({ status: "filled", filled: 2 });
+    });
+
+    test("a started detail with an open giveaway shows its started status", async () => {
+      const { f, d, entry } = await givenAway("calgv4");
+      const running = new Date(d.job.startAt.getTime() + HOUR);
+      expect(await entry(f.coord, running)).toMatchObject({ status: "filled", filled: 2 });
+      expect(await entry(await f.person(), running)).toMatchObject({ status: "filled", filled: 2 });
+    });
+
+    test("a vendor manager's calendar ignores giveaways", async () => {
+      const { f, entry } = await givenAway("calgv5");
+      const manager = { ...(await f.person()), managedVendorIds: [f.vendorId] };
+      expect(await entry(manager)).toMatchObject({ status: "filled", needed: 2, filled: 2 });
+    });
   });
 
   test("My details only on the Details list also lists the person's canceled sign-ups with the reason", async () => {
