@@ -307,6 +307,43 @@ describe("a time edit locks the people on the detail", () => {
     expect(await saving).toBe("saved");
   });
 
+  test("a bulk edit that changes only the rate takes no person lock", async () => {
+    const { first, later } = await seriesPair();
+    const p = await f.person();
+    await put(p, later);
+    const outcome = await outcomeWhileLocked(get().db, (t) => lockUser(t, p.userId), () => run(bulk([first.job.id, later.job.id], { rateCents: first.job.rateCents + 100 })));
+    expect(outcome).toBe("done");
+  });
+
+  test("a bulk edit whose clock times equal the current ones takes no person lock", async () => {
+    const { first, later } = await seriesPair();
+    const p = await f.person();
+    await put(p, later);
+    const outcome = await outcomeWhileLocked(get().db, (t) => lockUser(t, p.userId), () => run(bulk([first.job.id, later.job.id], SAME)));
+    expect(outcome).toBe("done");
+  });
+
+  test("a bulk edit with no time change is not refused when someone signs up on one of its details mid-save", async () => {
+    const { db } = get();
+    const { first, later } = await seriesPair();
+    await db.update(jobPositions).set({ count: 2 }).where(inArray(jobPositions.jobId, [first.job.id, later.job.id]));
+    const p = await f.person();
+    const q = await f.person();
+    await put(p, later);
+    const { signupWarningVersion } = await run((t) => getSettings(t));
+    let saving: Promise<unknown> | undefined;
+    await db.transaction(async (holder) => {
+      await holder.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, later.job.id)).for("update");
+      saving = run(bulk([first.job.id, later.job.id], { ...SAME, rateCents: first.job.rateCents + 100 })).then(
+        () => "saved",
+        (e: unknown) => e,
+      );
+      await waitForLockWaits(db);
+      await signUp(q, holder, later.positionId, { warningVersion: signupWarningVersion, now: new Date(later.job.startAt.getTime() - 48 * HOUR) });
+    });
+    expect(await saving).toBe("saved");
+  });
+
   test("a bulk edit whose detail another edit moves before it holds the detail is refused as the date changed", async () => {
     const { db } = get();
     const { a, b } = await pair();
