@@ -22,7 +22,7 @@ Invoices can go out right away, or in a batch weekly, every two weeks or monthly
 
 Each batch goes in one email with one PDF: a summary that lists every invoice and the grand total, then each invoice on a page of its own. Each deputy's W-9 goes once, however many of their invoices are in the batch. An invoice paid on the spot adds $0.00 to the total. Sending cannot be undone; the vendor's time to pay starts then.
 
-### Large W-9s
+## Large W-9s
 
 Mail servers refuse emails that are too large, so an invoice email attaches at most 7 MB. The invoices PDF goes first, then as many W-9s as fit. W-9s that do not fit follow in more emails, marked "part 2 of 3" and so on, and the first email says which W-9s follow. A single invoice works the same way: when the invoice and the W-9 together are too large, the W-9 follows in a second email.
 
