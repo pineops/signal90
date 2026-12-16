@@ -7,9 +7,9 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
-import { assignments, invoices, vendors } from "@/db/schema";
+import { assignments, invoices, notifications, users, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
-import { queueInvoiceEmail } from "@/domain/invoices/email";
+import { deliverInvoiceEmail, queueInvoiceEmail } from "@/domain/invoices/email";
 import { createInvoice } from "@/domain/invoices/invoices";
 import { updateSettings } from "@/domain/settings/settings";
 import { uploadW9 } from "@/domain/w9/w9";
@@ -46,14 +46,14 @@ describe("when a W-9 went with an invoice", () => {
   });
 
   /** An approved invoice for a deputy with an approved W-9, set to attach it. */
-  async function mkInvoice() {
+  async function mkInvoice(w9 = W9_PDF) {
     const { db } = get();
     const person = await fx.person("Deputy Sheriff", { w9: false });
     const { job, positionId } = await fx.mkJob();
     const [a] = await db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: person.userId, status: "billed" }).returning();
     const inv = await db.transaction((tx) => createInvoice(tx, { assignmentId: a.id, minutes: 240, rateCents: 7000, status: "sent" }));
     await db.update(invoices).set({ attachW9: true }).where(eq(invoices.id, inv.id));
-    await db.transaction((tx) => uploadW9(person, tx, W9_PDF, "w9.pdf"));
+    await db.transaction((tx) => uploadW9(person, tx, w9, "w9.pdf"));
     await approveCurrentW9(db, person.userId);
     return inv;
   }
@@ -90,4 +90,73 @@ describe("when a W-9 went with an invoice", () => {
     const inv = await mkInvoice();
     expect(await w9SentAt(inv.id)).toBeNull();
   });
+
+  describe("within the email size cap", () => {
+    const MB = 1024 * 1024;
+    const w9Of = (mb: number) => Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(Math.round(mb * MB), 32)]);
+    const payeeName = async (id: string) => (await get().db.select({ name: users.name }).from(invoices).innerJoin(users, eq(users.id, invoices.payeeUserId)).where(eq(invoices.id, id)))[0].name;
+    const alerts = async () => (await get().db.select().from(notifications).where(eq(notifications.type, "invoice.email_failed"))).map((n) => `${n.title} | ${n.body}`);
+    beforeEach(async () => {
+      await get().db.delete(notifications).where(eq(notifications.type, "invoice.email_failed"));
+    });
+
+    test("an invoice and a W-9 that together pass the cap go in two emails, the W-9 second", async () => {
+      const inv = await mkInvoice(w9Of(6.99));
+      const name = await payeeName(inv.id);
+      await get().db.transaction((tx) => queueInvoiceEmail(tx, inv.id, { w9Confirmed: true }));
+      await drain();
+      expect(mail.sent).toHaveLength(2);
+      const [first, second] = mail.sent;
+      expect(first.attachments!.map((a) => a.filename)).toEqual([expect.stringMatching(/\.pdf$/)]);
+      expect(first.attachments![0].filename.startsWith("W-9")).toBe(false);
+      expect(first.text).toContain(`${name}'s W-9 follows in a separate email.`);
+      expect(second.subject).toContain("(part 2 of 2)");
+      expect(second.attachments!.map((a) => a.filename)).toEqual([`W-9 ${name}.pdf`]);
+      expect(await w9SentAt(inv.id)).toBeInstanceOf(Date);
+      expect(await alerts()).toEqual([]);
+    });
+
+    test("a second email the provider keeps refusing leaves the invoice sent, the W-9 unrecorded, and tells the coordinators", async () => {
+      const inv = await mkInvoice(w9Of(6.99));
+      const name = await payeeName(inv.id);
+      await get().db.transaction((tx) => queueInvoiceEmail(tx, inv.id, { w9Confirmed: true }));
+      setEmailSender({
+        send: (m) => {
+          if (m.subject.includes("part 2 of 2")) return Promise.reject(new Error("552 message size exceeds limit"));
+          mail.sent.push(m);
+          return Promise.resolve();
+        },
+      });
+      try {
+        await deliverInvoiceEmail(inv.id, { finalAttempt: false, laterPartWaitsMs: [0, 0] });
+      } finally {
+        setEmailSender(mail);
+      }
+      expect(mail.sent).toHaveLength(1);
+      expect((await get().db.select({ s: invoices.emailStatus }).from(invoices).where(eq(invoices.id, inv.id)))[0].s).toBe("sent");
+      expect(await w9SentAt(inv.id)).toBeNull();
+      const told = await alerts();
+      expect(told.length).toBeGreaterThan(0);
+      expect(told[0]).toContain(`${name}'s W-9 was not accepted after repeated attempts`);
+      // The queued job finds the invoice sent and sends nothing more.
+      await drain();
+      expect(mail.sent).toHaveLength(1);
+    });
+
+    test("a W-9 over the cap on its own is not emailed: the email says so, coordinators are told, and no time is recorded", async () => {
+      const inv = await mkInvoice(w9Of(7.5));
+      const name = await payeeName(inv.id);
+      await get().db.transaction((tx) => queueInvoiceEmail(tx, inv.id, { w9Confirmed: true }));
+      await drain();
+      expect(mail.sent).toHaveLength(1);
+      expect(mail.sent[0].attachments).toHaveLength(1);
+      expect(mail.sent[0].text).toContain(`${name}'s W-9 is too large to email. The agency will send it another way.`);
+      expect(await w9SentAt(inv.id)).toBeNull();
+      const told = await alerts();
+      expect(told.length).toBeGreaterThan(0);
+      expect(told[0]).toContain(name);
+      expect(told[0]).toContain("too large to email");
+    });
+  });
 });
+

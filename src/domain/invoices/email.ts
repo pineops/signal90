@@ -16,11 +16,13 @@ import { EMAIL_PAUSED_MESSAGE, emailConfigProblem, REPLY_TO_PROBLEM, SEND_PAUSED
 import { outboxActive } from "@/lib/email/outbox";
 import { getEmailSender } from "@/lib/email/sender";
 import { invoiceEmailValues } from "@/lib/email/templates/invoice";
+import { invoiceW9PartValues } from "@/lib/email/templates/invoice-batch";
 import { buildEmail } from "@/domain/email-messages/store";
 import type { OutgoingEmail } from "@/lib/email/types";
 import { formatMoney, renderInvoicePdf } from "@/lib/pdf/invoice-pdf";
 import type { Storage } from "@/lib/storage";
 import { buildInvoicePdfData, formatInvoiceNumber } from "./invoices";
+import { packW9s, sendWithRetries } from "./email-parts";
 import { invoiceHrefById } from "@/domain/link-lookup";
 
 const PURPOSE = "sending invoices";
@@ -144,7 +146,7 @@ export async function buildInvoiceMessage(
   invoiceId: string,
   storage?: Storage,
   opts: { noW9?: boolean; w9ReadBy?: string; reads?: W9ReadAudit[] } = {},
-): Promise<OutgoingEmail & { withW9: boolean }> {
+): Promise<OutgoingEmail & { withW9: boolean; w9Later: OutgoingEmail | null; w9TooLarge: boolean }> {
   const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
   if (!inv) throw new NotFoundError("Invoice not found.");
   const settings = await getSettings(tx);
@@ -159,8 +161,13 @@ export async function buildInvoiceMessage(
   ];
   // With W-9s off or kept outside the app, an invoice approved earlier with Attach W-9 still goes, without the W-9.
   const w9 = inv.attachW9 && !opts.noW9 && w9Mode(settings) === "uploaded" ? await readW9ForInvoiceEmail(tx, invoiceId, storage, opts.w9ReadBy ?? inv.w9RequestedBy ?? undefined, undefined, opts.reads) : null;
-  if (w9) attachments.push({ filename: `W-9 ${data.payee.name}.pdf`, content: w9.body, contentType: "application/pdf" });
-  const withW9 = w9 !== null;
+  // Under the size cap the W-9 goes with the invoice; past it, in a second email; over the cap on its own, not at all.
+  const { first, later, tooLarge } = packW9s(pdf.length, w9 ? [{ name: data.payee.name, invoiceIds: [invoiceId], attachment: { filename: `W-9 ${data.payee.name}.pdf`, content: w9.body, contentType: "application/pdf" } }] : []);
+  attachments.push(...first.map((f) => f.attachment));
+  const withW9 = first.length > 0;
+  let w9Separate: "later" | "too_large" | undefined;
+  if (later.length) w9Separate = "later";
+  else if (tooLarge.length) w9Separate = "too_large";
   // Kept outside the app: the line says so only when the payee has a W-9 on file and an address to ask is set.
   const outsideEmail = w9OutsideEmail(settings);
   const w9OnFileEmail = outsideEmail && (await approvedW9(tx, inv.payeeUserId)) ? outsideEmail : null;
@@ -172,13 +179,19 @@ export async function buildInvoiceMessage(
     payeeName: data.payee.name,
     total: formatMoney(data.totalCents),
     withW9,
+    w9Separate,
     w9OnFileEmail,
     revision: inv.revision,
     onlineUrl: appLink(`/vendor/invoices/${encodeURIComponent(data.number)}`),
     contact: accessibilityContact(settings),
   });
   const msg = await buildEmail(tx, key, data.vendor.billingEmails, values);
-  return { ...msg, replyTo: settings.billingReplyToEmail, attachments, invoice: true, withW9 };
+  const replyTo = settings.billingReplyToEmail;
+  const part = later.length
+    ? await buildEmail(tx, "invoice.w9_part", data.vendor.billingEmails, invoiceW9PartValues({ agencyName: data.agency.name, vendorName: data.vendor.name, part: 2, parts: 2, names: [data.payee.name] }))
+    : null;
+  const w9Later: OutgoingEmail | null = part ? { ...part, replyTo, attachments: later[0].map((f) => f.attachment), invoice: true } : null;
+  return { ...msg, replyTo, attachments, invoice: true, withW9, w9Later, w9TooLarge: tooLarge.length > 0 };
 }
 
 async function markFailed(invoiceId: string, reason: string, summary: string): Promise<void> {
@@ -249,12 +262,14 @@ function resendBelongs(sentAt: Date | null, sentFor: string | undefined): boolea
  */
 export async function deliverInvoiceEmail(
   invoiceId: string,
-  o: { finalAttempt: boolean; storage?: Storage; to?: string[]; noW9?: boolean; w9ReadBy?: string; revision?: number; sentFor?: string },
+  o: { finalAttempt: boolean; storage?: Storage; to?: string[]; noW9?: boolean; w9ReadBy?: string; revision?: number; sentFor?: string; laterPartWaitsMs?: number[] },
 ): Promise<void> {
   // Set once the provider accepted the email: a failure after that (the hold's transaction not closing) is not a
   // failed send, and must not make the queue send it again.
   let delivered = false;
   let w9SentAt: Date | null = null;
+  let w9Later: OutgoingEmail | null = null;
+  let w9TooLarge = false;
   const reads: W9ReadAudit[] = [];
   try {
     const sent = await withTx(async (tx) => {
@@ -273,11 +288,13 @@ export async function deliverInvoiceEmail(
       if (o.to && !resendBelongs(inv.sentAt, o.sentFor)) return false;
       if (o.revision !== undefined && o.revision !== inv.revision) return false;
       await refuseWhilePaused(tx);
-      const { withW9, ...built } = await buildInvoiceMessage(tx, invoiceId, o.storage, { noW9: o.noW9, w9ReadBy: o.w9ReadBy, reads });
+      const { withW9, w9Later: later, w9TooLarge: tooLarge, ...built } = await buildInvoiceMessage(tx, invoiceId, o.storage, { noW9: o.noW9, w9ReadBy: o.w9ReadBy, reads });
       await recordW9Reads(reads);
       await getEmailSender().send(o.to ? { ...built, to: o.to } : built);
       delivered = true;
       if (withW9) w9SentAt = new Date();
+      w9Later = later && o.to ? { ...later, to: o.to } : later;
+      w9TooLarge = tooLarge;
       return true;
     });
     if (!sent) return;
@@ -290,6 +307,39 @@ export async function deliverInvoiceEmail(
     console.error(`Invoice ${invoiceId} was emailed; closing its hold failed afterwards:`, errorForLog(err));
   }
   await recordSent(`Invoice ${invoiceId}`, () => markSent(invoiceId, w9SentAt), () => alertNotMarked(invoiceId));
+  // The W-9 that did not fit beside the invoice follows; one that is not accepted, or too large to email, is told.
+  const later: OutgoingEmail | null = w9Later;
+  if (later && (await sendWithRetries(later, o.laterPartWaitsMs))) {
+    const at = new Date();
+    await recordSent(`Invoice ${invoiceId} W-9`, () => markW9Sent(invoiceId, at), () => Promise.resolve());
+  } else if (later || w9TooLarge) await alertW9NotSent(invoiceId, w9TooLarge);
+}
+
+/** The payee's W-9 went in its own email after the invoice. */
+async function markW9Sent(invoiceId: string, at: Date): Promise<void> {
+  await withTx(async (tx) => {
+    await tx.update(invoices).set({ w9SentAt: at }).where(eq(invoices.id, invoiceId));
+  });
+}
+
+/** The invoice went but its payee's W-9 did not: coordinators are told, to send it another way. Never throws. */
+async function alertW9NotSent(invoiceId: string, tooLarge: boolean): Promise<void> {
+  try {
+    await withTx(async (tx) => {
+      const [inv] = await tx.select({ number: invoices.number, name: users.name }).from(invoices).innerJoin(users, eq(users.id, invoices.payeeUserId)).where(eq(invoices.id, invoiceId));
+      const { invoiceNumberPrefix } = await getSettings(tx);
+      const why = tooLarge ? "is too large to email" : "was not accepted after repeated attempts";
+      await emit(tx, {
+        recipients: await audienceFor(tx, "invoice.email_failed"),
+        type: "invoice.email_failed",
+        title: `The W-9 for invoice ${formatInvoiceNumber(invoiceNumberPrefix, inv.number)} was not emailed`,
+        body: `${inv.name}'s W-9 ${why}. The invoice was sent. Send the W-9 to the vendor another way.`,
+        link: await invoiceHrefById(tx, invoiceId),
+      });
+    });
+  } catch (err) {
+    console.error(`Invoice ${invoiceId}: its W-9 was not emailed, and the coordinators could not be told:`, errorForLog(err));
+  }
 }
 
 /**

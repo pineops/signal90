@@ -1,4 +1,6 @@
+import { getEmailSender } from "@/lib/email/sender";
 import type { OutgoingEmail } from "@/lib/email/types";
+import { errorForLog } from "@/lib/log-error";
 
 /**
  * The most an invoice email attaches: 7 MB, about 9.5 MB once encoded for mail, so a vendor whose mail server takes
@@ -37,4 +39,21 @@ export function packW9s(firstBytes: number, w9s: W9File[], cap = MAX_EMAIL_ATTAC
     else later.push([f]);
   }
   return { first, later, tooLarge };
+}
+
+/** How long to wait before each further try of a later email of W-9s: three tries in all. */
+export const LATER_PART_WAITS_MS = [5_000, 30_000];
+
+/** Sends a later email of W-9s, trying again after each wait; false when every try failed. */
+export async function sendWithRetries(msg: OutgoingEmail, waitsMs: number[] = LATER_PART_WAITS_MS): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await getEmailSender().send(msg);
+      return true;
+    } catch (err) {
+      console.error("A later email of W-9s was not accepted:", errorForLog(err));
+      if (attempt >= waitsMs.length) return false;
+      await new Promise((r) => setTimeout(r, waitsMs[attempt]));
+    }
+  }
 }

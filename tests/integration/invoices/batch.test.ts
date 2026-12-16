@@ -41,7 +41,6 @@ const BILL = agencyInstant(2035, 12, 31, 9, 0);
 const WEDNESDAY = agencyInstant(2036, 1, 2, 9, 0);
 const FRIDAY = agencyInstant(2036, 1, 4, 9, 0);
 
-const pdfText = async (b: Buffer) => (await new PDFParse({ data: new Uint8Array(b) }).getText()).text;
 
 describe("batched invoice sending", () => {
   const get = useTestDb();

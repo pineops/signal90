@@ -26,7 +26,7 @@ import { formatMoney, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
 import type { Storage } from "@/lib/storage";
 import type { Cents } from "../types";
 import { assertInvoiceEmailReady, invoiceSettingsProblem, refuseSendWhilePaused, refuseWhilePaused } from "./email";
-import { packW9s, type W9File } from "./email-parts";
+import { LATER_PART_WAITS_MS, packW9s, sendWithRetries, type W9File } from "./email-parts";
 import { buildInvoicePdfData, formatInvoiceNumber, loadAgencyHeader, type Invoice } from "./invoices";
 import { effectiveSchedule, isSendDay, nextSendDay, queuedSendText, type ScheduleAnchors, type SendSchedule } from "./send-schedule";
 import { assertW9sAttachable, w9Mode, w9OutsideEmail } from "../w9/in-use";
@@ -741,9 +741,6 @@ async function markBatchFailed(batchId: string, reason: string, summary: string)
 
 const SUMMARY_DELIVERY = "The email provider did not accept the invoices after repeated attempts. Check the email settings, then send them again.";
 
-/** How long to wait before each further try of a later email of W-9s: three tries in all. */
-const LATER_PART_WAITS_MS = [5_000, 30_000];
-
 /**
  * Worker side of a batch email job, like deliverInvoiceEmail: a transient failure rethrows for a retry until the
  * final attempt; a DomainError fails at once. Once sent, the batch and its invoices are marked sent. W-9s that did not
@@ -807,20 +804,6 @@ async function markW9sSent(ids: string[], at: Date): Promise<void> {
   await withTx(async (tx) => {
     await tx.update(invoices).set({ w9SentAt: at }).where(inArray(invoices.id, ids));
   });
-}
-
-/** Sends one email, trying again after each wait; false when every try failed. */
-async function sendWithRetries(msg: OutgoingEmail, waitsMs: number[]): Promise<boolean> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await getEmailSender().send(msg);
-      return true;
-    } catch (err) {
-      console.error("A later email of W-9s was not accepted:", errorForLog(err));
-      if (attempt >= waitsMs.length) return false;
-      await new Promise((r) => setTimeout(r, waitsMs[attempt]));
-    }
-  }
 }
 
 /** "A", "A and B" or "A, B and C". */
