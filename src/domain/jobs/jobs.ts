@@ -748,7 +748,7 @@ async function editTargets(tx: Tx, first: Job, patch: Partial<JobInput>, scope: 
     .orderBy(asc(jobs.startAt), asc(jobs.id));
 }
 
-const DATE_CHANGED = "This detail's date changed. Reload the page and try again.";
+export const DATE_CHANGED = "This detail's date changed. Reload the page and try again.";
 
 /**
  * The open details of `first`'s series from its start on, locked in one query in start order, then id: the one order

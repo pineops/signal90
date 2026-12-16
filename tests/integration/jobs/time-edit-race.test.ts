@@ -95,8 +95,11 @@ describe("a time edit locks the people on the detail", () => {
     return { first, later, b };
   }
 
-  /** The detail page's save of this and later details with new clock times (editDetailAction), in `t`. */
-  const seriesEdit = (from: Job) => (t: Tx) => {
+  /**
+   * The detail page's save of this and later details (editDetailAction), in `t`: by default new clock times; `times`
+   * as each date already has them is a save that changes no time (the page always sends them for a series).
+   */
+  const seriesEdit = (from: Job, o: { times?: { startTime: string; endTime: string }; count?: number } = {}) => (t: Tx) => {
     session.actor = f.coord;
     session.tx = t;
     const d = agencyDateParts(from.startAt);
@@ -108,9 +111,9 @@ describe("a time edit locks the people on the detail", () => {
       title: from.title,
       description: "Bring a radio",
       notes: "",
-      ...ONTO,
+      ...(o.times ?? ONTO),
       rate: "70.00",
-      positions: [{ positionTypeId: f.pos["Deputy Sheriff"], count: 1 }],
+      positions: [{ positionTypeId: f.pos["Deputy Sheriff"], count: o.count ?? 1 }],
       opsPlanRequired: false,
       contactName: "",
       contactPhone: "",
@@ -119,7 +122,7 @@ describe("a time edit locks the people on the detail", () => {
       safetyNotes: "",
       safetyAddresses: [],
     };
-    return editDetailAction({ jobId: from.id, detail, date, scope: "series", times: ONTO }).then((r) => {
+    return editDetailAction({ jobId: from.id, detail, date, scope: "series", times: o.times ?? ONTO }).then((r) => {
       if (!r.ok) throw new Error(r.error);
       return r;
     });
@@ -269,6 +272,59 @@ describe("a time edit locks the people on the detail", () => {
     });
     const codeOf = (e: unknown) => (e as { cause?: { code?: string }; code?: string }).cause?.code ?? (e as { code?: string }).code ?? e;
     expect((await edits!).map((s) => (s.status === "fulfilled" ? "fulfilled" : codeOf(s.reason)))).toEqual(["fulfilled", "fulfilled"]);
+  });
+
+  /** The clock times every mkJob detail already has. */
+  const SAME = { startTime: "17:00", endTime: "23:00" };
+
+  test("a series save that changes no times takes no person lock", async () => {
+    const { first, later } = await seriesPair();
+    const p = await f.person();
+    await put(p, later);
+    const outcome = await outcomeWhileLocked(get().db, (t) => lockUser(t, p.userId), () => run(seriesEdit(first.job, { times: SAME })));
+    expect(outcome).toBe("done");
+  });
+
+  test("a series save that changes no times is not refused when someone signs up on a series date mid-save", async () => {
+    const { db } = get();
+    const { first, later } = await seriesPair();
+    await db.update(jobPositions).set({ count: 2 }).where(inArray(jobPositions.jobId, [first.job.id, later.job.id]));
+    const p = await f.person();
+    const q = await f.person();
+    await put(p, later);
+    const { signupWarningVersion } = await run((t) => getSettings(t));
+    let saving: Promise<unknown> | undefined;
+    await db.transaction(async (holder) => {
+      // The later date is held (another save), so the series save waits for it after reading the dates.
+      await holder.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, later.job.id)).for("update");
+      saving = run(seriesEdit(first.job, { times: SAME, count: 2 })).then(
+        () => "saved",
+        (e: unknown) => e,
+      );
+      await waitForLockWaits(db);
+      await signUp(q, holder, later.positionId, { warningVersion: signupWarningVersion, now: new Date(later.job.startAt.getTime() - 48 * HOUR) });
+    });
+    expect(await saving).toBe("saved");
+  });
+
+  test("a bulk edit whose detail another edit moves before it holds the detail is refused as the date changed", async () => {
+    const { db } = get();
+    const { a, b } = await pair();
+    await put(await f.person(), a);
+    let editing: Promise<unknown> | undefined;
+    await db.transaction(async (holder) => {
+      await holder.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, a.job.id)).for("update");
+      // Read before the move: the times it sends are the detail's own, so no one is locked.
+      editing = run(bulk([a.job.id], SAME)).then(
+        () => "saved",
+        (e: unknown) => e,
+      );
+      await waitForLockWaits(db);
+      await holder.update(jobs).set(ontoPatch(b.job)).where(eq(jobs.id, a.job.id));
+    });
+    // Saving now would move the people back without their locks.
+    expect(await editing).toEqual(new ValidationError("This detail's date changed. Reload the page and try again."));
+    expect(await timesOf(a.job.id)).toEqual(ontoPatch(b.job));
   });
 
   test("a bulk edit preview takes no person lock", async () => {

@@ -10,7 +10,7 @@ import { emit } from "../notifications/notify";
 import { agencyDateParts, agencyInstant, agencyFormatter } from "../time/agency-time";
 import type { Cents } from "../types";
 import { isJobLocked } from "../vendor-portal/holds";
-import { editOne, normalizeForEdit, type Job, type JobChange, type PositionInput } from "./jobs";
+import { DATE_CHANGED, editOne, normalizeForEdit, type Job, type JobChange, type PositionInput } from "./jobs";
 import { conflictFingerprint, ScheduleConflictError, type ScheduleConflict } from "./schedule-conflicts";
 import { jobHref } from "@/domain/links";
 import { livePositionsOf } from "@/domain/jobs/live-position";
@@ -124,6 +124,31 @@ function timesChange(job: Pick<Job, "startAt" | "endAt">, patch: EditPatch): boo
   return next.startAt.getTime() !== job.startAt.getTime() || next.endAt.getTime() !== job.endAt.getTime();
 }
 
+/** The details a save's clock times move, as read before their row locks, and the people on them, locked. */
+export type EditHolders = { moving: ReadonlySet<string>; holders: HolderSet };
+
+/**
+ * Before any detail's row lock: the people on the details whose times the save moves, locked in id order as a sign-up
+ * takes them (lockHolders). Read without the detail locks, so the save checks again under them (assertEditHolders).
+ * A save that moves no detail's times locks no one.
+ */
+export async function lockEditHolders(tx: Tx, ids: string[], patch: EditPatch): Promise<EditHolders> {
+  if (!patch.startTime && !patch.endTime) return { moving: new Set(), holders: [] };
+  const rows = await tx.select({ id: jobs.id, startAt: jobs.startAt, endAt: jobs.endAt }).from(jobs).where(inArray(jobs.id, targetIds(ids)));
+  const moving = rows.filter((r) => timesChange(r, patch)).map((r) => r.id);
+  return { moving: new Set(moving), holders: await lockHolders(tx, moving) };
+}
+
+/**
+ * Under the detail locks: refuses when another edit moved a detail's times since lockEditHolders, so the save would
+ * move its people without their locks, or for a retry when someone not locked now holds a place on a detail it moves.
+ */
+async function assertEditHolders(tx: Tx, targets: Array<{ job: Job }>, patch: EditPatch, held: EditHolders): Promise<void> {
+  const moving = targets.filter((t) => timesChange(t.job, patch)).map((t) => t.job.id);
+  if (moving.some((id) => !held.moving.has(id))) throw new ValidationError(DATE_CHANGED);
+  await assertSameHolders(tx, moving, held.holders);
+}
+
 /** Why this detail cannot take the edit before any change is tried, or null. */
 async function blocked(tx: Tx, job: Job, patch: EditPatch, now: Date): Promise<string | null> {
   const reason = editBlockReason(job, now);
@@ -140,14 +165,14 @@ function problemOf(e: unknown): string {
   throw e;
 }
 
-async function run(actor: Actor, tx: Tx, ids: string[], patch: EditPatch, now: Date, save: boolean, held: HolderSet | null = null): Promise<{ rows: EditRow[]; changes: JobChange[]; unresolved: boolean }> {
+async function run(actor: Actor, tx: Tx, ids: string[], patch: EditPatch, now: Date, save: boolean, held: EditHolders | null = null): Promise<{ rows: EditRow[]; changes: JobChange[]; unresolved: boolean }> {
   if (isEmpty(patch)) throw new ValidationError("Change at least one thing.");
   const unique = targetIds(ids);
-  // A save with clock times moves the planned times of everyone on the details: they are locked before the details, as
-  // a sign-up takes them, unless the caller already did (`held`). A preview writes nothing and locks no one.
-  const people = save && (patch.startTime || patch.endTime) ? (held ?? (await lockHolders(tx, unique))) : null;
+  // A save that moves a detail's times moves the planned times of everyone on it: they are locked before the details,
+  // as a sign-up takes them, unless the caller already did (`held`). A preview writes nothing and locks no one.
+  const people = save ? (held ?? (await lockEditHolders(tx, unique, patch))) : null;
   const targets = await loadTargets(tx, unique);
-  if (people) await assertSameHolders(tx, unique, people);
+  if (people) await assertEditHolders(tx, targets, patch, people);
   // Every detail must be the actor's to edit (a vendor manager: only their vendors' details, never a confidential one).
   if (targets.length === 0) assertCan(actor, "job.update");
   for (const t of targets) assertCan(actor, "job.update", { vendorId: rowVendorId(t.job) });
@@ -202,10 +227,10 @@ export async function previewEdit(actor: Actor, tx: Tx, ids: string[], patch: Ed
 
 /**
  * Saves the edit on every detail or on none: any refusal throws a ValidationError naming the details. People on
- * the changed details get one alert each that lists every one of their details that changed. `held`: the people on
- * `ids`, locked by a caller that holds some of the details already (lockHolders before its own job locks).
+ * the changed details get one alert each that lists every one of their details that changed. `held`: lockEditHolders
+ * on the same ids and patch, by a caller that holds some of the details already (taken before its own detail locks).
  */
-export async function applyEdit(actor: Actor, tx: Tx, ids: string[], patch: EditPatch, now: Date = new Date(), held: HolderSet | null = null): Promise<EditRow[]> {
+export async function applyEdit(actor: Actor, tx: Tx, ids: string[], patch: EditPatch, now: Date = new Date(), held: EditHolders | null = null): Promise<EditRow[]> {
   const { rows, changes, unresolved } = await run(actor, tx, ids, patch, now, true, held);
   const refused = rows.filter((r) => r.problem);
   if (refused.length) {
