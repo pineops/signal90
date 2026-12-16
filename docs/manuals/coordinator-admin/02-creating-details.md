@@ -2,6 +2,8 @@
 
 1. Choose **New detail** on **Details** or **To-do**. Under **Vendor and place**, pick the **Vendor**, the **Location** and the **Type**, give it a **Title** and a **Description** (what deputies read before they sign up), and pick the **Site contact**.
 
+   If the place is not listed, choose **Add a new location** at the end of **Location**. Enter the **Location name** and, if it has one, the **Address**, then check the map pin as you would on the vendor's page. The location is saved to the vendor with the detail; if the detail is not created, the location is not saved either. Changing the vendor clears it.
+
    ![The New detail page](../images/coordinator-admin/02-creating-details-1-desktop.webp)
 
 2. Under **When**, set the **Start time** and **End time**, then the dates:

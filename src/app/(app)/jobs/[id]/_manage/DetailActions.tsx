@@ -38,6 +38,7 @@ import { RateRangeNotice, typedCents } from "../../../coordinate/_coordinator/Ra
 import { useCoordAction } from "../../../coordinate/_coordinator/status";
 import { usePanelFocus } from "@/ui/hooks/use-panel-focus";
 import { ReminderFields } from "../../../coordinate/_coordinator/ReminderFields";
+import { LocationFields } from "../../../coordinate/_coordinator/LocationFields";
 import { SiteContactFields } from "../../../coordinate/_coordinator/SiteContactFields";
 import { ConflictOverride, PositionsEditor } from "../../../coordinate/_coordinator/EditPanel";
 import { clearsConflicts, useConflictGuard } from "../../../coordinate/_coordinator/conflict-guard";
@@ -236,16 +237,7 @@ export function EditDetail({ jobId, initial, date, options, seriesLater, started
                 <Input value={d.title} onChange={(e) => set("title", e.target.value)} required maxLength={200} />
               </FormField>
             </div>
-            <FormField label="Location">
-              <Select value={d.locationId} onChange={(e) => set("locationId", e.target.value)}>
-                <option value="">No set location</option>
-                {locations.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </Select>
-            </FormField>
+            <LocationFields vendorId={d.vendorId} locations={locations} value={{ locationId: d.locationId, newLocation: d.newLocation ?? null }} onChange={(l) => setD((x) => ({ ...x, ...l }))} />
             <FormField label="Type">
               <Select value={d.typeId} onChange={(e) => set("typeId", e.target.value)}>
                 {options.types.map((t) => (

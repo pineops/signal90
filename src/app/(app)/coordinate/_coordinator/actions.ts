@@ -31,7 +31,7 @@ import { runReport, type ReportSpec } from "@/domain/reports/engine";
 import { deleteSavedReport, saveReport } from "@/domain/reports/saved";
 import { agencyDateOnly, agencyDayKey } from "@/domain/time/agency-time";
 import { approveJobChange, approveRequest, cancelOrRequest, declineJobChange, declineRequest, vendorCancelJob, waiveLateCancelPay } from "@/domain/vendor-portal/requests";
-import { addLocation, addVendorDocument, createVendor, createVendorLogin, placePaymentHold, resolvePaymentHold, setLocationActive, updateVendor, type LocationInput, type VendorInput } from "@/domain/vendors/vendors";
+import { addLocation, addLocationForJob, addVendorDocument, createVendor, createVendorLogin, placePaymentHold, resolvePaymentHold, setLocationActive, updateVendor, type LocationInput, type VendorInput } from "@/domain/vendors/vendors";
 import { addVendorContact, addVendorContactForJob } from "@/domain/vendors/contacts";
 import { changeVendorLoginEmail, renameVendorLogin, resendVendorLoginInvite, turnOffVendorLogin, turnOnVendorLogin } from "@/domain/vendors/vendor-logins";
 import { turnOnNote } from "@/domain/vendors/vendor-login-copy";
@@ -43,7 +43,7 @@ import { requestInfo } from "@/domain/jobs/creation-source";
 import { headers } from "next/headers";
 import { withTx } from "@/ui/shell/request";
 import { act, actOutsideTx, type ActionResult } from "../../_personnel/result";
-import { detailInput, onDay, overrideSpanOn, parseDollars, type DetailWire } from "./detail-input";
+import { detailInput, onDay, overrideSpanOn, parseDollars, type DetailWire, type NewLocationWire } from "./detail-input";
 import { fromLocalInput, plural } from "../../_personnel/format";
 import { byText } from "@/lib/sort";
 
@@ -77,6 +77,11 @@ export async function suggestPlanAction(input: { vendorId: string; title: string
     const s = await suggestPriorPlan(actor, tx, { vendorId: input.vendorId, title: input.title, startAt: onDay(input.date, "12:00", "Date") });
     return { ok: true, value: s ? JSON.stringify({ year: s.year, title: s.jobTitle, versionId: s.versionId, filename: s.filename }) : undefined };
   });
+}
+
+/** "Add a new location" as addLocation takes it: a blank address is none. */
+function newLocationInput(n: NewLocationWire): LocationInput {
+  return { name: n.name, address: n.address || null, pin: n.pin };
 }
 
 /** The detail a form was opened from: always named on the new details, its attachments copied unless turned off. */
@@ -115,6 +120,8 @@ export async function createDetailsAction(input: { detail: DetailWire; dates: st
         const c = await addVendorContact(actor, tx, base.vendorId, input.detail.newContact);
         base = { ...base, contactName: c.name, contactPhone: c.phone };
       }
+      // Saved in this transaction, so a detail that fails to save leaves no new location behind.
+      if (input.detail.newLocation) base = { ...base, locationId: (await addLocation(actor, tx, base.vendorId, newLocationInput(input.detail.newLocation))).id };
       if (dates.length === 1 && !input.fromJobId) {
         const o = input.overrides[dates[0]];
         const span = o ? overrideSpanOn(dates[0], o.startTime ?? input.detail.startTime, o.endTime ?? input.detail.endTime) : {};
@@ -145,6 +152,7 @@ export async function updateDetailAction(input: { jobId: string; detail: DetailW
       const c = await addVendorContactForJob(actor, tx, input.jobId, input.detail.newContact);
       Object.assign(patch, { contactName: c.name, contactPhone: c.phone });
     }
+    if (input.detail.newLocation) patch.locationId = (await addLocationForJob(actor, tx, input.jobId, newLocationInput(input.detail.newLocation))).id;
     if (input.scope === "series") {
       delete patch.startAt;
       delete patch.endAt;
@@ -191,6 +199,7 @@ export async function editDetailAction(input: {
       const c = await addVendorContactForJob(actor, tx, input.jobId, input.detail.newContact);
       Object.assign(patch, { contactName: c.name, contactPhone: c.phone });
     }
+    if (input.detail.newLocation) patch.locationId = (await addLocationForJob(actor, tx, input.jobId, newLocationInput(input.detail.newLocation))).id;
     // Positions and description alert here; the times alert from applyEdit below, so nothing is told twice.
     const saved = await updateJob(actor, tx, input.jobId, patch, "series", { alertContent: true });
     // updateJob locked the series dates as they stand now; the new times must go to exactly those dates, or a date
