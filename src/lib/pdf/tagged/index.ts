@@ -136,7 +136,7 @@ export class TaggedPdf {
   /** The horizontal inset of the table being drawn. */
   private cellInset = 0;
   /** Space kept at the top of every page after the first, for decoration drawn there (a "continued" line). */
-  private readonly laterTop: number;
+  private laterTop: number;
 
   private constructor(o: Parameters<typeof TaggedPdf.create>[0]) {
     this.margins = o.margins;
@@ -470,6 +470,11 @@ export class TaggedPdf {
   newPage(o?: { size?: [number, number]; margins?: TaggedPdf["margins"] }): void {
     this.doc.addPage({ size: o?.size ?? this.pageSize, layout: o?.size ? "portrait" : this.layout, margins: o?.margins ?? this.margins });
     if (!o?.margins) this.doc.y += this.laterTop;
+  }
+
+  /** From here on, pages added start this far below their top margin (laterPageInset of create()). */
+  setLaterPageInset(inset: number): void {
+    this.laterTop = inset;
   }
 
   /** A bookmark (outline entry) for the current page. */
