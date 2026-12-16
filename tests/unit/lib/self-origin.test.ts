@@ -50,8 +50,10 @@ describe("the production web server's own address for Next", () => {
       const code = readFileSync(`${dir}/${file}`, "utf8");
       const redirect = code.indexOf("failed to get redirect response");
       expect(redirect, file).toBeGreaterThan(-1);
-      // The origin is read in the same function, shortly before the fetch whose failure that message reports.
-      expect(code.lastIndexOf("process.env.__NEXT_PRIVATE_ORIGIN", redirect), file).toBeGreaterThan(redirect - 3000);
+      // The origin is read in the same function, shortly before the fetch whose failure that message reports (969
+      // characters before it in the installed runtimes). The read for forwarding an action to another worker is about
+      // 2560 characters before it, so the window must stay under that or the guard would pass on the wrong read.
+      expect(code.lastIndexOf("process.env.__NEXT_PRIVATE_ORIGIN", redirect), file).toBeGreaterThan(redirect - 1500);
     }
   });
 });

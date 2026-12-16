@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, test, type Locator, type Page, type Request, type Response } from "@playwright/test";
 import { DIST_DIR, ROOT } from "./build-cache";
 import { E2E } from "./env";
@@ -21,6 +22,8 @@ const panel = (page: Page) => page.getByRole("complementary", { name: "Filters" 
 
 let server: ChildProcess;
 let origin = "";
+// Beside the e2e server's log (tests/e2e/server.ts), so CI artifacts include it.
+const serverLog = join(dirname(E2E.serverLog), "e2e-redirect-server.log");
 
 /** A port nothing listens on now. */
 async function freePort(): Promise<number> {
@@ -49,7 +52,10 @@ test.beforeAll(async () => {
     GOOGLE_GEOCODE_URL: `http://127.0.0.1:${E2E.nominatimPort}/maps/api/geocode/json`,
     ...(E2E.storageDir ? { STORAGE_LOCAL_DIR: E2E.storageDir } : {}),
   };
-  server = spawn(process.execPath, [join(ROOT, "node_modules/tsx/dist/cli.mjs"), "--tsconfig", "tsconfig.node.json", "src/server.ts"], { cwd: ROOT, env, stdio: "ignore" });
+  mkdirSync(dirname(serverLog), { recursive: true });
+  const log = openSync(serverLog, "w");
+  server = spawn(process.execPath, [join(ROOT, "node_modules/tsx/dist/cli.mjs"), "--tsconfig", "tsconfig.node.json", "src/server.ts"], { cwd: ROOT, env, stdio: ["ignore", log, log] });
+  closeSync(log);
   const until = Date.now() + 60_000;
   for (;;) {
     if (server.exitCode !== null) throw new Error(`src/server.ts exited with code ${server.exitCode}`);
@@ -65,6 +71,11 @@ test.afterAll(async () => {
   if (process.platform === "win32" && server.pid) killTree(server.pid);
   else server.kill("SIGTERM");
   await once(server, "exit");
+});
+
+test.afterAll(() => {
+  // Next logs this when the redirect render's fetch fails; the browser then fetches the page again.
+  expect(readFileSync(serverLog, "utf8")).not.toContain("failed to get redirect response");
 });
 
 // What the HTTPS proxy in front of the app adds to every request.
