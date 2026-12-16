@@ -322,6 +322,8 @@ describe("payment issues", () => {
       expect(sent[0].text).toContain(formatInvoiceNumber("ED-", on.inv.number));
       expect(sent[0].text).toContain(on.job.title);
       expect(sent[0].text).toContain("$420.00");
+      expect(sent[0].text).toContain("If you have already paid, please let us know at billing@sheriff.example.");
+      expect(sent[0].text).not.toContain("vendor portal");
       const [payee] = await get().db.select().from(users).where(eq(users.id, on.person.userId));
       expect(sent[0].text).toContain(payee.name);
       expect(sent[0].text).toContain((await tx((t) => getSettings(t))).agency.name);

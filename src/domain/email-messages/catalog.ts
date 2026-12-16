@@ -199,9 +199,8 @@ const SPECIAL = {
     who: "The vendor's billing addresses",
     when: "An invoice is approved and sent, or staff resend it (with an optional extra address).",
     subject: "Invoice {{invoice.number}} for Detail #{{detail.number}}",
-    body: "{{agency.name}} is sending invoice {{invoice.number}} for Detail #{{detail.number}}, worked by {{invoice.payee}}.\n\nAmount due: {{invoice.amount}}. The invoice is attached as a PDF.\n\n{{invoice.onlineLine}}\n\n{{invoice.w9Line}}\n\nReply to this message with any billing questions.\n\n{{invoice.formatLine}}",
+    body: "{{agency.name}} is sending invoice {{invoice.number}} for Detail #{{detail.number}}, worked by {{invoice.payee}}.\n\nAmount due: {{invoice.amount}}. The invoice is attached as a PDF.\n\n{{invoice.w9Line}}",
     placeholders: ["agency.name", "vendor.name", "invoice.number", "invoice.amount", "invoice.payee", "detail.number", "invoice.w9Line", "invoice.onlineLine", "invoice.formatLine"],
-    added: ["invoice.onlineLine", "invoice.formatLine"],
     required: [
       { key: "invoice.number", message: "The invoice number must stay in this message." },
       { key: "invoice.amount", message: "The amount due must stay in this message." },
@@ -213,9 +212,8 @@ const SPECIAL = {
     who: "The vendor's billing addresses",
     when: "A corrected invoice is sent after an earlier copy.",
     subject: "Revised invoice {{invoice.number}} for Detail #{{detail.number}}",
-    body: "{{agency.name}} is sending revised invoice {{invoice.number}} for Detail #{{detail.number}}, worked by {{invoice.payee}}.\n\nThis is revision {{invoice.revision}} and replaces any earlier copy.\n\nAmount due: {{invoice.amount}}. The invoice is attached as a PDF.\n\n{{invoice.onlineLine}}\n\n{{invoice.w9Line}}\n\nReply to this message with any billing questions.\n\n{{invoice.formatLine}}",
+    body: "{{agency.name}} is sending revised invoice {{invoice.number}} for Detail #{{detail.number}}, worked by {{invoice.payee}}.\n\nThis is revision {{invoice.revision}} and replaces any earlier copy.\n\nAmount due: {{invoice.amount}}. The invoice is attached as a PDF.\n\n{{invoice.w9Line}}",
     placeholders: ["agency.name", "vendor.name", "invoice.number", "invoice.amount", "invoice.payee", "invoice.revision", "detail.number", "invoice.w9Line", "invoice.onlineLine", "invoice.formatLine"],
-    added: ["invoice.onlineLine", "invoice.formatLine"],
     required: [
       { key: "invoice.number", message: "The invoice number must stay in this message." },
       { key: "invoice.amount", message: "The amount due must stay in this message." },
@@ -227,9 +225,8 @@ const SPECIAL = {
     who: "The vendor's billing addresses",
     when: "A vendor's batched invoices go out on their send day, in one PDF: the summary, then every invoice.",
     subject: "{{batch.count}} from {{agency.name}}",
-    body: "{{agency.name}} is sending {{batch.count}} to {{vendor.name}}.\n\nTotal due: {{invoice.amount}}. {{batch.paidNote}} The summary and every invoice are in the attached PDF. Pay each {{batch.payWord}} to the payee named on it.\n\n{{batch.onlineLine}}\n\n{{batch.w9Lines}}\n\nReply to this message with any billing questions.",
+    body: "{{agency.name}} is sending {{batch.count}} to {{vendor.name}}.\n\nTotal due: {{invoice.amount}}. {{batch.paidNote}} The summary and every invoice are in the attached PDF. Pay each {{batch.payWord}} to the payee named on it.\n\n{{batch.w9Lines}}",
     placeholders: ["agency.name", "vendor.name", "batch.count", "invoice.amount", "batch.paidNote", "batch.payWord", "batch.onlineLine", "batch.w9Lines"],
-    added: ["batch.onlineLine"],
     required: [
       { key: "batch.count", message: "The number of invoices must stay in this message." },
       { key: "invoice.amount", message: "The total due must stay in this message." },
@@ -241,7 +238,7 @@ const SPECIAL = {
     who: "The vendor's billing addresses",
     when: "An invoice email attaches at most 7 MB. W-9s that do not fit go in these emails, each under that size.",
     subject: "Invoice email from {{agency.name}}, continued ({{part.label}})",
-    body: "This email continues the invoice email {{agency.name}} sent to {{vendor.name}} ({{part.label}}).\n\n{{batch.w9Lines}}\n\nReply to this message with any billing questions.",
+    body: "This email continues the invoice email {{agency.name}} sent to {{vendor.name}} ({{part.label}}).\n\n{{batch.w9Lines}}",
     placeholders: ["agency.name", "vendor.name", "part.label", "batch.w9Lines"],
     required: [
       { key: "part.label", message: "Which email of several this is must stay in this message." },
@@ -254,8 +251,9 @@ const SPECIAL = {
     who: "The vendor's billing addresses",
     when: `${CATALOG["invoice.vendor_payment_reminder"].description} ${CATALOG["invoice.vendor_payment_reminder"].note}`,
     subject: "Payment reminder: invoice {{invoice.number}}",
-    body: "{{agency.name}}: This invoice has not been marked paid and is past its response time.\n\nInvoice: {{invoice.number}}\n\nJob: {{invoice.detail}}\n\nAmount: {{invoice.amount}}\n\nPayee: {{invoice.payee}}\n\nIf you have already paid, please mark it paid in the vendor portal.",
-    placeholders: ["agency.name", "vendor.name", "invoice.number", "invoice.amount", "invoice.payee", "invoice.detail"],
+    body: "{{agency.name}}: This invoice has not been marked paid and is past its response time.\n\nInvoice: {{invoice.number}}\n\nJob: {{invoice.detail}}\n\nAmount: {{invoice.amount}}\n\nPayee: {{invoice.payee}}\n\n{{invoice.alreadyPaidLine}}",
+    placeholders: ["agency.name", "vendor.name", "invoice.number", "invoice.amount", "invoice.payee", "invoice.detail", "invoice.alreadyPaidLine"],
+    added: ["invoice.alreadyPaidLine"],
     required: [
       { key: "invoice.number", message: "The invoice number must stay in this message." },
       { key: "invoice.amount", message: "The amount must stay in this message." },
