@@ -46,7 +46,8 @@ function w9Lines(f: InvoiceBatchEmailFields): string {
   const later = f.w9Later;
   if (later?.names.length) {
     const one = later.names.length === 1;
-    lines.push(`${theW9s(later.names)} follow${one ? "s" : ""} in ${later.parts === 1 ? "a separate email" : `${later.parts} more emails`}.`);
+    const where = later.parts === 1 ? "a separate email" : `${later.parts} more emails`;
+    lines.push(`${theW9s(later.names)} follow${one ? "s" : ""} in ${where}.`);
   }
   if (f.w9TooLarge?.length) lines.push(`${theW9s(f.w9TooLarge)} ${f.w9TooLarge.length === 1 ? "is" : "are"} too large to email. The agency will send ${f.w9TooLarge.length === 1 ? "it" : "them"} another way.`);
   if (f.w9OnFile?.names.length) lines.push(`W-9s for ${nameList(f.w9OnFile.names)} are on file with the agency. Request copies from ${f.w9OnFile.email}.`);
