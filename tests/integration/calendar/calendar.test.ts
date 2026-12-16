@@ -264,10 +264,10 @@ describe("agency calendar", () => {
       expect(await entry(await f.person(), running)).toMatchObject({ status: "filled", filled: 2 });
     });
 
-    test("a vendor manager's calendar ignores giveaways", async () => {
+    test("a deputy who manages the detail's vendor also sees it as Open", async () => {
       const { f, entry } = await givenAway("calgv5");
       const manager = { ...(await f.person()), managedVendorIds: [f.vendorId] };
-      expect(await entry(manager)).toMatchObject({ status: "filled", needed: 2, filled: 2 });
+      expect(await entry(manager)).toMatchObject({ status: "open", needed: 2, filled: 1 });
     });
   });
 
