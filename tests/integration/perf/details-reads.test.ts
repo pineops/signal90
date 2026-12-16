@@ -4,15 +4,22 @@ import { measure } from "../../setup/query-count";
 import { useTestDb } from "../../setup/test-db";
 import { setupFixture } from "../assignments/helpers";
 import { assignments, jobPositions, jobs, jobTypes } from "@/db/schema";
+import type { Tx } from "@/db/client";
 import type { Actor } from "@/domain/actor";
-import { calendarEntries, detailCards, filterOptions, NO_FILTERS, type DetailFilters } from "@/domain/calendar/calendar";
-import { setWorkSchedule } from "@/domain/planning/schedule";
+import { calendarEntries, detailCards, filterOptions, getFilterPrefs, NO_FILTERS, type DetailFilters } from "@/domain/calendar/calendar";
+import { getCalendarFeedStatus } from "@/domain/planning/calendar";
+import { listHiddenVendors } from "@/domain/planning/preferences";
+import { getWorkSchedule, setWorkSchedule } from "@/domain/planning/schedule";
+import { getSettings } from "@/domain/settings/settings";
+import { getShellProfile } from "@/domain/users/profile";
 import { agencyInstant } from "@/domain/time/agency-time";
 
 /**
  * A deputy's Details page once read the visible details 50 at a time, and with "only details I'm eligible for" re-read
  * the whole range for every page (sign-up day, 2026-12-15). The guard counts queries, never time, so it holds in CI.
- * S90_PERF=1 builds the page at 600 details and prints each read's time and query count.
+ * S90_PERF=1 builds the page at 600 details and prints each read's time and query count. The page cases make every
+ * domain call a deputy's Details, Calendar and Map pages make, in the same transactions (the layout's profile read
+ * included, the session lookup not), over the whole range so every detail is listed.
  */
 
 const PERF = Boolean(process.env.S90_PERF);
@@ -64,11 +71,45 @@ describe(`a deputy's Details page at ${FIRST} and ${TOTAL} details`, () => {
   }
 
   const filters = (o: Partial<DetailFilters>): DetailFilters => ({ ...NO_FILTERS, ...o });
+  const PAGE_RANGE = { ...RANGE, runningAt: NOW };
+  const note = async (tx: Tx) => ({ schedule: await getWorkSchedule(deputy, tx, deputy.userId), feed: await getCalendarFeedStatus(deputy, tx, deputy.userId) });
+  /** src/app/(app)/jobs/page.tsx, Upcoming: profile, saved filters, the list with its options, then the schedule note. */
+  async function jobsPage(o: Partial<DetailFilters>): Promise<unknown> {
+    await f.run((tx) => getShellProfile(deputy, tx));
+    await f.run((tx) => getFilterPrefs(deputy, tx));
+    await f.run(async (tx) => ({
+      ...(await detailCards(deputy, tx, PAGE_RANGE, filters(o), NOW, { keepStarted: false })),
+      options: await filterOptions(deputy, tx, PAGE_RANGE),
+      hidden: await listHiddenVendors(deputy, tx, deputy.userId),
+    }));
+    return f.run(note);
+  }
+  /** src/app/(app)/calendar/page.tsx: settings and saved filters, then entries, options and the schedule note. */
+  async function calendarPage(): Promise<unknown> {
+    await f.run((tx) => getShellProfile(deputy, tx));
+    await f.run(async (tx) => ({ settings: await getSettings(tx), prefs: await getFilterPrefs(deputy, tx) }));
+    return f.run(async (tx) => ({ ...(await calendarEntries(deputy, tx, PAGE_RANGE, filters({}), NOW)), options: await filterOptions(deputy, tx, PAGE_RANGE), note: await note(tx) }));
+  }
+  /** src/app/(app)/map/page.tsx: saved filters, then the cards, settings, options and the schedule note. */
+  async function mapPage(): Promise<unknown> {
+    await f.run((tx) => getShellProfile(deputy, tx));
+    await f.run((tx) => getFilterPrefs(deputy, tx));
+    return f.run(async (tx) => ({
+      ...(await detailCards(deputy, tx, PAGE_RANGE, filters({}), NOW, { keepStarted: false })),
+      settings: await getSettings(tx),
+      options: await filterOptions(deputy, tx, PAGE_RANGE),
+      note: await note(tx),
+    }));
+  }
   const CASES: Record<string, () => Promise<unknown>> = {
     detailCards: () => f.run((tx) => detailCards(deputy, tx, RANGE, filters({}), NOW)),
     "detailCards eligible": () => f.run((tx) => detailCards(deputy, tx, RANGE, filters({ workable: true }), NOW)),
     calendarEntries: () => f.run((tx) => calendarEntries(deputy, tx, RANGE, filters({}), NOW)),
     filterOptions: () => f.run((tx) => filterOptions(deputy, tx, RANGE)),
+    "Details page": () => jobsPage({}),
+    "Details page eligible": () => jobsPage({ workable: true }),
+    "Calendar page": calendarPage,
+    "Map page": mapPage,
   };
 
   async function counts(details: number): Promise<Record<string, number>> {
