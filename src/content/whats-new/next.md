@@ -1,3 +1,4 @@
+- Home now lists all your upcoming details under My Schedule and On backup, not just the first four.
 - Details, Calendar and Map load faster when many people use Signal 90 at once, such as when new details are released.
 - Applying or resetting filters is quicker.
 - Signal 90 no longer lets a time change put someone on two details at once.

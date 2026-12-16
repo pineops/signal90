@@ -252,15 +252,15 @@ export type MyDetail = {
 export const WORKING_STATUSES: readonly AssignmentStatus[] = ["signed_up", "pending_short"];
 
 /**
- * Home's "My Schedule" and "On backup": details still ahead that the person works (signed up or pending a shorter
+ * Home's "My Schedule" and "On backup": every detail still ahead that the person works (signed up or pending a shorter
  * shift), and those they wait on as a backup. Canceled, removed and late-canceled sign-ups, and anything on a
  * canceled detail, are history: they stay on Details (My details) and in alerts, never here.
  */
-export function upNextAndBackup(mine: MyDetail[], now: Date, limit = 4): { upNext: MyDetail[]; onBackup: MyDetail[] } {
+export function upNextAndBackup(mine: MyDetail[], now: Date): { upNext: MyDetail[]; onBackup: MyDetail[] } {
   const ahead = mine.filter((d) => d.job.state !== "canceled" && d.job.state !== "declined" && d.plannedEndAt.getTime() > now.getTime());
   return {
-    upNext: ahead.filter((d) => WORKING_STATUSES.includes(d.status)).slice(0, limit),
-    onBackup: ahead.filter((d) => d.status === "backup").slice(0, limit),
+    upNext: ahead.filter((d) => WORKING_STATUSES.includes(d.status)),
+    onBackup: ahead.filter((d) => d.status === "backup"),
   };
 }
 

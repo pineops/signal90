@@ -65,7 +65,7 @@ describe("personnel views", () => {
     await f.run((tx) => cancelJob(f.coord, tx, jobGone, "Vendor closed for weather", { now: SIGNUP_AT }));
 
     const mine = await f.run((tx) => myDetails(who, tx, SIGNUP_AT));
-    const { upNext, onBackup } = upNextAndBackup(mine, SIGNUP_AT, 10);
+    const { upNext, onBackup } = upNextAndBackup(mine, SIGNUP_AT);
     expect(upNext.map((d) => d.job.id).sort((a, b) => a.localeCompare(b))).toEqual([working, shorter].sort((a, b) => a.localeCompare(b)));
     expect(onBackup.map((d) => d.job.id)).toEqual([backup]);
     for (const gone of [canceledByMe, removed, jobGone]) expect(upNext.map((d) => d.job.id)).not.toContain(gone);
@@ -75,6 +75,46 @@ describe("personnel views", () => {
     const history = await f.run((tx) => detailCards(who, tx, range, { ...NO_FILTERS, mine: true, statuses: ["canceled"] }, SIGNUP_AT));
     expect(history.gone.map((g) => g.job.id).sort((a, b) => a.localeCompare(b))).toEqual([canceledByMe, removed].sort((a, b) => a.localeCompare(b)));
     expect(history.gone.find((g) => g.job.id === removed)?.reason).toBe("Out of uniform");
+  });
+
+  test("Home lists every upcoming detail a deputy works, soonest first", async () => {
+    const who = await f.person();
+    const put = async (status: "signed_up" | "canceled" | "removed") => {
+      const { job, positionId } = await f.mkJob();
+      await get().db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: who.userId, status });
+      return job.id;
+    };
+    const worked: string[] = [];
+    for (let i = 0; i < 7; i++) worked.push(await put("signed_up"));
+    const dropped = await put("canceled");
+    const removed = await put("removed");
+    const jobGone = await put("signed_up");
+    await f.run((tx) => cancelJob(f.coord, tx, jobGone, "Vendor closed for weather", { now: SIGNUP_AT }));
+    const finished = await put("signed_up");
+    const [done] = await get().db.select().from(jobs).where(eq(jobs.id, finished));
+    const afterIt = new Date(done!.endAt.getTime() + HOUR);
+
+    const mine = await f.run((tx) => myDetails(who, tx, SIGNUP_AT));
+    const { upNext } = upNextAndBackup(mine, SIGNUP_AT);
+    const starts = new Map(mine.map((d) => [d.job.id, d.plannedStartAt.getTime()]));
+    expect(upNext.map((d) => d.job.id)).toEqual([...worked, finished].sort((a, b) => starts.get(a)! - starts.get(b)!));
+    for (const gone of [dropped, removed, jobGone]) expect(upNext.map((d) => d.job.id)).not.toContain(gone);
+
+    // Once a detail has ended it drops off Home.
+    const later = await f.run((tx) => myDetails(who, tx, afterIt));
+    expect(upNextAndBackup(later, afterIt).upNext.map((d) => d.job.id)).not.toContain(finished);
+  });
+
+  test("Home lists every detail a deputy is backup on", async () => {
+    const who = await f.person();
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const { job, positionId } = await f.mkJob();
+      await get().db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: who.userId, status: "backup", backupPosition: 1 });
+      ids.push(job.id);
+    }
+    const mine = await f.run((tx) => myDetails(who, tx, SIGNUP_AT));
+    expect(upNextAndBackup(mine, SIGNUP_AT).onBackup.map((d) => d.job.id).sort((a, b) => a.localeCompare(b))).toEqual([...ids].sort((a, b) => a.localeCompare(b)));
   });
 
   test("a canceled or removed sign-up reads its own reason, or says who ended it", async () => {
