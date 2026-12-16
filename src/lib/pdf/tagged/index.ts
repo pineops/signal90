@@ -123,6 +123,7 @@ export class TaggedPdf {
   private readonly layout: "portrait" | "landscape";
   private readonly parents: Element[];
   private readonly footers: Array<(doc: Doc, page: number, total: number) => void> = [];
+  private readonly images = new Map<Buffer, PDFKit.Mixins.ImageSrc>();
   /** Left indent of the flow: list bodies are drawn beside their labels. */
   private indent = 0;
   /** Right inset of the flow, for a column that must stay clear of something drawn at its right. */
@@ -381,6 +382,19 @@ export class TaggedPdf {
     this.table({ columns: [{ label: "", weight }, { label: "", weight: this.width - weight }], rows, rowHeaders: true, headerRow: false, style: s });
   }
 
+  /**
+   * The picture opened once per document: pdfkit stores a picture given as bytes again on every drawing, so a logo on
+   * each page of a batch would be stored once per page. (pdfkit's types leave out the opened-image object it accepts.)
+   */
+  private opened(image: Buffer): PDFKit.Mixins.ImageSrc {
+    let open = this.images.get(image);
+    if (!open) {
+      open = (this.doc as unknown as { openImage(src: Buffer): PDFKit.Mixins.ImageSrc }).openImage(image);
+      this.images.set(image, open);
+    }
+    return open;
+  }
+
   /** An image with its alt text, in the flow, or placed at `at` without moving the flow. */
   figure(image: Buffer, alt: string, box: { width: number; height: number }, at?: { x: number; y: number }): void {
     if (!at) this.keepWithNext(box.height);
@@ -388,7 +402,7 @@ export class TaggedPdf {
     const x = at?.x ?? this.x;
     const y = at?.y ?? flowY;
     const figure = this.child("Figure", { alt, bbox: [x, y, x + box.width, y + box.height] });
-    this.marked(figure, "Figure", () => this.doc.image(image, x, y, { width: box.width, height: box.height }));
+    this.marked(figure, "Figure", () => this.doc.image(this.opened(image), x, y, { width: box.width, height: box.height }));
     figure.end();
     this.doc.x = this.doc.page.margins.left;
     this.doc.y = at ? flowY : y + box.height;
