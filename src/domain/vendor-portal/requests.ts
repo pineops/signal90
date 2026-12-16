@@ -26,6 +26,8 @@ import {
   cancelJobUnchecked,
   createJobInSeries,
   updateJobUnchecked,
+  assertTimeHolders,
+  lockTimeHolders,
   type CancelOptions,
   type Job,
   type JobInput,
@@ -42,6 +44,7 @@ import type { Cents } from "../types";
 import { addVendorContact, type VendorContactInput } from "../vendors/contacts";
 import { addLocation, cleanUrl, type LocationInput } from "../vendors/vendors";
 import { lockJob } from "../assignments/signup";
+import type { HolderSet } from "../assignments/holder-lock";
 import { isJobLocked } from "./holds";
 import { cancelRequestReason, VENDOR_FILLED, vendorEditAllowed, type VendorChange } from "./rules";
 import { jobHref } from "@/domain/links";
@@ -277,9 +280,13 @@ function assertNotOwnVendorRequest(actor: Actor, set: Job[]): void {
 /** Approves the whole request (every date). `edits` apply to each job; times can change only on a single-date request. */
 export async function approveRequest(actor: Actor, tx: Tx, jobId: string, edits?: Partial<JobInput>): Promise<Job[]> {
   assertCan(actor, "vendorRequest.decide", { vendorId: await jobVendorId(tx, jobId) });
-  const set = await requestSet(tx, jobId);
-  assertNotOwnVendorRequest(actor, set);
   const hasEdits = !!edits && Object.keys(edits).length > 0;
+  // New times move the people on the detail: they are locked before it (see updateJobUnchecked).
+  const held = hasEdits ? await lockTimeHolders(tx, await getJobRow(tx, jobId), edits) : null;
+  const set = await requestSet(tx, jobId);
+  const locked = set.find((j) => j.id === jobId);
+  if (hasEdits && locked) await assertTimeHolders(tx, locked, edits, held);
+  assertNotOwnVendorRequest(actor, set);
   if (hasEdits && set.length > 1 && (edits.startAt !== undefined || edits.endAt !== undefined || edits.flex !== undefined)) {
     throw new ValidationError("Change times one detail at a time.");
   }
@@ -470,6 +477,13 @@ export async function vendorEditJob(actor: Actor, tx: Tx, jobId: string, patch: 
   return { applied: false, request };
 }
 
+/** Before the detail's lock: the people on it, when the change moves its times (lockTimeHolders). */
+async function lockChangeHolders(tx: Tx, id: string): Promise<HolderSet | null> {
+  const [ref] = await tx.select({ jobId: jobChangeRequests.jobId, patch: jobChangeRequests.patch }).from(jobChangeRequests).where(eq(jobChangeRequests.id, id));
+  if (!ref) return null;
+  return lockTimeHolders(tx, await getJobRow(tx, ref.jobId), fromStored(ref.patch as StoredPatch));
+}
+
 async function pendingChange(tx: Tx, id: string): Promise<JobChangeRequest> {
   const [ref] = await tx.select({ jobId: jobChangeRequests.jobId }).from(jobChangeRequests).where(eq(jobChangeRequests.id, id));
   if (!ref) throw new NotFoundError("Change request not found.");
@@ -495,6 +509,8 @@ export async function approveJobChange(
   opts: { conflictOverride?: ConflictOverride | null; cancelInvoices?: boolean } = {},
 ): Promise<Job> {
   assertCan(actor, "vendorRequest.decide", { vendorId: await changeRequestVendorId(tx, requestId) });
+  // A time change moves the people on the detail: they are locked before it (see updateJobUnchecked).
+  const held = await lockChangeHolders(tx, requestId);
   const row = await pendingChange(tx, requestId);
   assertNotOwnRequest(actor, row.requestedBy);
   const job = await getJobRow(tx, row.jobId);
@@ -503,6 +519,7 @@ export async function approveJobChange(
   if (cancel) return approveCancelRequest(actor, tx, row, job, { reason: cancel.reason, cancelInvoices: opts.cancelInvoices === true }, now);
   const stored = row.patch as StoredPatch;
   const patch = fromStored(stored);
+  await assertTimeHolders(tx, job, patch, held);
   const changes = await classify(tx, job, { ...patch, positions: stored.positions });
   const after = await applyPatch(actor, tx, job, { ...patch, conflictOverride: opts.conflictOverride ?? null }, changes);
   const [done] = await tx.update(jobChangeRequests).set({ status: "approved", decidedBy: actor.userId, decidedAt: now }).where(eq(jobChangeRequests.id, row.id)).returning();

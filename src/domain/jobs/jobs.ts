@@ -25,6 +25,7 @@ import { isJobLocked, openHold } from "../vendor-portal/holds";
 import { cancelRequestReason } from "../vendor-portal/rules";
 import { LATE_CANCEL_VOID_ACTION } from "../assignments/history";
 import { lockJob } from "../assignments/signup";
+import { assertSameHolders, lockHolders, type HolderSet } from "../assignments/holder-lock";
 import { cancelInvoicesWithDetail } from "../invoices/review";
 import { cleanReminderHours, cleanReminderNote } from "./reminder-choices";
 import { applySafety, loadSafety, type JobSafetyView, type SafetyInput } from "./safety";
@@ -517,14 +518,20 @@ function setRateFields(
   return rateChanged;
 }
 
+/** Whether the patch moves the detail's start, end or flexible window. */
+export function changesTimes(job: Job, patch: Partial<JobInput>): boolean {
+  const startMoved = patch.startAt !== undefined && patch.startAt.getTime() !== job.startAt.getTime();
+  const endMoved = patch.endAt !== undefined && patch.endAt.getTime() !== job.endAt.getTime();
+  const flex = patchedFlex(patch.flex, job);
+  const windowMoved =
+    patch.flex !== undefined && (flex.earliestStartAt?.getTime() !== job.flexEarliestStartAt?.getTime() || flex.latestEndAt?.getTime() !== job.flexLatestEndAt?.getTime());
+  return startMoved || endMoved || windowMoved;
+}
+
 /** Deputies on the detail the new times or window conflict with: their other details and their caps. None when neither changed. */
 async function editConflicts(tx: Tx, patch: Partial<JobInput>, before: Job, next: { startAt: Date; endAt: Date; flex: Flex }, settings: AgencySettings): Promise<ScheduleConflict[]> {
   const { startAt, endAt, flex } = next;
-  const timesChanged = startAt.getTime() !== before.startAt.getTime() || endAt.getTime() !== before.endAt.getTime();
-  const windowChanged =
-    patch.flex !== undefined &&
-    (flex.earliestStartAt?.getTime() !== before.flexEarliestStartAt?.getTime() || flex.latestEndAt?.getTime() !== before.flexLatestEndAt?.getTime());
-  if (!timesChanged && !windowChanged) return [];
+  if (!changesTimes(before, patch)) return [];
   return conflictsAt(tx, { ...before, startAt, endAt, flexEarliestStartAt: flex.earliestStartAt, flexLatestEndAt: flex.latestEndAt }, settings, new Date());
 }
 
@@ -741,6 +748,8 @@ async function editTargets(tx: Tx, first: Job, patch: Partial<JobInput>, scope: 
     .orderBy(asc(jobs.startAt), asc(jobs.id));
 }
 
+const DATE_CHANGED = "This detail's date changed. Reload the page and try again.";
+
 /**
  * The open details of `first`'s series from its start on, locked in one query in start order, then id: the one order
  * every series edit and series cancel takes, whichever date it starts from, so two of them never hold a date the other
@@ -758,17 +767,42 @@ export async function lockSeriesFrom(tx: Tx, first: Job): Promise<{ first: Job; 
     .for("update");
   const current = rows.find((r) => r.id === first.id);
   if (!current) throw new NotFoundError("Job not found.");
-  if (current.startAt.getTime() < first.startAt.getTime()) throw new ValidationError("This detail's date changed. Reload the page and try again.");
+  if (current.startAt.getTime() < first.startAt.getTime()) throw new ValidationError(DATE_CHANGED);
   const dates = rows.filter((r) => r.startAt.getTime() >= current.startAt.getTime() && !(closed as readonly string[]).includes(r.state));
   return { first: current, dates };
 }
 
-/** updateJob without the policy check, for services that have authorized the actor themselves (vendor portal). */
+/**
+ * Before the detail's row lock: the people on it, locked when the patch moves its times (lockHolders), as new times
+ * move their planned times and a sign-up of one of them elsewhere must not check the old ones. Null when no time moves.
+ */
+export async function lockTimeHolders(tx: Tx, job: Job, patch: Partial<JobInput>): Promise<HolderSet | null> {
+  return changesTimes(job, patch) ? lockHolders(tx, [job.id]) : null;
+}
+
+/**
+ * Under the detail's row lock, after lockTimeHolders on the row read before it: refuses for a retry when someone else
+ * now holds a place on it, or when another edit moved its times since, so the patch moves them without those locks.
+ */
+export async function assertTimeHolders(tx: Tx, locked: Job, patch: Partial<JobInput>, held: HolderSet | null): Promise<void> {
+  if (held) await assertSameHolders(tx, [locked.id], held);
+  else if (changesTimes(locked, patch)) throw new ValidationError(DATE_CHANGED);
+}
+
+/**
+ * updateJob without the policy check, for services that have authorized the actor themselves (vendor portal). A
+ * caller that holds the detail's row already takes lockTimeHolders before that row and assertTimeHolders after it.
+ */
 export async function updateJobUnchecked(actor: Actor, tx: Tx, id: string, patch: Partial<JobInput>, scope: "one" | "series", opts: { alertContent?: boolean } = {}): Promise<Job[]> {
+  const first = await getRow(tx, id);
+  // The people first, then the detail, as a sign-up takes them. Only this detail's times can change: a series edit
+  // cannot change times (editTargets).
+  const held = await lockTimeHolders(tx, first, patch);
   // Every edit holds the detail (lockJob), not only a position change: an edit and a cancel landing together then
   // run one after the other, and the edit sees the cancel. A series edit takes its dates in the series order.
-  const first = scope === "series" ? await getRow(tx, id) : undefined;
-  const targets = first?.seriesId ? await editTargets(tx, first, patch, scope, true) : [await lockJob(tx, id)];
+  const targets = scope === "series" && first.seriesId ? await editTargets(tx, first, patch, scope, true) : [await lockJob(tx, id)];
+  const locked = targets.find((t) => t.id === id);
+  if (locked) await assertTimeHolders(tx, locked, patch, held);
   const settings = await getSettings(tx);
   const positions = patch.positions ? await normalizePositions(tx, patch.positions, settings) : null;
   const out: Job[] = [];
