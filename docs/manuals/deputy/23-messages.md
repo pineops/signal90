@@ -22,7 +22,7 @@ Messages are for people inside the agency: deputies, coordinators and admins. Ve
 
 ## Reading and replying
 
-New messages show a dot in **Messages** and an alert, by push unless you change it in **Profile**, **Alerts**. Messages from coordinators always arrive by email and push. Open a message to read it, then choose **Reply**. Your reply goes to the sender, and you can add more people.
+New messages show a dot in **Messages** and an alert, by email and push unless you change it in **Profile**, **Alerts**. Messages from coordinators always arrive by email and push. Open a message to read it, then choose **Reply**. Your reply goes to the sender, and you can add more people.
 
 ## Messages you must acknowledge
 

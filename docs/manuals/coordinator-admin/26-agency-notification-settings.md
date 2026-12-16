@@ -23,6 +23,7 @@ While your agency does not use W-9s, the W-9 alert rows are hidden. Their switch
 - A deputy who manages a vendor gets that vendor's request alerts under the **Coordinators** switches. A cancellation request is the exception: it goes to assistant coordinators, coordinators and admins only.
 - The in-app inbox always keeps a record.
 - Sign-in codes, invites, password resets, the sign-in email changed notice and the invoice email itself are always on.
+- A new message goes by email and push to deputies, assistant coordinators and coordinators, unless they change it on their Profile. Admins get it by push only until they tick its **Email** box. The **Message received** switches here still turn the email off for a whole group.
 - Messages from coordinators go by email and push whatever the switches and each person's own choices. Push reaches only devices where the person turned on **Push alerts** (see [Add Signal 90 to your phone](../deputy/28-add-to-phone.md)), and while outgoing email is paused the email is kept in the **Outbox** (only admins can open it) instead of sent.
 - The notice that someone's account was suspended goes only to their in-app inbox, never by email or push.
 

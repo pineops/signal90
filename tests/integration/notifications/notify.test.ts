@@ -12,6 +12,7 @@ import { ValidationError } from "@/domain/errors";
 import { emit } from "@/domain/notifications/notify";
 import { markRead, setAllPreferences, setPreference, setQuietHours, subscribePush } from "@/domain/notifications/prefs";
 import { personalAlertTypes } from "@/domain/notifications/personal";
+import { saveAgencyNotifications } from "@/domain/notifications/agency";
 import { NOTIFY_EMAIL_QUEUE, NOTIFY_PUSH_QUEUE } from "@/jobs/boss";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
@@ -25,7 +26,7 @@ describe("notification core", () => {
   const { drainNotifications: drain } = useEmailQueue(get);
   const mail = createMemorySender();
   let n = 0;
-  const person = async (role: "personnel" | "coordinator" | "vendor" = "personnel", extra: Partial<typeof users.$inferInsert> = {}) =>
+  const person = async (role: "personnel" | "coordinator" | "assistant_coordinator" | "admin" | "vendor" = "personnel", extra: Partial<typeof users.$inferInsert> = {}) =>
     makeUser(get().db, role, `n${++n}@example.test`, extra);
   const ev = (recipients: string[], extra: Record<string, unknown> = {}) => ({
     type: "job.changed" as const,
@@ -159,7 +160,7 @@ describe("notification core", () => {
     expect(await pushJobStates()).toEqual(["retry"]);
   });
 
-  test("types with no action default to inbox only; message.received defaults to push without email", async () => {
+  test("types with no action default to inbox only", async () => {
     const a = await person();
     await sub(a.row.id);
     await run(ev([a.row.id], { type: "spot.offer_ended" }));
@@ -168,17 +169,68 @@ describe("notification core", () => {
     expect(mail.sent).toHaveLength(0);
     expect(await jobs(NOTIFY_EMAIL_QUEUE)).toHaveLength(0);
     expect(await jobs(NOTIFY_PUSH_QUEUE)).toHaveLength(0);
+  });
 
-    await run(ev([a.row.id], { type: "message.received" }));
+  test("message.received emails a deputy, a coordinator and an assistant coordinator by default", async () => {
+    const deputy = await person("personnel");
+    const coord = await person("coordinator");
+    const asst = await person("assistant_coordinator");
+    for (const p of [deputy, coord, asst]) await sub(p.row.id);
+    await run(ev([deputy.row.id, coord.row.id, asst.row.id], { type: "message.received" }));
     await drain();
-    expect(mail.sent).toHaveLength(0);
-    expect(push.sendNotification).toHaveBeenCalledTimes(1);
-    // An explicit choice for an alert on the person's list overrides the default.
-    await get().db.insert(notificationPrefs).values({ userId: a.row.id, type: "message.received", email: true, push: false });
-    await run(ev([a.row.id], { type: "message.received" }));
+    expect(mail.sent.map((m) => m.to[0]).sort(byText)).toEqual([deputy.row.email, coord.row.email, asst.row.email].sort(byText));
+    expect(push.sendNotification).toHaveBeenCalledTimes(3);
+  });
+
+  test("message.received does not email an admin by default", async () => {
+    const admin = await person("admin");
+    const deputy = await person("personnel");
+    await sub(admin.row.id);
+    // An admin on the same message's recipients as a deputy: the deputy is emailed, the admin is not.
+    await run(ev([admin.row.id, deputy.row.id], { type: "message.received" }));
     await drain();
-    expect(mail.sent).toHaveLength(1);
+    expect(await inbox(admin.row.id)).toHaveLength(1);
+    expect(mail.sent.map((m) => m.to)).toEqual([[deputy.row.email]]);
     expect(push.sendNotification).toHaveBeenCalledTimes(1);
+  });
+
+  test("a stored choice wins over the default", async () => {
+    const admin = await person("admin");
+    const deputy = await person("personnel");
+    await get().db.insert(notificationPrefs).values([
+      { userId: admin.row.id, type: "message.received", email: true, push: true },
+      { userId: deputy.row.id, type: "message.received", email: false, push: true },
+    ]);
+    await run(ev([admin.row.id, deputy.row.id], { type: "message.received" }));
+    await drain();
+    expect(mail.sent.map((m) => m.to)).toEqual([[admin.row.email]]);
+
+    // A role change does not flip a stored choice: the deputy made admin keeps email off, the admin made deputy keeps it on.
+    mail.clear();
+    await get().db.update(users).set({ role: "personnel" }).where(eq(users.id, admin.row.id));
+    await get().db.update(users).set({ role: "admin" }).where(eq(users.id, deputy.row.id));
+    await run(ev([admin.row.id, deputy.row.id], { type: "message.received" }));
+    await drain();
+    expect(mail.sent.map((m) => m.to)).toEqual([[admin.row.email]]);
+  });
+
+  test("the agency switch still turns message email off", async () => {
+    const admin = await person("admin");
+    const deputy = await person("personnel");
+    const coord = await person("coordinator");
+    await get().db.insert(notificationPrefs).values({ userId: coord.row.id, type: "message.received", email: true, push: true });
+    await get().db.transaction((tx) =>
+      saveAgencyNotifications(admin.actor, tx, { "message.received": { personnel: { email: false }, coordinator: { email: false } } }),
+    );
+    try {
+      await run(ev([deputy.row.id, coord.row.id], { type: "message.received" }));
+      await drain();
+      expect(await inbox(deputy.row.id)).toHaveLength(1);
+      expect(mail.sent).toHaveLength(0);
+    } finally {
+      // Later tests start from the defaults: nothing stored, so every switch is on.
+      await get().db.execute(sql`update settings set value = value - 'notificationChannels'`);
+    }
   });
 
   test("markRead refuses a malformed id with a validation error", async () => {

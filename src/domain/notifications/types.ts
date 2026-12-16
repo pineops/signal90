@@ -1,3 +1,4 @@
+import type { Role } from "../actor";
 import type { PlaceholderValues } from "../email-messages/placeholders";
 
 /** Every alert type. Spec section 14's rows, plus the types already in use and the Task 26 additions. */
@@ -114,8 +115,9 @@ export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 const BOTH = { email: true, push: true } as const;
 
 /**
- * Channels used when a person has not chosen for a type. The inbox row is always written. Types that need
- * action or change the person's own detail default to email and push; purely informational ones to inbox only.
+ * The base table of channels used when a person has not chosen for a type; read it through defaultChannels, which
+ * applies the role. The inbox row is always written. Types that need action or change the person's own detail default
+ * to email and push; purely informational ones to inbox only.
  */
 export const DEFAULT_CHANNELS: Record<NotificationType, { email: boolean; push: boolean }> = Object.fromEntries(
   NOTIFICATION_TYPES.map((t) => [t, BOTH]),
@@ -125,7 +127,7 @@ DEFAULT_CHANNELS["spot.offer_ended"] = { email: false, push: false };
 DEFAULT_CHANNELS["user.suspended"] = { email: false, push: false };
 // Vendor decisions go to vendor logins by email only.
 DEFAULT_CHANNELS["vendor.request_decided"] = { email: true, push: false };
-// Spec 14: messages alert by push; email is opt-in.
+// Messages alert by push; email is off in this table, and defaultChannels turns it on for deputies, coordinators and assistant coordinators.
 DEFAULT_CHANNELS["message.received"] = { email: false, push: true };
 // Deputy notes: coordinators are told by inbox and email; the author by inbox and push.
 DEFAULT_CHANNELS["deputyNote.submitted"] = { email: true, push: false };
@@ -133,6 +135,15 @@ DEFAULT_CHANNELS["deputyNote.approved"] = { email: false, push: true };
 DEFAULT_CHANNELS["deputyNote.denied"] = { email: false, push: true };
 // A report of a detail not worked is informational, read at the office: inbox and email.
 DEFAULT_CHANNELS["assignment.not_worked_reported"] = { email: true, push: false };
+
+/** Message email is on by default for these roles; admins turn it on in Profile (owner decision 2026-12-16). */
+const MESSAGE_EMAIL_ROLES: ReadonlySet<Role> = new Set<Role>(["personnel", "coordinator", "assistant_coordinator"]);
+
+/** The channels a person with this role gets for a type they have not chosen for. A stored choice always wins. */
+export function defaultChannels(type: NotificationType, role: Role): { email: boolean; push: boolean } {
+  if (type === "message.received" && MESSAGE_EMAIL_ROLES.has(role)) return { ...DEFAULT_CHANNELS[type], email: true };
+  return DEFAULT_CHANNELS[type];
+}
 
 export function isNotificationType(value: string): value is NotificationType {
   return (NOTIFICATION_TYPES as readonly string[]).includes(value);

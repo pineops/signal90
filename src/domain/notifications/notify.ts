@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, lte, ne } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, invoices, jobs, notificationPrefs, notifications, pushSubscriptions, quietHours, undeliveredAlerts, users } from "@/db/schema";
+import type { Role } from "../actor";
 import { isStaff } from "../auth/roles";
 import { CONFIDENTIAL_TITLE, confidentialDate, confidentialTime } from "../jobs/confidential";
 import { NOTIFY_EMAIL_QUEUE, NOTIFY_PUSH_QUEUE, EMAIL_QUEUE_OPTIONS, getBoss, txDb } from "@/jobs/boss";
@@ -18,7 +19,7 @@ import { appLink } from "@/lib/app-link";
 import { errorForLog } from "@/lib/log-error";
 import { parseDetailNumber } from "../jobs/detail-name";
 import { parseInvoiceRef } from "../links";
-import { DEFAULT_CHANNELS, type NotificationEvent } from "./types";
+import { defaultChannels, type NotificationEvent } from "./types";
 
 /** A person's stored choice for an alert. One their own Alerts list no longer shows (after a role change) does not apply: the defaults do. */
 function storedChoice<T>(prefs: Map<string, T>, p: { id: string; role: Parameters<typeof storedChoiceApplies>[0] }, type: Parameters<typeof storedChoiceApplies>[1]): T | undefined {
@@ -143,7 +144,7 @@ export async function emit(tx: Tx, event: NotificationEvent, now: Date = new Dat
   };
   for (const p of active) {
     const pref = storedChoice(prefs, p, event.type);
-    if (p.email && agencyOn(p, "email") && (event.mandatory || (pref?.email ?? DEFAULT_CHANNELS[event.type].email))) {
+    if (p.email && agencyOn(p, "email") && (event.mandatory || (pref?.email ?? defaultChannels(event.type, p.role).email))) {
       await attempt(p, "email", NOTIFY_EMAIL_QUEUE, null, async (sp) => job(p, { rendered: await rendered(sp, p) })); // NOSONAR: savepoints of one transaction
     }
     if (!pushWanted(event, p, pref, subscribed.has(p.id), agencyOn)) continue;
@@ -193,7 +194,7 @@ export type EmitResult = { failed: number };
 const NONE_FAILED: EmitResult = { failed: 0 };
 
 /** Whether a push goes to this person: never to vendors or people with no subscription, then the agency, then their choice. */
-function pushWanted<P extends { role: string }>(
+function pushWanted<P extends { role: Role }>(
   event: NotificationEvent,
   p: P,
   pref: { push: boolean } | undefined,
@@ -202,7 +203,7 @@ function pushWanted<P extends { role: string }>(
 ): boolean {
   if (p.role === "vendor" || !subscribed) return false;
   if (!agencyOn(p, "push")) return false;
-  return Boolean(event.mandatory) || (pref?.push ?? DEFAULT_CHANNELS[event.type].push);
+  return Boolean(event.mandatory) || (pref?.push ?? defaultChannels(event.type, p.role).push);
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
