@@ -16,6 +16,7 @@ import { StatTile } from "@/ui/components/StatTile";
 import { Table } from "@/ui/components/Table";
 import { PageTitle, TabLinks } from "../../_personnel/TabLinks";
 import { PaymentsFilters } from "./PaymentsFilters";
+import { UNSENT_EXPLANATION } from "./unsent-note";
 import { clock, dateLabel, plural } from "../../_personnel/format";
 import { coordinatorActor } from "../_coordinator/session";
 import { OwnRequestNote } from "../_coordinator/ui";
@@ -287,6 +288,7 @@ function UnpaidLists({
       {unsentShown.length ? (
         <Table
           caption={`Approved, not sent (${unsentShown.length})`}
+          description={UNSENT_EXPLANATION}
           rows={unsentShown}
           rowKey={(r) => r.id}
           columns={[
