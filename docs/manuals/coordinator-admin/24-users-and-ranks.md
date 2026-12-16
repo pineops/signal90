@@ -38,10 +38,10 @@ Staff can bill a worked detail for a deputy who cannot get to Signal 90, such as
 
    ![Not billed yet on a person's page](../images/coordinator-admin/24-users-and-ranks-6-desktop.webp)
 
-2. The form reads **Bill for** and the person's name. Enter the hours they worked. Changed hours need a reason, as for a deputy, and the person needs a mailing address on file. **Paid at the detail** is not offered: only the person paid can record that.
+2. The form reads **Bill for** and the person's name. Enter the hours they worked. Changed hours need a reason, as for a deputy, and the person needs a mailing address on file. If the vendor paid them at the detail, tick **(name) was paid at the detail** and enter the **Method** and any **Check or reference number**. The invoice is created paid and closed, and the paid copy goes to the vendor as the vendor's schedule says. Your agency's review setting does not hold it, since you entered it; times past the schedule, times that overlap another detail and a re-bill still go to review. Your own detail is not billed this way: bill it from **Billing** like any deputy.
 3. Choose **Send invoice** (or **Submit for review**). The link under the result takes you back where you came from, such as **Back to payments**.
 
-The person gets an alert, "A coordinator billed #(detail number) for you", with a link to the invoice. The invoice's timeline shows **Billed by a coordinator** with your name and theirs; vendors do not see that line.
+The person gets an alert, "A coordinator billed #(detail number) for you", with a link to the invoice. When you recorded the payment, the alert also says "A coordinator billed #(detail number) for you and recorded that you were paid at the detail." The invoice's timeline shows **Billed by a coordinator** with your name and theirs, and notes when you recorded the payment; vendors do not see that line.
 
 ## Date of hire
 
@@ -99,7 +99,7 @@ Turning the account off signs the person out everywhere, forgets their trusted d
 
 After that, the person's page reads "Deactivated on (date) by (name): (reason). Last day (date)." and lists what is left:
 
-- **Not billed yet**: choose **Bill for them** to bill the detail on their behalf (see [Billing for someone](#billing-for-someone)), or **Write off** with a reason. Billing for someone cannot mark it paid at the detail; only the person paid can say that. The same list is on the **To-do** page under **Left the agency: not billed**.
+- **Not billed yet**: choose **Bill for them** to bill the detail on their behalf (see [Billing for someone](#billing-for-someone)), or **Write off** with a reason. If they were paid at the detail, record it on the same form. The same list is on the **To-do** page under **Left the agency: not billed**.
 - **Unpaid invoices**: open one to follow the payment as usual.
 
 In the personnel activity report, a sign-up removed this way shows under **Left the agency**. It is not a removal by a coordinator and not a cancellation.

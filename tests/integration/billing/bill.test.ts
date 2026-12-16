@@ -339,18 +339,13 @@ describe("billing a detail", () => {
     expect(asg.status).toBe("paid");
   });
 
-  test("only the person paid can bill as paid on the spot; staff billing for them are refused and nothing is billed", async () => {
+  test("an admin billing for the person may record paid on the spot; it closes as paid", async () => {
     const [method] = await get().db.select().from(paymentMethods).where(eq(paymentMethods.name, "Cash"));
     const { a, job } = await mk();
-    for (const staff of [fx.coord, admin]) {
-      const err = await bill(staff, a.id, input(job, { paidOnSpot: { methodId: method.id } })).catch((e) => e);
-      expect(err).toBeInstanceOf(RuleViolation);
-      expect((err as RuleViolation).checks[0].check).toBe("billing.paid_on_spot_payee");
-    }
-    expect(await invoiceCount(a.id)).toBe(0);
-    const r = await bill(fx.coord, a.id, input(job));
-    expect(r.invoice.status).toBe("sent");
-    expect(r.invoice.deputyPaidAt).toBeNull();
+    const r = await bill(admin, a.id, input(job, { paidOnSpot: { methodId: method.id } }));
+    expect(r.invoice.status).toBe("paid");
+    expect(r.invoice.deputyMethodId).toBe(method.id);
+    expect(r.invoice.deputyPaidAt).toEqual(AFTER);
   });
 
   test("paid on spot follows the review decision", async () => {

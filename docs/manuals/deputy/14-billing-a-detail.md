@@ -12,7 +12,7 @@ After a detail ends, you bill the vendor from Signal 90. If you bill the schedul
 
 3. If you worked different hours, change **Start** or **End**, and pick a **Reason**: **Started late**, **Ended early** or **Vendor asked me to stay**. Changed hours go to a coordinator for review, so the button reads **Submit for review** instead of **Send invoice**.
 4. Under **Invoice**, tick **Attach my W-9** to send your W-9 with it, which emails your Social Security or tax ID number to the vendor, outside Signal 90's encryption, where it cannot be recalled. The box can be ticked only when you have an approved W-9. If the vendor needs a W-9 signed this year and yours is older, the form says so and the invoice goes without it. When the invoice goes out at once with no review and your W-9 can go, the button asks you to choose **Send with the W-9** first. A W-9 approved after you opened the form is not added by itself: reload the page to attach it. If one became able to go while the box was ticked, nothing is sent and you are asked to reload the page, so you can confirm it first. The card shows where the invoice goes and that questions go to the extra duty office.
-5. If the vendor paid you at the detail, tick **Paid at the detail** and enter the **Method** and any **Check or reference number**. The vendor gets the invoice marked Paid as a receipt. Only you can record this; a coordinator who bills for you cannot.
+5. If the vendor paid you at the detail, tick **Paid at the detail** and enter the **Method** and any **Check or reference number**. The vendor gets the invoice marked Paid as a receipt. A coordinator who bills for you can record it too, and you are told.
 
    ![The rest of the bill form](../images/deputy/14-billing-a-detail-3-phone.webp)
 
@@ -24,7 +24,7 @@ After a detail ends, you bill the vendor from Signal 90. If you bill the schedul
 
    ![Billing, Waiting](../images/deputy/14-billing-a-detail-4-phone.webp)
 
-If you cannot get to Signal 90, a coordinator can bill a detail you worked for you. You get an alert, "A coordinator billed #(detail number) for you", with a link to the invoice, and the invoice shows under **Waiting** as usual. A coordinator cannot mark it **Paid at the detail**. If the vendor already paid you, mark it received under **Waiting** (see [Marking an invoice paid](16-marking-paid.md)).
+If you cannot get to Signal 90, a coordinator can bill a detail you worked for you. You get an alert, "A coordinator billed #(detail number) for you", with a link to the invoice, and the invoice shows under **Waiting** as usual. If the vendor paid you at the detail, the coordinator can record that: the alert then reads "A coordinator billed #(detail number) for you and recorded that you were paid at the detail." and the invoice goes to **Paid**, unless a coordinator reviews it first. Otherwise, if the vendor already paid you, mark it received under **Waiting** (see [Marking an invoice paid](16-marking-paid.md)).
 
 If a coordinator sends back an invoice you marked **Paid at the detail** before it went to the vendor, the payment you recorded is cleared. Bill it again from **To bill** and tick **Paid at the detail** again.
 

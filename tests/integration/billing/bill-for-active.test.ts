@@ -5,7 +5,7 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
-import { assignments, invoiceEvents, invoices, jobs, notifications, paymentMethods, users, vendors } from "@/db/schema";
+import { assignments, auditLog, invoiceEvents, invoices, jobs, notifications, paymentMethods, users, vendors } from "@/db/schema";
 import type { Tx } from "@/db/client";
 import type { Actor } from "@/domain/actor";
 import { userRecord } from "@/domain/admin/views";
@@ -140,14 +140,88 @@ describe("staff bill a detail for an active deputy", () => {
     }
   });
 
-  test("paidOnSpot is refused when billing for someone else", async () => {
-    const [method] = await get().db.select().from(paymentMethods).where(eq(paymentMethods.name, "Cash"));
+  const cash = async () => (await get().db.select().from(paymentMethods).where(eq(paymentMethods.name, "Cash")))[0];
+  const setMode = (invoiceReviewMode: "immediate" | "changed_hours_only" | "all") => get().db.transaction((tx) => updateSettings(admin, tx, { invoiceReviewMode }));
+
+  test("a coordinator billing for a deputy can record paid at the detail", async () => {
+    // Every invoice a deputy bills for themselves is held under this mode; a coordinator who saw the payment is the reviewer.
+    await setMode("all");
+    const method = await cash();
     const { a, job, person } = await worked();
-    const err = await bill(fx.coord, a.id, input(job, { paidOnSpot: { methodId: method.id } })).catch((e) => e);
+    const r = await bill(fx.coord, a.id, input(job, { paidOnSpot: { methodId: method.id, reference: "receipt 7" } }));
+    expect(r.invoice.status).toBe("paid");
+    expect(r.invoice.deputyPaidAt).toEqual(AFTER);
+    expect(r.invoice.deputyMethodId).toBe(method.id);
+    expect(r.invoice.deputyReference).toBe("receipt 7");
+    expect(r.invoice.sentAt).toEqual(AFTER);
+    expect(r.delivery).toBe("sent_queued");
+    const [asg] = await get().db.select().from(assignments).where(eq(assignments.id, a.id));
+    expect(asg.status).toBe("paid");
+
+    const sent = await alerts(person.userId);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].title).toBe(`A coordinator billed #${job.number} for you`);
+    expect(sent[0].body).toBe(`A coordinator billed #${job.number} for you and recorded that you were paid at the detail.`);
+
+    const [event] = await events(r.invoice.id);
+    expect(event).toMatchObject({
+      actorUserId: fx.coord.userId,
+      vendorVisible: false,
+      note: `${await nameOf(fx.coord.userId)} for ${await nameOf(person.userId)}, recorded as paid at the detail`,
+    });
+    // The close as paid is audited as the coordinator's.
+    const closed = await get().db.select().from(auditLog).where(and(eq(auditLog.entityId, r.invoice.id), eq(auditLog.action, "invoice.close")));
+    expect(closed.map((e) => e.actorUserId)).toEqual([fx.coord.userId]);
+  });
+
+  test("forced review reasons still hold a coordinator's paid-at-the-detail bill", async () => {
+    const method = await cash();
+    const { a, job } = await worked();
+    // Two hours past the scheduled end, beyond the agency's allowance.
+    const endAt = new Date(job.endAt.getTime() + 2 * 3_600_000);
+    const r = await bill(fx.coord, a.id, input(job, { endAt, changeReason: "Vendor asked me to stay", paidOnSpot: { methodId: method.id } }));
+    expect(r.delivery).toBe("held_for_review");
+    expect(r.invoice.status).toBe("pending_review");
+    expect(r.invoice.deputyPaidAt).toEqual(AFTER);
+    expect(r.invoice.deputyMethodId).toBe(method.id);
+  });
+
+  test("an assistant coordinator billing for a deputy can record paid at the detail", async () => {
+    await setMode("all");
+    const assistant = (await makeUser(get().db, "assistant_coordinator", "billfor-assistant@example.test")).actor;
+    const method = await cash();
+    const { a, job, person } = await worked();
+    const r = await bill(assistant, a.id, input(job, { paidOnSpot: { methodId: method.id } }));
+    expect(r.invoice.status).toBe("paid");
+    expect(r.invoice.deputyPaidAt).toEqual(AFTER);
+    expect((await alerts(person.userId))[0].body).toBe(`A coordinator billed #${job.number} for you and recorded that you were paid at the detail.`);
+  });
+
+  test("a deputy cannot record paid at the detail for someone else", async () => {
+    const method = await cash();
+    const { a, job, person } = await worked();
+    const other = await fx.person();
+    const err = await bill(other, a.id, input(job, { paidOnSpot: { methodId: method.id } })).catch((e) => e);
     expect(err).toBeInstanceOf(RuleViolation);
     expect((err as RuleViolation).checks[0].check).toBe("billing.paid_on_spot_payee");
     expect(await get().db.select().from(invoices).where(eq(invoices.assignmentId, a.id))).toHaveLength(0);
     expect(await alerts(person.userId)).toHaveLength(0);
+  });
+
+  test("a coordinator billing their own detail uses the own-bill path", async () => {
+    const { db } = get();
+    await setMode("all");
+    const method = await cash();
+    await db.update(users).set({ mailingAddress: "2 Oak St, Town, TX 75001" }).where(eq(users.id, fx.coord.userId));
+    const { job, positionId } = await fx.mkJob();
+    const [a] = await db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: fx.coord.userId, status: "signed_up" }).returning();
+    const r = await bill(fx.coord, a.id, input(job, { paidOnSpot: { methodId: method.id } }));
+    // As a deputy's own bill: the agency's review mode holds it, and nobody is told it was billed for them.
+    expect(r.delivery).toBe("held_for_review");
+    expect(r.invoice.status).toBe("pending_review");
+    expect(r.invoice.deputyPaidAt).toEqual(AFTER);
+    expect(await events(r.invoice.id)).toHaveLength(0);
+    expect(await alerts(fx.coord.userId)).toHaveLength(0);
   });
 
   test("deputy billing their own detail writes no billed_for event and no alert", async () => {
