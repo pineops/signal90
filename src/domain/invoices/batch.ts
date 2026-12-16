@@ -83,6 +83,8 @@ export function waitingText(w: Pick<WaitingDetail, "names" | "inReview">): strin
 export type VendorBatch = {
   vendorId: string;
   vendorName: string;
+  /** The vendor's billing emails: who the batch is emailed to. */
+  billingEmails: string[];
   schedule: SendSchedule;
   /** The scheduled send day (agency date key) for the oldest invoice in the batch. */
   sendDay: string;
@@ -179,7 +181,7 @@ function queuedRows(tx: Tx, vendorId?: string) {
   const conds = [QUEUED];
   if (vendorId) conds.push(eq(invoices.vendorId, vendorId));
   return tx
-    .select({ inv: invoices, job: jobs, a: assignments, payeeName: users.name, vendorName: vendors.name, vendorSchedule: vendors.invoiceSendSchedule, vendorNeedsThisYear: vendors.requiresCurrentYearW9 })
+    .select({ inv: invoices, job: jobs, a: assignments, payeeName: users.name, vendorName: vendors.name, vendorBillingEmails: vendors.billingEmails, vendorSchedule: vendors.invoiceSendSchedule, vendorNeedsThisYear: vendors.requiresCurrentYearW9 })
     .from(invoices)
     .innerJoin(assignments, eq(assignments.id, invoices.assignmentId))
     .innerJoin(jobs, eq(jobs.id, assignments.jobId))
@@ -292,12 +294,12 @@ async function loadBatches(tx: Tx, s: AgencySettings, now: Date, vendorId?: stri
   const today = agencyDayKey(now);
   const out = new Map<string, VendorBatch>();
   for (const row of rows) {
-    const { inv, job, vendorName, vendorSchedule } = row;
+    const { inv, job, vendorName, vendorBillingEmails, vendorSchedule } = row;
     let b = out.get(inv.vendorId);
     if (!b) {
       const schedule = effectiveSchedule(vendorSchedule, s);
       // Rows are per vendor, oldest job first; the oldest queued date decides the send day below.
-      b = { vendorId: inv.vendorId, vendorName, schedule, sendDay: "", due: false, invoices: [], waiting: [], missingW9: [], totalCents: 0, lastSendFailed: null };
+      b = { vendorId: inv.vendorId, vendorName, billingEmails: vendorBillingEmails, schedule, sendDay: "", due: false, invoices: [], waiting: [], missingW9: [], totalCents: 0, lastSendFailed: null };
       out.set(inv.vendorId, b);
     }
     const held = { names: waitingNames.get(job.id) ?? [], inReview: reviewNames.get(job.id) ?? [] };

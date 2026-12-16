@@ -6,7 +6,7 @@ Invoices can go out right away, or in a batch weekly, every two weeks or monthly
 
    ![A vendor's send schedule](../images/coordinator-admin/19-sending-invoices-2-desktop.webp)
 
-2. Open **Payments** and choose **Send invoices**. Each vendor with invoices ready shows its schedule, the invoices and the total. When nothing is queued, the page says which vendors are on a batched schedule, with links to **Billing settings** and to each vendor.
+2. Open **Payments** and choose **Send invoices**. Each vendor with invoices ready shows its schedule, who the batch is emailed to (**Emailed to**, the vendor's billing emails), the invoices and the total. A vendor with no billing email shows **No billing email on file** and a link to the vendor's page, where you add one before sending. When nothing is queued, the page says which vendors are on a batched schedule, with links to **Billing settings** and to each vendor.
 3. Each invoice's number opens its page. To change one before it goes, use the buttons on its row, the same steps as on the invoice's page (see [Reviewing invoices](18-invoice-review.md)):
    - **Take out of the send** returns it to review, off this batch. One paid on the spot stays paid and is not sent.
    - **Edit** changes the hours, rate or minimum hours, with a reason. One paid on the spot stays paid, and the vendor gets the corrected copy with the batch.

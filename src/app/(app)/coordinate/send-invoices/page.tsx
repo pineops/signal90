@@ -18,6 +18,7 @@ import { dollars } from "@/ui/components/PayLabel";
 import { PageTitle } from "../../_personnel/TabLinks";
 import { dayLabel, localInput, plural } from "../../_personnel/format";
 import { coordinatorActor } from "../_coordinator/session";
+import { BatchRecipients } from "./BatchRecipients";
 import { SendBatchForm } from "./SendBatchForm";
 
 export const metadata: Metadata = { title: "Send invoices" };
@@ -75,6 +76,7 @@ function BatchCard({ b, w9s, actor }: Readonly<{ b: VendorBatch; w9s: boolean; a
           <p className="m-0 text-sm text-muted">
             {SCHEDULE_TEXT[b.schedule]}, {b.due ? "due" : "scheduled"} {sendDayLabel(b.sendDay)}.
           </p>
+          <BatchRecipients vendorId={b.vendorId} vendorName={b.vendorName} emails={b.billingEmails} />
         </div>
         <div className="flex flex-wrap gap-1.5">
           {b.due ? <Chip tone="attention">Due</Chip> : <Chip tone="info">Not due yet</Chip>}
