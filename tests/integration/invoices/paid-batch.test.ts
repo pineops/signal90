@@ -79,7 +79,7 @@ describe("paid invoices in batches", () => {
     expect(mail.sent).toHaveLength(1);
     expect(mail.sent[0].text).toContain(`Total due: ${formatMoney(unpaid.totalCents)}.`);
     expect(mail.sent[0].text).toContain("1 of them is already paid");
-    const cover = await pdfText(mail.sent[0].attachments!.find((a) => a.filename.startsWith("Invoice summary"))!.content as Buffer);
+    const cover = await pdfText(mail.sent[0].attachments!.find((a) => a.filename.startsWith("Invoices "))!.content as Buffer);
     expect(cover).toMatch(/Paid/);
     expect(cover).toMatch(new RegExp(`Total due\\s*\\${formatMoney(unpaid.totalCents)}`));
   });

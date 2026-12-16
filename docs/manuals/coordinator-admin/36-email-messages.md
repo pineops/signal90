@@ -42,6 +42,8 @@ Each message's **Insert placeholder** buttons offer only the facts that message 
 
 The **Invoice batch cover email** has a **Link to the invoices online** line (`{{batch.onlineLine}}`, "View them online:" and the vendor's invoices page), so a vendor who cannot read the PDFs can read each invoice in their account. The line is left out when the app's web address is not set. A batch message the agency edited before this line existed does not get it: add it with its placeholder button, or choose **Reset to default**.
 
+The default **Invoice batch cover email** says "The summary and every invoice are in the attached PDF." A batch message the agency edited earlier keeps its own words, which may still say each invoice is a separate PDF: change that line, or choose **Reset to default**. **W-9s sent in a later email** is the email that carries W-9s that did not fit in the invoice email. Its **Which email of several** placeholder (`{{part.label}}`, for example "part 2 of 3") and its W-9 lines must stay.
+
 Messages for confidential details keep their own wording, with only the date and time. A message the agency already edited keeps its words; only messages at their default take the built-in wording.
 
 Push and in-app alerts keep their own short, fixed wording, and say the specific thing, for example "Invoice ED-000004 from Jordan Example, $420.00".

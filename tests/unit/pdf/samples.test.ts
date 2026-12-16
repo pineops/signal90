@@ -12,6 +12,7 @@ test("the sample set has every kind", async () => {
       [
         "audit-record-with-entries.pdf",
         "audit-record-without-entries.pdf",
+        "batch-3-invoices.pdf",
         "batch-cover-1-row.pdf",
         "batch-cover-40-rows.pdf",
         "batch-cover-markup-characters.pdf",

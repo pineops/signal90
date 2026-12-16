@@ -111,6 +111,24 @@ test("a title and an author with & < > are escaped in the XMP and kept as they a
   }
 });
 
+test("the same picture drawn on several pages is stored in the file once, each drawing still a described figure", async () => {
+  const logo = createCanvas(64, 64).toBuffer("image/png");
+  const drawn = async (pages: number) => {
+    const pdf = sample();
+    for (let i = 0; i < pages; i++) {
+      if (i) pdf.newPage();
+      pdf.figure(logo, `${AGENCY} logo`, { width: 40, height: 40 });
+      pdf.paragraph(`Page ${i + 1}`);
+    }
+    return pdf.toBuffer();
+  };
+  // A PNG with transparency is two image objects (the picture and its mask): count them once, then on three pages.
+  const images = (b: Buffer) => b.toString("latin1").match(/\/Subtype \/Image/g)?.length ?? 0;
+  const buffer = await drawn(3);
+  expect(images(buffer)).toBe(images(await drawn(1)));
+  expect(flat(await readStructure(buffer)).filter((l) => l.startsWith("Figure"))).toHaveLength(3);
+});
+
 test("headings, paragraphs, lists, tables with header cells, figures with alt text, and artifacts left out", async () => {
   const pdf = sample();
   pdf.figure(createCanvas(4, 4).toBuffer("image/png"), `${AGENCY} logo`, { width: 40, height: 40 });

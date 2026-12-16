@@ -70,15 +70,15 @@ test("weekly batch: approved and queued, sent together with a cover sheet; a pai
     await expect(coordinator.getByRole("status").filter({ hasText: "2 invoices sent in one email." })).toBeVisible();
   });
 
-  await test.step("the vendor gets one email: a cover sheet, both invoices and only Drew's W-9", async () => {
+  await test.step("the vendor gets one email: one PDF with the summary and both invoices, and only Drew's W-9", async () => {
     const since = mail.mark();
     await clock.deliver();
     const sent = mail.find({ to: agency.vendor.billingEmail, since });
     expect(sent).toHaveLength(1);
-    expect(sent[0].attachments).toHaveLength(4);
+    expect(sent[0].attachments).toHaveLength(2);
     expect(sent[0].attachments.filter((a) => a.startsWith("W-9"))).toEqual([`W-9 ${agency.deputy.name}.pdf`]);
-    const cover = sent[0].files.find((f) => f.filename.startsWith("Invoice summary "));
-    expect(cover, "the cover sheet").toBeTruthy();
+    const cover = sent[0].files.find((f) => f.filename.startsWith("Invoices "));
+    expect(cover, "the invoices PDF").toBeTruthy();
     const text = await pdfText(cover!.content);
     expect(text).toContain("Paid $292.50");
     expect(text).toMatch(/Total due\s*\$260\.00/);

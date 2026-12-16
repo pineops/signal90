@@ -15,7 +15,7 @@ import { runInMode } from "../src/db/client";
 import { MANUALS } from "../src/domain/manuals/manuals";
 import { agencyInstant } from "../src/domain/time/agency-time";
 import { renderAuditRecordPdf, type AuditPdfData, type AuditPdfEntry } from "../src/lib/pdf/audit-record-pdf";
-import { renderBatchCoverPdf, type BatchCoverData } from "../src/lib/pdf/batch-cover-pdf";
+import { renderBatchPdf, type BatchCoverData } from "../src/lib/pdf/batch-cover-pdf";
 import { renderInvoicePdf, type InvoicePdfData } from "../src/lib/pdf/invoice-pdf";
 import { renderQuotePdf, type QuoteDeputy } from "../src/lib/pdf/quote-pdf";
 import { renderReportPdf, renderTaxSummaryPdf } from "../src/lib/pdf/report-pdf";
@@ -182,10 +182,11 @@ export async function writePdfSamples(dir: string): Promise<string[]> {
   save("quote-with-w9.pdf", await renderQuotePdf(quote([deputy({ w9 }), deputy({ page: { ...lee(), number: "Quote for detail #17" }, w9Note: "No W-9 on file" })])));
   save("quote-without-w9.pdf", await renderQuotePdf(quote([deputy(), deputy({ page: { ...lee(), number: "Quote for detail #17" } })])));
 
-  save("batch-cover-1-row.pdf", await renderBatchCoverPdf(batch(1)));
-  save("batch-cover-40-rows.pdf", await renderBatchCoverPdf(batch(40)));
+  save("batch-cover-1-row.pdf", await renderBatchPdf(batch(1)));
+  save("batch-cover-40-rows.pdf", await renderBatchPdf(batch(40)));
+  save("batch-3-invoices.pdf", await renderBatchPdf({ ...batch(3), invoices: [invoice(), invoice({ number: "ED-000002" }), invoice({ number: "ED-000003" })] }));
   // "&" and "<" in the vendor and agency names, which land in the title and author the XMP repeats.
-  save("batch-cover-markup-characters.pdf", await renderBatchCoverPdf({ ...batch(3), vendorName: "Smith & Sons <Events>", agency: { ...agency(), name: "Bayside & Harbor <County> Sheriff's Office" } }));
+  save("batch-cover-markup-characters.pdf", await renderBatchPdf({ ...batch(3), vendorName: "Smith & Sons <Events>", agency: { ...agency(), name: "Bayside & Harbor <County> Sheriff's Office" } }));
 
   save("report-empty.pdf", await renderReportPdf({ agency: agency(), name: "Detail roster", period: "2026-12-01 to 2026-12-31", columns: ROSTER_COLUMNS, rows: [], totals: null }));
   save("report-300-rows.pdf", await renderReportPdf({ agency: agency(), name: "Detail roster", period: "2026-12-01 to 2026-12-31", columns: ROSTER_COLUMNS, rows: reportRows(300), totals: ["Total", "", "", "", "", "1200.0", "$90,000.00"] }));
@@ -214,7 +215,7 @@ export async function writePdfSamples(dir: string): Promise<string[]> {
 
   // Training mode puts the band on every page.
   save("invoice-training.pdf", await runInMode("training", () => renderInvoicePdf(invoice())));
-  save("batch-cover-training.pdf", await runInMode("training", () => renderBatchCoverPdf(batch(40))));
+  save("batch-cover-training.pdf", await runInMode("training", () => renderBatchPdf(batch(40))));
 
   // Sequential: one manual at a time, as the manuals script does.
   for (const m of MANUALS) {
