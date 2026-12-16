@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
+import { PDFParse } from "pdf-parse";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { waitForLockWaits } from "../../setup/lock-wait";
@@ -176,8 +177,8 @@ describe("taking a queued invoice out of the send", () => {
     expect(await row(inv.id)).toMatchObject({ status: "paid", emailStatus: "sent" });
   });
 
-  /** Emails that are not a batch (a batch carries its summary PDF): the single-invoice sends and resends. */
-  const singles = () => mail.sent.filter((m) => !m.attachments?.some((f) => f.filename.startsWith("Invoice summary")));
+  /** Emails that are not a batch (a batch carries its one invoices PDF): the single-invoice sends and resends. */
+  const singles = () => mail.sent.filter((m) => !m.attachments?.some((f) => f.filename.startsWith("Invoices ")));
   const LATER = new Date(FRIDAY.getTime() + 3_600_000);
 
   /**
@@ -288,7 +289,8 @@ describe("taking a queued invoice out of the send", () => {
     await sendBatch();
     await drain();
     expect(mail.sent).toHaveLength(1);
-    expect(mail.sent[0].attachments?.some((f) => f.filename === `${batch.invoices[0].number}.pdf`)).toBe(true);
+    const file = mail.sent[0].attachments!.find((f) => f.filename.startsWith("Invoices "))!;
+    expect((await new PDFParse({ data: new Uint8Array(file.content as Buffer) }).getText()).text).toContain(batch.invoices[0].number);
     expect(await row(inv.id)).toMatchObject({ status: "paid", totalCents: edited.totalCents });
   });
 

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { MESSAGES } from "@/domain/email-messages/catalog";
 import { renderMessage } from "@/domain/email-messages/render";
-import { invoiceBatchValues, type InvoiceBatchEmailFields } from "@/lib/email/templates/invoice-batch";
+import { invoiceBatchValues, invoiceW9PartValues, type InvoiceBatchEmailFields } from "@/lib/email/templates/invoice-batch";
 
 const fields = (over: Partial<InvoiceBatchEmailFields> = {}): InvoiceBatchEmailFields => ({
   agencyName: "Example County Sheriff",
@@ -38,4 +38,27 @@ test("names and the address are escaped in the HTML email", () => {
   expect(html).toContain("A &lt;b&gt;&amp; Co");
   expect(html).toContain("a&amp;b@agency.test");
   expect(html).not.toContain("<b>");
+});
+
+test("the default batch email says the summary and every invoice are in the one attached PDF", () => {
+  const { text } = render(fields());
+  expect(text).toContain("The summary and every invoice are in the attached PDF.");
+  expect(text).not.toContain("each invoice are attached as PDFs");
+});
+
+test("W-9s that follow in later emails, and one too large to email, are named", () => {
+  const one = render(fields({ w9Names: ["Ann Example"], w9Later: { names: ["Bo Example"], parts: 1 } })).text;
+  expect(one).toContain("W-9 for Ann Example is attached.");
+  expect(one).toContain("The W-9 for Bo Example follows in a separate email.");
+  const two = render(fields({ w9Later: { names: ["Bo Example", "Cy Example"], parts: 2 }, w9TooLarge: ["Di Example"] })).text;
+  expect(two).toContain("The W-9s for Bo Example and Cy Example follow in 2 more emails.");
+  expect(two).toContain("The W-9 for Di Example is too large to email. The agency will send it another way.");
+});
+
+test("a later part says which part it is and names the W-9s it carries", () => {
+  const { subject, text } = renderMessage(MESSAGES["invoice.w9_part"], invoiceW9PartValues({ agencyName: "Example County Sheriff", vendorName: "Example Stadium", part: 2, parts: 3, names: ["Bo Example", "Cy Example"] }));
+  expect(subject).toBe("W-9s from Example County Sheriff (part 2 of 3)");
+  expect(text).toContain("Example County Sheriff is sending W-9s for the invoices it emailed to Example Stadium (part 2 of 3).");
+  expect(text).toContain("W-9 for Bo Example is attached.");
+  expect(text).toContain("W-9 for Cy Example is attached.");
 });

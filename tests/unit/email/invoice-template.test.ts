@@ -67,3 +67,8 @@ test("in the HTML email the invoice's web address is a link, and its label stays
   const url = "https://s90.example.test/vendor/invoices/ED-000004";
   expect(html).toContain(`View it online: <a href="${url}">${url}</a>`);
 });
+
+test("a W-9 sent in a separate email, or too large to email, is said so", () => {
+  expect(text(fields({ w9Separate: "later" }))).toContain("Jordan Example's W-9 follows in a separate email.");
+  expect(text(fields({ w9Separate: "too_large" }))).toContain("Jordan Example's W-9 is too large to email. The agency will send it another way.");
+});

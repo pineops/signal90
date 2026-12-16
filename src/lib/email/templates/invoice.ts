@@ -8,6 +8,8 @@ export type InvoiceEmailFields = {
   payeeName: string;
   total: string;
   withW9: boolean;
+  /** The W-9 asked for did not go with this email: it follows in a separate one, or is too large to email (the cap). */
+  w9Separate?: "later" | "too_large";
   /** Kept outside Signal 90: the address to ask for a copy, set only when the payee has a W-9 on file there. */
   w9OnFileEmail: string | null;
   /** The invoice's page in the vendor portal, or null when the app address is not set. */
@@ -21,6 +23,8 @@ export type InvoiceEmailFields = {
 /** The W-9 line: attached when it goes with the email, else on file with the agency when kept outside. */
 function w9Line(f: InvoiceEmailFields): string {
   if (f.withW9) return `${f.payeeName}'s W-9 is attached.`;
+  if (f.w9Separate === "later") return `${f.payeeName}'s W-9 follows in a separate email.`;
+  if (f.w9Separate === "too_large") return `${f.payeeName}'s W-9 is too large to email. The agency will send it another way.`;
   return f.w9OnFileEmail ? `The payee's W-9 is on file with the agency. Request a copy from ${f.w9OnFileEmail}.` : "";
 }
 

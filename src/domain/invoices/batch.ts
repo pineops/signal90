@@ -18,14 +18,15 @@ import { approvedW9s, attachableFrom, readW9ForInvoiceEmail, type W9ReadAudit } 
 import { queueInvoiceBatchJob } from "@/jobs/boss";
 import { settingsProblemMessage } from "@/lib/email/provider";
 import { getEmailSender } from "@/lib/email/sender";
-import { invoiceBatchValues } from "@/lib/email/templates/invoice-batch";
+import { invoiceBatchValues, invoiceW9PartValues } from "@/lib/email/templates/invoice-batch";
 import { buildEmail } from "../email-messages/store";
 import type { OutgoingEmail } from "@/lib/email/types";
-import { renderBatchCoverPdf } from "@/lib/pdf/batch-cover-pdf";
-import { formatMoney, renderInvoicePdf } from "@/lib/pdf/invoice-pdf";
+import { renderBatchPdf } from "@/lib/pdf/batch-cover-pdf";
+import { formatMoney, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
 import type { Storage } from "@/lib/storage";
 import type { Cents } from "../types";
 import { assertInvoiceEmailReady, invoiceSettingsProblem, refuseSendWhilePaused, refuseWhilePaused } from "./email";
+import { packW9s, type W9File } from "./email-parts";
 import { buildInvoicePdfData, formatInvoiceNumber, loadAgencyHeader, type Invoice } from "./invoices";
 import { effectiveSchedule, isSendDay, nextSendDay, queuedSendText, type ScheduleAnchors, type SendSchedule } from "./send-schedule";
 import { assertW9sAttachable, w9Mode, w9OutsideEmail } from "../w9/in-use";
@@ -483,9 +484,21 @@ async function outsideW9OnFile(tx: Tx, settings: AgencySettings, payees: Array<{
   return names.length ? { names, email } : null;
 }
 
-/** Builds the batch email at send time: cover summary, every invoice PDF and each W-9 asked for (reads audited as the sender). */
-/** The batch's email, and the invoices whose payee's W-9 went with it (`w9Ids`). */
-async function buildBatchMessage(tx: Tx, batchId: string, storage?: Storage, reads?: W9ReadAudit[]): Promise<{ msg: OutgoingEmail; w9Ids: string[] } | null> {
+/** A later email of a batch: W-9s only, and the invoices that count them as sent once it is accepted. */
+type LaterPart = { msg: OutgoingEmail; w9Ids: string[]; names: string[] };
+
+/**
+ * The batch's emails, built at send time. The first carries one PDF (the summary, then every invoice) and the W-9s
+ * that fit beside it under the size cap; the rest go in `later` emails of W-9s only. Each payee's W-9 is read once
+ * (audited as the sender) and goes once; every invoice that asked for it counts it as sent (`w9Ids`). A W-9 over the
+ * cap on its own is not emailed (`tooLarge`).
+ */
+async function buildBatchMessage(
+  tx: Tx,
+  batchId: string,
+  storage?: Storage,
+  reads?: W9ReadAudit[],
+): Promise<{ msg: OutgoingEmail; w9Ids: string[]; later: LaterPart[]; tooLarge: W9File[] } | null> {
   const [batch] = await tx.select().from(invoiceBatches).where(eq(invoiceBatches.id, batchId));
   if (!batch) throw new NotFoundError("Invoice batch not found.");
   const settings = await getSettings(tx);
@@ -501,35 +514,63 @@ async function buildBatchMessage(tx: Tx, batchId: string, storage?: Storage, rea
     .orderBy(asc(invoices.number));
   if (members.length === 0) return null;
 
-  const attachments: NonNullable<OutgoingEmail["attachments"]> = [];
+  // One agency header for the whole file, so its logo is stored in it once.
+  const agency = await loadAgencyHeader(tx, storage);
+  const pages: InvoicePdfData[] = [];
   const rows = [];
-  const w9Names: string[] = [];
-  const w9Ids: string[] = [];
   const payees: Array<{ userId: string; name: string }> = [];
+  // Each payee's W-9 once, in invoice order, with every invoice that asked for it.
+  const w9s = new Map<string, W9File | null>();
   // Sequential: the reads share one transaction, and each W-9 read writes its own audit row.
   for (const inv of members) {
     const data = await buildInvoicePdfData(tx, inv.id, storage);
-    attachments.push({ filename: `${data.number}.pdf`, content: await renderInvoicePdf(data), contentType: "application/pdf" });
+    pages.push({ ...data, agency });
     rows.push({ number: data.number, jobNumber: data.job.number, jobTitle: data.job.title, jobStartAt: data.job.startAt, payeeName: data.payee.name, totalCents: data.totalCents, paid: inv.status === "paid" });
     payees.push({ userId: inv.payeeUserId, name: data.payee.name });
-    const w9 = inv.attachW9 && w9Mode(settings) === "uploaded" ? await readW9ForInvoiceEmail(tx, inv.id, storage, inv.w9RequestedBy ?? batch.sentBy, undefined, reads) : null; // NOSONAR: W-9 reads in one transaction, each writes an audit row
-    if (w9) {
-      attachments.push({ filename: `W-9 ${data.payee.name}.pdf`, content: w9.body, contentType: "application/pdf" });
-      w9Names.push(data.payee.name);
-      w9Ids.push(inv.id);
+    if (!inv.attachW9 || w9Mode(settings) !== "uploaded") continue;
+    const known = w9s.get(inv.payeeUserId);
+    if (known !== undefined) {
+      known?.invoiceIds.push(inv.id);
+      continue;
     }
+    const w9 = await readW9ForInvoiceEmail(tx, inv.id, storage, inv.w9RequestedBy ?? batch.sentBy, undefined, reads); // NOSONAR: W-9 reads in one transaction, each writes an audit row
+    w9s.set(inv.payeeUserId, w9 ? { name: data.payee.name, invoiceIds: [inv.id], attachment: { filename: `W-9 ${data.payee.name}.pdf`, content: w9.body, contentType: "application/pdf" } } : null);
   }
   const w9OnFile = await outsideW9OnFile(tx, settings, payees);
-  const agency = await loadAgencyHeader(tx, storage);
   const replyTo = settings.billingReplyToEmail;
-  const cover = await renderBatchCoverPdf({ agency, vendorName: vendor.name, sentAt: batch.sentAt, replyTo, rows });
-  const day = agencyDayKey(batch.sentAt);
-  attachments.unshift({ filename: `Invoice summary ${vendor.name} ${day}.pdf`, content: cover, contentType: "application/pdf" });
+  const pdf = await renderBatchPdf({ agency, vendorName: vendor.name, sentAt: batch.sentAt, replyTo, rows, invoices: pages });
+  const invoicesPdf = { filename: `Invoices ${vendor.name} ${agencyDayKey(batch.sentAt)}.pdf`, content: pdf, contentType: "application/pdf" };
+  const { first, later, tooLarge } = packW9s(pdf.length, [...w9s.values()].filter((f) => f !== null));
   // A paid invoice is listed but owes nothing: the total due counts only the unpaid ones.
   const total = rows.reduce((sum, r) => sum + (r.paid ? 0 : r.totalCents), 0);
   const paidCount = rows.filter((r) => r.paid).length;
-  const msg = await buildEmail(tx, "invoice.batch", vendor.billingEmails, invoiceBatchValues({ agencyName: agency.name, vendorName: vendor.name, count: rows.length, total: formatMoney(total), paidCount, w9Names, w9OnFile, onlineUrl: appLink("/vendor/invoices") }));
-  return { msg: { ...msg, replyTo, attachments, invoice: true }, w9Ids };
+  const names = (files: W9File[]) => files.map((f) => f.name);
+  const ids = (files: W9File[]) => files.flatMap((f) => f.invoiceIds);
+  const msg = await buildEmail(
+    tx,
+    "invoice.batch",
+    vendor.billingEmails,
+    invoiceBatchValues({
+      agencyName: agency.name,
+      vendorName: vendor.name,
+      count: rows.length,
+      total: formatMoney(total),
+      paidCount,
+      w9Names: names(first),
+      w9Later: { names: names(later.flat()), parts: later.length },
+      w9TooLarge: names(tooLarge),
+      w9OnFile,
+      onlineUrl: appLink("/vendor/invoices"),
+    }),
+  );
+  const parts = later.length + 1;
+  const laterParts: LaterPart[] = [];
+  // Sequential: each message is built in this transaction.
+  for (const [i, files] of later.entries()) {
+    const part = await buildEmail(tx, "invoice.w9_part", vendor.billingEmails, invoiceW9PartValues({ agencyName: agency.name, vendorName: vendor.name, part: i + 2, parts, names: names(files) }));
+    laterParts.push({ msg: { ...part, replyTo, attachments: files.map((f) => f.attachment), invoice: true }, w9Ids: ids(files), names: names(files) });
+  }
+  return { msg: { ...msg, replyTo, attachments: [invoicesPdf, ...first.map((f) => f.attachment)], invoice: true }, w9Ids: ids(first), later: laterParts, tooLarge };
 }
 
 const DELIMITER = /[\s,;<>"']/;
@@ -700,14 +741,21 @@ async function markBatchFailed(batchId: string, reason: string, summary: string)
 
 const SUMMARY_DELIVERY = "The email provider did not accept the invoices after repeated attempts. Check the email settings, then send them again.";
 
+/** How long to wait before each further try of a later email of W-9s: three tries in all. */
+const LATER_PART_WAITS_MS = [5_000, 30_000];
+
 /**
  * Worker side of a batch email job, like deliverInvoiceEmail: a transient failure rethrows for a retry until the
- * final attempt; a DomainError fails at once. Once sent, the batch and its invoices are marked sent.
+ * final attempt; a DomainError fails at once. Once sent, the batch and its invoices are marked sent. W-9s that did not
+ * fit then follow in later emails, each tried three times; one that still fails is not sent again with the invoices,
+ * and coordinators are told which W-9s did not go.
  */
-export async function deliverInvoiceBatchEmail(batchId: string, o: { finalAttempt: boolean; storage?: Storage }): Promise<void> {
+export async function deliverInvoiceBatchEmail(batchId: string, o: { finalAttempt: boolean; storage?: Storage; laterPartWaitsMs?: number[] }): Promise<void> {
   // Set once the provider accepted the email: a failure after that is not a failed send (see deliverInvoiceEmail).
   let delivered = false;
   let w9Ids: string[] = [];
+  let later: LaterPart[] = [];
+  let tooLarge: W9File[] = [];
   let sentAt = new Date();
   const reads: W9ReadAudit[] = [];
   try {
@@ -725,7 +773,7 @@ export async function deliverInvoiceBatchEmail(batchId: string, o: { finalAttemp
       await recordW9Reads(reads);
       await getEmailSender().send(built.msg);
       delivered = true;
-      w9Ids = built.w9Ids;
+      ({ w9Ids, later, tooLarge } = built);
       sentAt = new Date();
       return "sent";
     });
@@ -743,6 +791,63 @@ export async function deliverInvoiceBatchEmail(batchId: string, o: { finalAttemp
     console.error(`Invoice batch ${batchId} was emailed; closing its hold failed afterwards:`, errorForLog(err));
   }
   await recordSent(`Invoice batch ${batchId}`, () => markBatchSent(batchId, w9Ids, sentAt), () => alertBatchNotMarked(batchId));
+  const failed: string[] = [];
+  // Sequential: the parts go in order, after the invoices.
+  for (const part of later) {
+    if (await sendWithRetries(part.msg, o.laterPartWaitsMs ?? LATER_PART_WAITS_MS)) {
+      const at = new Date();
+      await recordSent(`Invoice batch ${batchId} W-9s`, () => markW9sSent(part.w9Ids, at), () => Promise.resolve());
+    } else failed.push(...part.names);
+  }
+  if (tooLarge.length || failed.length) await alertW9sNotSent(batchId, tooLarge.map((f) => f.name), failed);
+}
+
+/** The invoices whose payee's W-9 went in a later email. */
+async function markW9sSent(ids: string[], at: Date): Promise<void> {
+  await withTx(async (tx) => {
+    await tx.update(invoices).set({ w9SentAt: at }).where(inArray(invoices.id, ids));
+  });
+}
+
+/** Sends one email, trying again after each wait; false when every try failed. */
+async function sendWithRetries(msg: OutgoingEmail, waitsMs: number[]): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await getEmailSender().send(msg);
+      return true;
+    } catch (err) {
+      console.error("A later email of W-9s was not accepted:", errorForLog(err));
+      if (attempt >= waitsMs.length) return false;
+      await new Promise((r) => setTimeout(r, waitsMs[attempt]));
+    }
+  }
+}
+
+/** "A", "A and B" or "A, B and C". */
+const nameList = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
+/** "W-9 for A" or "W-9s for A and B". */
+const w9sFor = (names: string[]) => `W-9${names.length > 1 ? "s" : ""} for ${nameList(names)}`;
+
+/** Some W-9s of a sent batch did not reach the vendor: coordinators are told whose, to send them another way. */
+async function alertW9sNotSent(batchId: string, tooLarge: string[], failed: string[]): Promise<void> {
+  const lines: string[] = [];
+  if (tooLarge.length) lines.push(`The ${w9sFor(tooLarge)} ${tooLarge.length > 1 ? "are" : "is"} too large to email.`);
+  if (failed.length) lines.push(`The email with the ${w9sFor(failed)} was not accepted after repeated attempts.`);
+  try {
+    await withTx(async (tx) => {
+      const [row] = await tx.select({ vendorId: vendors.id, vendorName: vendors.name }).from(invoiceBatches).innerJoin(vendors, eq(vendors.id, invoiceBatches.vendorId)).where(eq(invoiceBatches.id, batchId));
+      await emit(tx, {
+        recipients: await audienceFor(tx, "invoice.email_failed"),
+        type: "invoice.email_failed",
+        title: `Some W-9s for ${row?.vendorName ?? "a vendor"} were not emailed`,
+        body: `${lines.join(" ")} The invoices were sent. Send these W-9s to the vendor another way.`,
+        link: row ? `/coordinate/send-invoices#vendor-${row.vendorId}` : "/coordinate/send-invoices",
+      });
+    });
+  } catch (err) {
+    // Never thrown: the invoices went, and a throw would make the queue send them again.
+    console.error(`Invoice batch ${batchId}: some W-9s were not emailed, and the coordinators could not be told:`, errorForLog(err));
+  }
 }
 
 /** A batch send that did not reach the vendor: a DomainError fails at once; anything else retries until the last try. */

@@ -145,7 +145,7 @@ describe("batch cover summary", () => {
     const msg = invoiceBatchEmail({ agencyName: "BCSO", vendorName: "Lakeside", count: 2, total: "$840.00", w9Names: ["Quinn Okafor"], w9OnFile: null, onlineUrl: null });
     expect(msg.subject).toBe("2 invoices from BCSO");
     expect(msg.text).toContain("$840.00");
-    expect(msg.text).toContain("A summary and each invoice are attached");
+    expect(msg.text).toContain("The summary and every invoice are in the attached PDF.");
     expect(msg.text).not.toContain("one-page");
     expect(msg.text).toContain("W-9 for Quinn Okafor is attached.");
     expect(msg.text).not.toMatch(/agency range/i);
