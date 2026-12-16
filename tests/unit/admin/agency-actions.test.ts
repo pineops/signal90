@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { byText } from "@/lib/sort";
+import { mayUseDataset } from "@/domain/reports/datasets";
 
 /**
  * Owner decision 3: assistant coordinators never reach an agency-wide page or setting. Every such page calls
@@ -199,7 +200,6 @@ describe("the Management session", () => {
 
 describe("the Audit log report (owner decision 3)", () => {
   test("only coordinators and admins may use the Audit log dataset, and the reports list filters by it", async () => {
-    const { mayUseDataset } = await import("@/domain/reports/datasets");
     expect(mayUseDataset("assistant_coordinator", "audit")).toBe(false);
     expect(mayUseDataset("coordinator", "audit")).toBe(true);
     expect(mayUseDataset("admin", "audit")).toBe(true);
