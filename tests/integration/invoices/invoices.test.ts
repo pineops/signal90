@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { setupFixture } from "../assignments/helpers";
+import { coordinatorCloseInvoice } from "@/domain/billing/payments";
 import { assignments, auditLog, invoices, jobs, paymentMethods, users, vendorLocations, vendors } from "@/db/schema";
 import { buildInvoicePdfData, createInvoice, formatInvoiceNumber, W9_ADDRESS_NOTE } from "@/domain/invoices/invoices";
 import { getSettings, updateSettings } from "@/domain/settings/settings";
@@ -161,6 +162,36 @@ describe("invoices", () => {
     await db.update(invoices).set({ vendorPaidAt: at, vendorPaidMethodId: m.id, vendorPaidReference: "CHK-1" }).where(eq(invoices.id, inv.id));
     const d = await db.transaction((tx) => buildInvoicePdfData(tx, inv.id, storage));
     expect(d.paid).toEqual({ method: "Check", reference: "CHK-1", paidAt: at });
+  });
+
+  test("an invoice a coordinator closes as paid builds a paid block dated at the close", async () => {
+    const { db } = get();
+    const { a } = await mkAssignment();
+    const inv = await db.transaction((tx) => createInvoice(tx, { assignmentId: a.id, minutes: 240, rateCents: 7000, status: "sent" }));
+    const closedAt = new Date("2035-04-02T16:30:00Z");
+    await db.transaction((tx) => coordinatorCloseInvoice(fx.coord, tx, inv.id, { outcome: "paid", reason: "Paid at the office" }, closedAt));
+    const d = await db.transaction((tx) => buildInvoicePdfData(tx, inv.id, storage));
+    expect(d.paid).toEqual({ method: "", reference: "", paidAt: closedAt });
+  });
+
+  test("a written-off invoice builds no paid block", async () => {
+    const { db } = get();
+    const { a } = await mkAssignment();
+    const inv = await db.transaction((tx) => createInvoice(tx, { assignmentId: a.id, minutes: 240, rateCents: 7000, status: "sent" }));
+    await db.transaction((tx) => coordinatorCloseInvoice(fx.coord, tx, inv.id, { outcome: "written_off", reason: "Vendor closed" }, new Date("2035-04-02T16:30:00Z")));
+    const d = await db.transaction((tx) => buildInvoicePdfData(tx, inv.id, storage));
+    expect(d.paid).toBeNull();
+  });
+
+  test("a deputy-paid invoice keeps its method and reference", async () => {
+    const { db } = get();
+    const { a } = await mkAssignment();
+    const inv = await db.transaction((tx) => createInvoice(tx, { assignmentId: a.id, minutes: 240, rateCents: 7000, status: "paid" }));
+    const [m] = await db.insert(paymentMethods).values({ name: "Money order" }).returning();
+    const at = new Date("2035-03-11T15:00:00Z");
+    await db.update(invoices).set({ deputyPaidAt: at, deputyMethodId: m.id, deputyReference: "cash 7" }).where(eq(invoices.id, inv.id));
+    const d = await db.transaction((tx) => buildInvoicePdfData(tx, inv.id, storage));
+    expect(d.paid).toEqual({ method: "Money order", reference: "cash 7", paidAt: at });
   });
 
   test("the W-9 address note shows only when the agency turns it on and W-9s are in use (owner, 2026-12-07)", async () => {

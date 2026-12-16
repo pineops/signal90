@@ -1,6 +1,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PDFParse } from "pdf-parse";
 import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
@@ -10,6 +11,8 @@ import { makeUser } from "../users/helpers";
 import { assignments, invoices, notifications, users, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { createInvite } from "@/domain/auth/invites";
+import { coordinatorCloseInvoice } from "@/domain/billing/payments";
+import { sendApprovedInvoice } from "@/domain/invoices/review";
 import { queueInvoiceEmail } from "@/domain/invoices/email";
 import { buildInvoicePdfData, createInvoice } from "@/domain/invoices/invoices";
 import { updateSettings } from "@/domain/settings/settings";
@@ -198,6 +201,21 @@ describe("invoice email delivery", () => {
         await db.transaction((tx) => updateSettings(admin, tx, { invoiceW9AddressNote: false }));
       }
     });
+  });
+
+  test("Send paid invoice for a coordinator-closed invoice attaches a PDF marked PAID", async () => {
+    const { db } = get();
+    const { inv } = await mkInvoice(false);
+    await db.update(invoices).set({ status: "approved_unsent" }).where(eq(invoices.id, inv.id));
+    await db.transaction((tx) => coordinatorCloseInvoice(fx.coord, tx, inv.id, { outcome: "paid", reason: "Paid at the office" }, new Date("2036-01-02T15:00:00Z")));
+    await db.transaction((tx) => sendApprovedInvoice(fx.coord, tx, inv.id, new Date("2036-01-03T15:00:00Z")));
+    await drain();
+    expect(mail.sent).toHaveLength(1);
+    const pdf = mail.sent[0].attachments!.find((a) => a.filename.endsWith(".pdf"))!;
+    const text = (await new PDFParse({ data: new Uint8Array(pdf.content as Buffer) }).getText()).text;
+    expect(text).toMatch(/PAID [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4}/);
+    expect(text).toMatch(/Amount due\s*\$0\.00/);
+    expect((await get().db.select().from(invoices).where(eq(invoices.id, inv.id)))[0].status).toBe("paid");
   });
 
   test("uploaded mode attaches the approved W-9 and has no on-file line", async () => {

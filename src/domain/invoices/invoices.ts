@@ -1,7 +1,7 @@
 import sharp from "sharp";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { assignments, files, invoices, jobs, paymentMethods, users, vendorLocations, vendors } from "@/db/schema";
+import { assignments, files, invoiceEvents, invoices, jobs, paymentMethods, users, vendorLocations, vendors } from "@/db/schema";
 import { recordAudit } from "@/domain/audit/audit";
 import { invoiceTotal, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError } from "@/domain/errors";
@@ -157,6 +157,16 @@ export async function buildInvoicePdfData(tx: Tx, invoiceId: string, storage?: S
   if (paidAt) {
     const method = methodId ? (await tx.select().from(paymentMethods).where(eq(paymentMethods.id, methodId)))[0]?.name : undefined;
     paid = { method: method ?? "", reference: reference ?? "", paidAt };
+  }
+  if (!paidAt && inv.status === "paid") {
+    // A coordinator closed it as paid: no method or reference was recorded, so the PDF says PAID and the close date.
+    const [closed] = await tx
+      .select({ at: invoiceEvents.at })
+      .from(invoiceEvents)
+      .where(and(eq(invoiceEvents.invoiceId, inv.id), eq(invoiceEvents.event, "closed_paid")))
+      .orderBy(desc(invoiceEvents.at))
+      .limit(1);
+    if (closed) paid = { method: "", reference: "", paidAt: closed.at };
   }
 
   return {
