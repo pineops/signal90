@@ -158,13 +158,21 @@ export async function loadJobCards(actor: Actor, tx: Tx, rows: Job[], now: Date 
   // agency release time.
   const opening = actor.role === "personnel" ? { hireDate: await hireDateOf(tx, actor.userId) } : null;
 
+  const posByJob = new Map<string, typeof posRows>();
+  for (const p of posRows) (posByJob.get(p.jobId) ?? posByJob.set(p.jobId, []).get(p.jobId)!).push(p);
+  const peopleByJob = new Map<string, typeof people>();
+  const peopleByPosition = new Map<string, typeof people>();
+  for (const a of people) {
+    (peopleByJob.get(a.jobId) ?? peopleByJob.set(a.jobId, []).get(a.jobId)!).push(a);
+    (peopleByPosition.get(a.positionId) ?? peopleByPosition.set(a.positionId, []).get(a.positionId)!).push(a);
+  }
+
   return rows.map((job) => {
     const vendor = vendorById.get(job.vendorId);
     const loc = job.locationId ? locById.get(job.locationId) : undefined;
-    const positions: CardPosition[] = posRows
-      .filter((p) => p.jobId === job.id)
+    const positions: CardPosition[] = (posByJob.get(job.id) ?? [])
       .map((p) => {
-        const on = people.filter((a) => a.positionId === p.id);
+        const on = peopleByPosition.get(p.id) ?? [];
         return {
           id: p.id,
           name: p.name,
@@ -177,7 +185,7 @@ export async function loadJobCards(actor: Actor, tx: Tx, rows: Job[], now: Date 
         };
       });
     const openSpots = positions.reduce((n, p) => n + Math.max(0, p.count - p.filled), 0);
-    const mineRow = people.find((a) => a.jobId === job.id && a.userId === actor.userId && LIVE.has(a.status));
+    const mineRow = (peopleByJob.get(job.id) ?? []).find((a) => a.userId === actor.userId && LIVE.has(a.status));
     const ownReleaseAt = viewerReleaseAt(job.releaseAt, opening, settings);
     const isReleased = released({ ...job, releaseAt: ownReleaseAt }, now);
     const availability = cardAvailability(job, now, isReleased, openSpots);

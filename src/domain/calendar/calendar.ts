@@ -255,14 +255,18 @@ export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, 
   const opening = await ownOpening(actor, tx);
   const offered = await offeredSpots(tx, f.openOnly, people, rows, now);
   const picked = pickable(actor, f);
+  const peopleByJob = new Map<string, typeof people>();
+  for (const p of people) (peopleByJob.get(p.jobId) ?? peopleByJob.set(p.jobId, []).get(p.jobId)!).push(p);
+  const positionsByJob = new Map<string, typeof posRows>();
+  for (const p of posRows) (positionsByJob.get(p.jobId) ?? positionsByJob.set(p.jobId, []).get(p.jobId)!).push(p);
   for (const job of rows) {
     const vendor = vendorById.get(job.vendorId);
     const loc = job.locationId ? locById.get(job.locationId) : undefined;
     const locationName = loc?.name ?? null;
-    const on = people.filter((p) => p.jobId === job.id);
+    const on = peopleByJob.get(job.id) ?? [];
     const own = on.find((p) => p.userId === actor.userId && p.status !== "late_canceled" && p.status !== "no_show");
     const mine = !!own;
-    const positions = posRows.filter((p) => p.jobId === job.id);
+    const positions = positionsByJob.get(job.id) ?? [];
     const needed = positions.reduce((n, p) => n + p.count, 0);
     const filled = on.filter((p) => FILLING.has(p.status)).length;
     const status = calStatus({ ...job, releaseAt: viewerReleaseAt(job.releaseAt, opening, settings) }, needed, filled, now);
