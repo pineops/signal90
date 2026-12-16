@@ -1,6 +1,6 @@
 import { TaggedPdf, fitted } from "./tagged";
 import { drawable } from "./tagged/fonts";
-import { agencyHeader, formatDate, formatMoney, invoiceMargins, titleRow, type AgencyHeaderData } from "./invoice-pdf";
+import { agencyHeader, formatDate, formatMoney, invoiceMargins, invoicePage, titleRow, type AgencyHeaderData, type InvoicePdfData } from "./invoice-pdf";
 import { trainingMark } from "./training-mark";
 
 type BatchCoverRow = {
@@ -21,6 +21,8 @@ export type BatchCoverData = {
   sentAt: Date;
   replyTo: string;
   rows: BatchCoverRow[];
+  /** The invoices the summary lists, each drawn after it on a page of its own. */
+  invoices?: InvoicePdfData[];
 };
 
 const MUTED = "#444444";
@@ -31,14 +33,16 @@ const LATER_INSET = 29;
 const CLOSING_ROOM = 60;
 
 /**
- * Server only. The cover (one page for most batches) listing every invoice in a vendor batch, with the grand total.
- * The "continued" line and "Page x of y" are decoration; the table's header row is drawn again on each later page.
+ * Server only. One file for a vendor batch: the summary (one page for most batches) listing every invoice with the
+ * grand total, then each invoice on a page of its own, in the summary's order. The summary's "continued" line and
+ * "Page x of y" are decoration on its own pages only; its table's header row is drawn again on each later page.
  */
-export function renderBatchCoverPdf(d: BatchCoverData): Promise<Buffer> {
+export function renderBatchPdf(d: BatchCoverData): Promise<Buffer> {
   const total = d.rows.reduce((sum, r) => sum + (r.paid ? 0 : r.totalCents), 0);
   const count = `${d.rows.length} ${d.rows.length === 1 ? "invoice" : "invoices"}`;
   const title = `Invoice summary for ${d.vendorName}`;
-  const pdf = TaggedPdf.create({ title, author: d.agency.name, margins: invoiceMargins(), laterPageInset: LATER_INSET });
+  const withInvoices = (d.invoices?.length ?? 0) > 0;
+  const pdf = TaggedPdf.create({ title: withInvoices ? `Invoices for ${d.vendorName}` : title, author: d.agency.name, margins: invoiceMargins(), laterPageInset: LATER_INSET });
   trainingMark(pdf);
   agencyHeader(pdf, d.agency);
 
@@ -46,7 +50,12 @@ export function renderBatchCoverPdf(d: BatchCoverData): Promise<Buffer> {
   titleRow(pdf, 1, "Invoice summary", d.vendorName, [[count], [`Sent ${formatDate(d.sentAt)}`, { color: MUTED, spaceBefore: 2 }]]);
   const labelY = (doc: PDFKit.PDFDocument) => top + 2 * doc.font("regular").fontSize(10).currentLineHeight(true) + 4;
 
-  pdf.onEveryPage((doc, page, pages) => {
+  pdf.bookmark("Invoice summary");
+  // Set once the summary is drawn: the pages it took, counted from 1. The invoices after it carry no summary label.
+  let summaryPages = 0;
+  pdf.onEveryPage((doc, page) => {
+    if (page > summaryPages) return;
+    const pages = summaryPages;
     const m = doc.page.margins;
     const width = doc.page.width - m.left - m.right;
     const label = `Page ${page} of ${pages}`;
@@ -83,6 +92,15 @@ export function renderBatchCoverPdf(d: BatchCoverData): Promise<Buffer> {
   const w = pdf.width;
   pdf.artifact((doc) => doc.moveTo(x, ruleY).lineTo(x + w, ruleY).lineWidth(0.5).strokeColor("#cccccc").stroke());
   pdf.y += 10;
-  pdf.paragraph(`Each invoice is attached and is paid to the payee named on it. Payment questions or disputes: ${d.replyTo || "contact the agency"}`, { size: BODY });
+  const each = withInvoices ? "Each invoice follows in this file and is paid" : "Each invoice is paid";
+  pdf.paragraph(`${each} to the payee named on it. Payment questions or disputes: ${d.replyTo || "contact the agency"}`, { size: BODY });
+  summaryPages = pdf.page + 1;
+  // An invoice page starts at the top margin, as the invoice's own file does.
+  pdf.setLaterPageInset(0);
+  for (const invoice of d.invoices ?? []) {
+    pdf.newPage();
+    pdf.bookmark(`Invoice ${invoice.number}`);
+    invoicePage(pdf, invoice, undefined, 2);
+  }
   return pdf.toBuffer();
 }

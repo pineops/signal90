@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { PDFParse } from "pdf-parse";
-import { renderBatchCoverPdf } from "@/lib/pdf/batch-cover-pdf";
+import { renderBatchPdf } from "@/lib/pdf/batch-cover-pdf";
+import { renderInvoicePdf, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
+import { createCanvas } from "@napi-rs/canvas";
 import { MESSAGES } from "@/domain/email-messages/catalog";
 import { renderMessage } from "@/domain/email-messages/render";
 import { invoiceBatchValues, type InvoiceBatchEmailFields } from "@/lib/email/templates/invoice-batch";
@@ -21,7 +23,7 @@ const coverRow = (i: number) => ({ number: `ED-${String(100 + i).padStart(6, "0"
 describe("batch cover summary", () => {
   test("every page is a full US Letter page, for one invoice and for a summary that runs to more pages", async () => {
     for (const count of [1, 40]) {
-      const pdf = await renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows: Array.from({ length: count }, (_, i) => coverRow(i)) });
+      const pdf = await renderBatchPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows: Array.from({ length: count }, (_, i) => coverRow(i)) });
       const sizes = pageSizes(pdf);
       expect(sizes.length, `${count} invoices`).toBeGreaterThan(0);
       for (const size of sizes) expect(size, `${count} invoices`).toEqual([612, 792]);
@@ -29,7 +31,7 @@ describe("batch cover summary", () => {
   });
 
   test("lists each invoice with detail, date, payee and amount, and a grand total on one page", async () => {
-    const pdf = await renderBatchCoverPdf({
+    const pdf = await renderBatchPdf({
       agency,
       vendorName: "Lakeside Stadium",
       sentAt: agencyInstant(2026, 12, 4, 9, 0),
@@ -58,7 +60,7 @@ describe("batch cover summary", () => {
       payeeName: i % 4 === 0 ? "Alexandria Montgomery-Whitfield" : "Sam Ortiz",
       totalCents: 42000,
     }));
-    const pdf = await renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows });
+    const pdf = await renderBatchPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows });
     const { pages, text } = await new PDFParse({ data: new Uint8Array(pdf) }).getText();
     expect(pages.length).toBeGreaterThan(1);
     for (const page of pages) {
@@ -74,7 +76,7 @@ describe("batch cover summary", () => {
 
   test("the summary is tagged: H1, one table with five column headers, a Total due row, and page labels left out", async () => {
     const rows = Array.from({ length: 40 }, (_, i) => coverRow(i));
-    const pdf = await renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows });
+    const pdf = await renderBatchPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows });
     const tree = await readStructure(pdf);
     const lines = flat(tree);
     expect(lines).toContain("H1 Invoice summary");
@@ -90,7 +92,7 @@ describe("batch cover summary", () => {
   test("a 200-character job title wraps inside its column and its row stays on one page", async () => {
     const title = `${"Stadium security ".repeat(12)}ZEBRAWORD`.slice(-200);
     const rows = Array.from({ length: 30 }, (_, i) => ({ ...coverRow(i), ...(i === 22 ? { jobTitle: title, totalCents: 77700 } : {}) }));
-    const pdf = await renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows });
+    const pdf = await renderBatchPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows });
     const { pages } = await new PDFParse({ data: new Uint8Array(pdf) }).getText();
     const page = pages.find((p) => p.text.includes("ZEBRAWORD"));
     expect(page, "the title's last word is drawn").toBeDefined();
@@ -101,7 +103,7 @@ describe("batch cover summary", () => {
 
   test("40 rows in training: the band is on every page and read once", async () => {
     const rows = Array.from({ length: 40 }, (_, i) => coverRow(i));
-    const pdf = await runInMode("training", () => renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows }));
+    const pdf = await runInMode("training", () => renderBatchPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "billing@sheriff.example", rows }));
     const { pages } = await new PDFParse({ data: new Uint8Array(pdf) }).getText();
     expect(pages.length).toBeGreaterThan(1);
     for (const p of pages) expect(p.text).toContain("TRAINING: practice data only");
@@ -110,7 +112,7 @@ describe("batch cover summary", () => {
 
   test("a total of seven figures stays on one line, at its size, beside the amounts", async () => {
     const rows = [{ ...coverRow(0), totalCents: 123456789 }];
-    const pdf = await renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows });
+    const pdf = await renderBatchPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows });
     const items = (await drawnText(pdf, 1)).filter((t) => t.str === "$1,234,567.89");
     expect(items).toHaveLength(2);
     expect(items.map((t) => Math.round(t.height)).sort((x, y) => x - y)).toEqual([10, 13]);
@@ -118,7 +120,7 @@ describe("batch cover summary", () => {
 
   test("a 120-character vendor name stays clear of the page label on later pages", async () => {
     const vendorName = `${"Lakeside Stadium and Convention Center ".repeat(4)}`.slice(0, 120);
-    const pdf = await renderBatchCoverPdf({ agency, vendorName, sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows: Array.from({ length: 40 }, (_, i) => coverRow(i)) });
+    const pdf = await renderBatchPdf({ agency, vendorName, sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows: Array.from({ length: 40 }, (_, i) => coverRow(i)) });
     const items = await drawnText(pdf, 2);
     const label = items.find((t) => /^Page 2 of/.test(t.str))!;
     const title = items.find((t) => t.str.startsWith("Invoice summary for"))!;
@@ -128,7 +130,7 @@ describe("batch cover summary", () => {
 
   test("in training the continued line is under the band, and the last page holds body rows with the total", async () => {
     const rows = Array.from({ length: 40 }, (_, i) => coverRow(i));
-    const pdf = await runInMode("training", () => renderBatchCoverPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows }));
+    const pdf = await runInMode("training", () => renderBatchPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows }));
     const items = await drawnText(pdf, 2);
     const band = items.find((t) => t.str.startsWith("TRAINING"))!;
     expect(items.find((t) => t.str.startsWith("Invoice summary for"))!.y).toBeLessThan(band.y);
@@ -143,10 +145,97 @@ describe("batch cover summary", () => {
     const msg = invoiceBatchEmail({ agencyName: "BCSO", vendorName: "Lakeside", count: 2, total: "$840.00", w9Names: ["Quinn Okafor"], w9OnFile: null, onlineUrl: null });
     expect(msg.subject).toBe("2 invoices from BCSO");
     expect(msg.text).toContain("$840.00");
-    expect(msg.text).toContain("A summary and each invoice are attached");
+    expect(msg.text).toContain("The summary and every invoice are in the attached PDF.");
     expect(msg.text).not.toContain("one-page");
     expect(msg.text).toContain("W-9 for Quinn Okafor is attached.");
     expect(msg.text).not.toMatch(/agency range/i);
     expect(invoiceBatchEmail({ agencyName: "BCSO", vendorName: "L", count: 1, total: "$1.00", w9Names: [], w9OnFile: null, onlineUrl: null }).subject).toBe("1 invoice from BCSO");
   });
+
+  const invoiceOf = (i: number, logo: InvoicePdfData["agency"]["logo"] = null): InvoicePdfData => ({
+    number: coverRow(i).number,
+    revision: 0,
+    kind: "detail",
+    issuedAt: agencyInstant(2026, 12, 4, 9, 0),
+    vendor: { name: "Lakeside Stadium", billingEmails: ["ap@vendor.example"] },
+    job: { number: 200 + i, title: "Parking lot", location: "1 Main St", startAt: coverRow(i).jobStartAt, endAt: new Date(coverRow(i).jobStartAt.getTime() + 4 * 3_600_000) },
+    payee: { name: `Deputy ${i}`, mailingAddress: "1 Oak Lane", email: "deputy@example.test" },
+    agency: { ...agency, logo },
+    workedMinutes: 240,
+    minutes: 240,
+    minimumMinutes: 240,
+    minimumApplied: false,
+    rateCents: 10500,
+    totalCents: 42000,
+    paid: null,
+    replyTo: "billing@sheriff.example",
+  });
+  const withInvoices = (count: number, logo: InvoicePdfData["agency"]["logo"] = null) =>
+    renderBatchPdf({
+      agency: { ...agency, logo },
+      vendorName: "Lakeside Stadium",
+      sentAt: agencyInstant(2026, 12, 4, 9, 0),
+      replyTo: "billing@sheriff.example",
+      rows: Array.from({ length: count }, (_, i) => coverRow(i)),
+      invoices: Array.from({ length: count }, (_, i) => invoiceOf(i, logo)),
+    });
+
+  test("one file: the summary, then each invoice on a page of its own, in order", async () => {
+    const pdf = await withInvoices(3);
+    const { pages } = await new PDFParse({ data: new Uint8Array(pdf) }).getText();
+    expect(pages).toHaveLength(4);
+    expect(pages[0].text).toContain("Invoice summary");
+    expect(pages[0].text).toContain("Each invoice follows in this file");
+    for (let i = 0; i < 3; i++) {
+      expect(pages[i + 1].text).toContain(coverRow(i).number);
+      expect(pages[i + 1].text).toContain(`Deputy ${i}`);
+      // The summary's page label and continued line belong to the summary pages only.
+      expect(pages[i + 1].text).not.toMatch(/Page \d+ of|continued/);
+    }
+    for (const size of pageSizes(pdf)) expect(size).toEqual([612, 792]);
+  });
+
+  test("a summary that runs to two pages numbers its own pages only, and each invoice still starts a page", async () => {
+    const pdf = await withInvoices(40);
+    const { pages } = await new PDFParse({ data: new Uint8Array(pdf) }).getText();
+    const summary = pages.filter((p) => /Page \d+ of/.test(p.text));
+    expect(summary.length).toBeGreaterThan(1);
+    summary.forEach((p, i) => expect(p.text).toContain(`Page ${i + 1} of ${summary.length}`));
+    expect(pages).toHaveLength(summary.length + 40);
+    expect(pages[summary.length].text).toContain(coverRow(0).number);
+  });
+
+  test("tagged: the summary is the H1 and each invoice an H2 under it, with a bookmark each", async () => {
+    const pdf = await withInvoices(3);
+    const lines = flat(await readStructure(pdf));
+    expect(lines).toContain("H1 Invoice summary");
+    expect(lines.filter((l) => l === "H2 Invoice")).toHaveLength(3);
+    expect(lines.filter((l) => l.startsWith("H1"))).toHaveLength(1);
+    const titles = [...pdf.toString("latin1").matchAll(/\/Title \(([^)]*)\)/g)].map((m) => m[1]);
+    for (let i = 0; i < 3; i++) expect(titles).toContain(`Invoice ${coverRow(i).number}`);
+  });
+
+  test("the agency logo is stored once, however many invoices the file holds", async () => {
+    const logo = { bytes: createCanvas(256, 256).toBuffer("image/png"), mimeType: "image/png", width: 256, height: 256 };
+    const images = (b: Buffer) => b.toString("latin1").match(/\/Subtype \/Image/g)?.length ?? 0;
+    expect(images(await withInvoices(10, logo))).toBe(images(await withInvoices(1, logo)));
+  });
+
+  test("the closing line says the invoices follow only when they do, and the file is titled for the invoices", async () => {
+    const summaryOnly = (await new PDFParse({ data: new Uint8Array(await renderBatchPdf({ agency, vendorName: "Lakeside Stadium", sentAt: agencyInstant(2026, 12, 4, 9, 0), replyTo: "", rows: [coverRow(0)] })) }).getText()).text;
+    expect(summaryOnly).not.toContain("follows in this file");
+    expect(summaryOnly).toContain("Each invoice is paid to the payee named on it.");
+    const parsed = new PDFParse({ data: new Uint8Array(await withInvoices(2)) });
+    expect((await parsed.getInfo()).info.Title).toBe("Invoices for Lakeside Stadium");
+  });
+
+  test("each invoice page starts where an invoice's own file does, at the top margin", async () => {
+    const pdf = await withInvoices(2);
+    const own = await renderInvoicePdf(invoiceOf(0));
+    const top = (items: Array<{ y: number }>) => Math.max(...items.map((t) => t.y));
+    const { pages } = await new PDFParse({ data: new Uint8Array(pdf) }).getText();
+    const firstInvoicePage = pages.length - 1;
+    expect(top(await drawnText(pdf, firstInvoicePage))).toBeCloseTo(top(await drawnText(own, 1)), 1);
+  });
 });
+

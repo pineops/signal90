@@ -2,7 +2,7 @@
  * Run by tsx-runtime.test.ts in a child process started the way the Docker worker starts: tsx with the entrypoint's
  * flags. Renders an invoice PDF and a batch cover PDF and writes both, base64, to stdout as JSON.
  */
-import { renderBatchCoverPdf } from "@/lib/pdf/batch-cover-pdf";
+import { renderBatchPdf } from "@/lib/pdf/batch-cover-pdf";
 import { renderInvoicePdf } from "@/lib/pdf/invoice-pdf";
 
 const agency = { name: "Test County Sheriff's Office", sheriffName: "Pat Lane", address: "", phone: "", website: "", logo: null };
@@ -27,7 +27,7 @@ const invoice = await renderInvoicePdf({
   replyTo: "billing@sheriff.example",
 });
 
-const cover = await renderBatchCoverPdf({
+const cover = await renderBatchPdf({
   agency,
   vendorName: "Test Vendor",
   sentAt: at,

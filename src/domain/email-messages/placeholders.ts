@@ -41,6 +41,7 @@ export const PLACEHOLDERS = {
   "batch.payWord": { label: "Invoices to pay", sample: "unpaid invoice" },
   "batch.onlineLine": { label: "Link to the invoices online", sample: "View them online: https://signal90.example.org/vendor/invoices", link: true },
   "batch.w9Lines": { label: "W-9 lines (when attached or on file)", sample: "W-9 for Jordan Example is attached." },
+  "part.label": { label: "Which email of several", sample: "part 2 of 3" },
   code: { label: "Sign-in code", sample: "482913" },
   "code.minutes": { label: "Code lifetime in minutes", sample: "10" },
   "invite.link": { label: "Account setup link", sample: "https://signal90.example.org/accept-invite?token=sample", link: true },
