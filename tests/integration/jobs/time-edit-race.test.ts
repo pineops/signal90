@@ -12,7 +12,7 @@ import { claimSpot } from "@/domain/assignments/backups";
 import { assignPerson } from "@/domain/assignments/coordinator";
 import { undoNoShow } from "@/domain/assignments/no-show";
 import { lockUser, signUp } from "@/domain/assignments/signup";
-import { ValidationError } from "@/domain/errors";
+import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { applyEdit, previewEdit, type EditPatch } from "@/domain/jobs/bulk-edit";
 import { updateJob, type Job, type JobInput } from "@/domain/jobs/jobs";
 import { ScheduleConflictError } from "@/domain/jobs/schedule-conflicts";
@@ -101,8 +101,8 @@ describe("a time edit locks the people on the detail", () => {
    * The detail page's save of this and later details (editDetailAction), in `t`: by default new clock times; `times`
    * as each date already has them is a save that changes no time (the page always sends them for a series).
    */
-  const seriesEdit = (from: Job, o: { times?: { startTime: string; endTime: string }; count?: number } = {}) => (t: Tx) => {
-    session.actor = f.coord;
+  const seriesEdit = (from: Job, o: { times?: { startTime: string; endTime: string }; count?: number; actor?: Actor } = {}) => (t: Tx) => {
+    session.actor = o.actor ?? f.coord;
     session.tx = t;
     const d = agencyDateParts(from.startAt);
     const date = `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
@@ -307,6 +307,55 @@ describe("a time edit locks the people on the detail", () => {
       await signUp(q, holder, later.positionId, { warningVersion: signupWarningVersion, now: new Date(later.job.startAt.getTime() - 48 * HOUR) });
     });
     expect(await saving).toBe("saved");
+  });
+
+  test("a series save is refused when a date of the series reopens while it waits for a holder", async () => {
+    const { db } = get();
+    const { first, later } = await seriesPair();
+    // A canceled third date, the day after the later one.
+    const third = await f.mkJob();
+    const DAY = 24 * HOUR;
+    const [{ seriesId }] = await db.select({ seriesId: jobs.seriesId }).from(jobs).where(eq(jobs.id, later.job.id));
+    await db
+      .update(jobs)
+      .set({ seriesId, startAt: new Date(later.job.startAt.getTime() + DAY), endAt: new Date(later.job.endAt.getTime() + DAY), state: "canceled" })
+      .where(eq(jobs.id, third.job.id));
+    const p = await f.person();
+    await put(p, later);
+    let saving: Promise<unknown> | undefined;
+    await db.transaction(async (gate) => {
+      await lockUser(gate, p.userId);
+      saving = run(seriesEdit(first.job)).then(
+        () => "saved",
+        (e: unknown) => e,
+      );
+      await waitForLockWaits(db);
+      // Another coordinator reactivates the third date: the save read its dates before this.
+      await gate.update(jobs).set({ state: "scheduled" }).where(eq(jobs.id, third.job.id));
+    });
+    // Saving would give the third date the new description but not the new times.
+    expect(await saving).toEqual(new ValidationError("This detail's date changed. Reload the page and try again."));
+    const [after] = await db.select({ startAt: jobs.startAt, description: jobs.description }).from(jobs).where(eq(jobs.id, third.job.id));
+    expect(after.startAt).toEqual(new Date(later.job.startAt.getTime() + DAY));
+    expect(after.description).not.toBe("Bring a radio");
+  });
+
+  test("a bulk time edit by someone who may not edit the detail is refused before it locks the people on it", async () => {
+    const { a } = await pair();
+    const p = await f.person();
+    await put(p, a);
+    const outsider = await f.person();
+    const outcome = await outcomeWhileLocked(get().db, (t) => lockUser(t, p.userId), () => run((t) => applyEdit(outsider, t, [a.job.id], ONTO)));
+    expect(outcome).toBeInstanceOf(ForbiddenError);
+  });
+
+  test("a series time save by someone who may not edit the detail is refused before it locks the people on it", async () => {
+    const { first, later } = await seriesPair();
+    const p = await f.person();
+    await put(p, later);
+    const outsider = await f.person();
+    const outcome = await outcomeWhileLocked(get().db, (t) => lockUser(t, p.userId), () => run(seriesEdit(first.job, { actor: outsider })));
+    expect(outcome).toBeInstanceOf(ForbiddenError);
   });
 
   test("a bulk edit that changes only the rate takes no person lock", async () => {

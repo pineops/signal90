@@ -130,11 +130,16 @@ export type EditHolders = { moving: ReadonlySet<string>; holders: HolderSet };
 /**
  * Before any detail's row lock: the people on the details whose times the save moves, locked in id order as a sign-up
  * takes them (lockHolders). Read without the detail locks, so the save checks again under them (assertEditHolders).
- * A save that moves no detail's times locks no one.
+ * A save that moves no detail's times locks no one. Every detail must be the actor's to edit before anyone is locked,
+ * so a refused caller never holds other people's locks; the save checks again under the detail locks.
  */
-export async function lockEditHolders(tx: Tx, ids: string[], patch: EditPatch): Promise<EditHolders> {
+export async function lockEditHolders(actor: Actor, tx: Tx, ids: string[], patch: EditPatch): Promise<EditHolders> {
   if (!patch.startTime && !patch.endTime) return { moving: new Set(), holders: [] };
-  const rows = await tx.select({ id: jobs.id, startAt: jobs.startAt, endAt: jobs.endAt }).from(jobs).where(inArray(jobs.id, targetIds(ids)));
+  const rows = await tx
+    .select({ id: jobs.id, startAt: jobs.startAt, endAt: jobs.endAt, vendorId: jobs.vendorId, confidential: jobs.confidential })
+    .from(jobs)
+    .where(inArray(jobs.id, targetIds(ids)));
+  for (const r of rows) assertCan(actor, "job.update", { vendorId: rowVendorId(r) });
   const moving = rows.filter((r) => timesChange(r, patch)).map((r) => r.id);
   return { moving: new Set(moving), holders: await lockHolders(tx, moving) };
 }
@@ -170,7 +175,7 @@ async function run(actor: Actor, tx: Tx, ids: string[], patch: EditPatch, now: D
   const unique = targetIds(ids);
   // A save that moves a detail's times moves the planned times of everyone on it: they are locked before the details,
   // as a sign-up takes them, unless the caller already did (`held`). A preview writes nothing and locks no one.
-  const people = save ? (held ?? (await lockEditHolders(tx, unique, patch))) : null;
+  const people = save ? (held ?? (await lockEditHolders(actor, tx, unique, patch))) : null;
   const targets = await loadTargets(tx, unique);
   if (people) await assertEditHolders(tx, targets, patch, people);
   // Every detail must be the actor's to edit (a vendor manager: only their vendors' details, never a confidential one).

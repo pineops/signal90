@@ -117,7 +117,7 @@ describe("security headers", () => {
       "\t\t\troll_keep_for 336h",
       "\t\t}",
       "\t\tformat filter {",
-      "\t\t\trequest>uri regexp \"(/reset-password/)[^/?]+|([?&]token=)[^&]*\" \"${1}${2}REDACTED\"",
+      "\t\t\trequest>uri regexp \"(/reset-password/)[^/?]+|([?&](?:t|%74)(?:o|%6[fF])(?:k|%6[bB])(?:e|%65)(?:n|%6[eE])=)[^&]*\" \"${1}${2}REDACTED\"",
       "\t\t\trequest>headers>Referer delete",
       "\t\t\tresp_headers>Location delete",
       "\t\t\twrap json",
@@ -141,7 +141,11 @@ describe("security headers", () => {
     expect(redact("/api/v1/calendar.ics?token=abc")).toBe("/api/v1/calendar.ics?token=REDACTED");
     expect(redact("/accept-invite?token=abc&x=1")).toBe("/accept-invite?token=REDACTED&x=1");
     expect(redact("/reset-password?a=1&token=abc")).toBe("/reset-password?a=1&token=REDACTED");
+    // The app decodes query names, so a percent-encoded "token" is the same credential (CodeRabbit, PR 16).
+    expect(redact("/api/v1/calendar.ics?%74oken=abc")).toBe("/api/v1/calendar.ics?%74oken=REDACTED");
+    expect(redact("/api/v1/calendar.ics?x=1&%74%6F%6b%65%6E=abc")).toBe("/api/v1/calendar.ics?x=1&%74%6F%6b%65%6E=REDACTED");
     expect(redact("/jobs?vendor=3")).toBe("/jobs?vendor=3");
+    expect(redact("/jobs?tokens=3&atoken=4")).toBe("/jobs?tokens=3&atoken=4");
   });
 
   // Only where Docker exists (GitHub); .github/workflows/ci.yml validates the same files with more settings.
