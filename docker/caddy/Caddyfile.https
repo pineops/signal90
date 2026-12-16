@@ -13,6 +13,20 @@
 # Used when SITE_DOMAIN is set: the domain gets a certificate and HTTPS automatically.
 {$SITE_DOMAIN} {
 	encode zstd gzip
+	log {
+		output file /data/access.log {
+			roll_size 50MiB
+			roll_keep 10
+			roll_keep_for 336h
+		}
+		format filter {
+			request>uri query {
+				delete token
+			}
+			request>headers>Referer delete
+			wrap json
+		}
+	}
 
 	# HTTPS only: browsers then refuse plain HTTP for this domain for a year. Never in Caddyfile.lan. The app sends the
 	# same header for its public https address (src/proxy.ts); "?" writes it only when the app's response has none, so

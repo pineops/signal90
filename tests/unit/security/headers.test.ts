@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -105,4 +106,48 @@ describe("security headers", () => {
       expect(caddy, file).toContain("respond @staticWrite 405");
     }
   });
+
+  test("both Caddyfiles carry the same request log block, with token and Referer removed", async () => {
+    // Tokens travel in query strings (calendar feed, invitation, password reset); a Referer can carry those URLs.
+    const block = [
+      "\tlog {",
+      "\t\toutput file /data/access.log {",
+      "\t\t\troll_size 50MiB",
+      "\t\t\troll_keep 10",
+      "\t\t\troll_keep_for 336h",
+      "\t\t}",
+      "\t\tformat filter {",
+      "\t\t\trequest>uri query {",
+      "\t\t\t\tdelete token",
+      "\t\t\t}",
+      "\t\t\trequest>headers>Referer delete",
+      "\t\t\twrap json",
+      "\t\t}",
+      "\t}",
+    ].join("\n");
+    for (const file of ["docker/caddy/Caddyfile.https", "docker/caddy/Caddyfile.lan"]) {
+      const caddy = (await readFile(file, "utf8")).replaceAll("\r\n", "\n");
+      expect(caddy, file).toContain(`\tencode zstd gzip\n${block}\n`);
+      expect(caddy.match(/^\tlog \{/gm), file).toHaveLength(1);
+    }
+  });
+
+  // Only where Docker exists (GitHub); .github/workflows/ci.yml validates the same files with more settings.
+  test.runIf(spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0)(
+    "caddy validate accepts both Caddyfiles with the request log",
+    async () => {
+      const image = /caddy:[0-9.]+-alpine/.exec(await readFile("docker-compose.yml", "utf8"))![0];
+      for (const trusted of ["private_ranges", ""]) {
+        for (const file of ["Caddyfile.https", "Caddyfile.lan"]) {
+          const r = spawnSync(
+            "docker",
+            ["run", "--rm", "-v", `${resolve("docker/caddy")}:/c:ro`, "-e", "SITE_DOMAIN=signal90.example.test", "-e", `CADDY_TRUSTED_PROXIES=${trusted}`, image, "caddy", "validate", "--adapter", "caddyfile", "--config", `/c/${file}`],
+            { encoding: "utf8" },
+          );
+          expect(r.status, `${file} (${trusted || "no proxies"}): ${r.stderr}`).toBe(0);
+        }
+      }
+    },
+    120_000,
+  );
 });

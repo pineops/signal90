@@ -520,6 +520,14 @@ staging copy never sends them.
 **Log size.** `docker-compose.yml` keeps at most five 10 MB log files for each container, so logs cannot fill the
 disk. `docker compose logs` shows only what is kept.
 
+**Request log.** Caddy writes one line of JSON for each request to `/data/access.log`, in the `caddy-data` volume. The
+value of every `token` in the address is removed (calendar feed, invitation and password reset links carry one), and
+the `Referer` header is left out, since it can hold such an address. Caddy already hides cookies and the
+`Authorization` header. Caddy keeps up to 10 files of 50 MiB and deletes files older than 14 days, so the log cannot
+fill the disk. To read the last lines:
+
+    docker compose exec caddy tail -n 20 /data/access.log
+
 **Security updates for the operating system.** Let the machine install them by itself:
 
     sudo apt install unattended-upgrades
