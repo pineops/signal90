@@ -174,7 +174,7 @@ describe("staff bill a detail for an active deputy", () => {
     expect(closed.map((e) => e.actorUserId)).toEqual([fx.coord.userId]);
   });
 
-  test("forced review reasons still hold a coordinator's paid-at-the-detail bill", async () => {
+  test("hours past the allowance still hold a coordinator's paid-at-the-detail bill", async () => {
     const method = await cash();
     const { a, job } = await worked();
     // Two hours past the scheduled end, beyond the agency's allowance.
@@ -184,6 +184,29 @@ describe("staff bill a detail for an active deputy", () => {
     expect(r.invoice.status).toBe("pending_review");
     expect(r.invoice.deputyPaidAt).toEqual(AFTER);
     expect(r.invoice.deputyMethodId).toBe(method.id);
+  });
+
+  // Changed hours within the allowance are held only by the review mode, which a coordinator who saw the payment skips.
+  const changedWithin = (job: { startAt: Date; endAt: Date }, over: Partial<BillInput> = {}) =>
+    input(job, { endAt: new Date(job.endAt.getTime() + 30 * 60_000), changeReason: "Vendor asked me to stay", ...over });
+
+  test("changed hours within the allowance do not hold a coordinator's paid-at-the-detail bill", async () => {
+    await setMode("changed_hours_only");
+    const method = await cash();
+    const { a, job } = await worked();
+    const r = await bill(fx.coord, a.id, changedWithin(job, { paidOnSpot: { methodId: method.id } }));
+    expect(r.delivery).toBe("sent_queued");
+    expect(r.invoice.status).toBe("paid");
+    expect(r.invoice.deputyPaidAt).toEqual(AFTER);
+  });
+
+  test("changed hours within the allowance still hold a coordinator's bill for someone not paid at the detail", async () => {
+    await setMode("changed_hours_only");
+    const { a, job } = await worked();
+    const r = await bill(fx.coord, a.id, changedWithin(job));
+    expect(r.delivery).toBe("held_for_review");
+    expect(r.invoice.status).toBe("pending_review");
+    expect(r.invoice.deputyPaidAt).toBeNull();
   });
 
   test("an assistant coordinator billing for a deputy can record paid at the detail", async () => {
