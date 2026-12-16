@@ -520,6 +520,20 @@ staging copy never sends them.
 **Log size.** `docker-compose.yml` keeps at most five 10 MB log files for each container, so logs cannot fill the
 disk. `docker compose logs` shows only what is kept.
 
+**Request log.** The install's own Caddy writes one line of JSON for each request to `/data/access.log`, in the
+`caddy-data` volume. Three things are removed from it: the secret in a password reset link (both forms, in the address
+path and in a `token` query value, however its name is spelled; invitation and calendar feed links carry one too), the
+`Referer` header, which can hold such an address, and the `Location` header of every response, because opening a reset
+link redirects to an address that carries the secret. Caddy hides cookies and the `Authorization` header by default.
+Caddy starts a new file at 50 MiB, keeps up to 10 earlier files and deletes earlier files older than 14 days; the file
+being written is not deleted by age, so a quiet install can keep more than 14 days in it. The size and count limits
+mean the log cannot fill the disk. To read the last lines:
+
+    docker compose exec caddy tail -n 20 /data/access.log
+
+With the shared Caddy of "Several apps on one server" no log is written unless you add the same `log` block to its
+`Caddyfile`; then run the command above in the shared Caddy's folder.
+
 **Security updates for the operating system.** Let the machine install them by itself:
 
     sudo apt install unattended-upgrades
@@ -921,7 +935,7 @@ volumes:
 Its `Caddyfile` keeps the rules from `docker/caddy/Caddyfile.https` for every site: the 405 for writes to Next's
 static files, the one client address passed to the app, and the HTTPS-only header in its `?` form, which Caddy
 writes only when the app has not sent it (without the `?`, a response carries it twice), plus the same header on
-the errors Caddy writes itself when the app cannot answer. Behind
+the errors Caddy writes itself when the app cannot answer, and the `log` block if you want the request log there. Behind
 Cloudflare, also copy the
 global `servers` block from the top of `Caddyfile.https`, with the ranges written in (see "The visitor's address
 behind Cloudflare"):

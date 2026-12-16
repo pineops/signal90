@@ -21,15 +21,27 @@ test("My Schedule keeps to the details a deputy works, with backups apart and hi
   await sql("update jobs set state = 'canceled', cancel_reason = 'Weather' where id = $1", [jobGone.id]);
   await sql("update assignments set status = 'canceled', removal_reason = 'Detail canceled' where job_id = $1 and user_id = $2", [jobGone.id, me.id]);
 
+  // More than four of each: Home lists every one, not the first four.
+  const extraWork = [];
+  const extraBackup = [];
+  for (let i = 0; i < 4; i++) {
+    extraWork.push(await agency.detail({ title: t(`Extra shift ${i + 1}`), startAt: agencyAt(8 + i, 8) }));
+    extraBackup.push(await agency.detail({ title: t(`Extra standby ${i + 1}`), startAt: agencyAt(12 + i, 8) }));
+  }
+  for (const d of extraWork) await agency.signUp(d, me);
+  for (const d of extraBackup) await agency.signUp(d, me, 1);
+
   const page = await session(me, { viewport: DESKTOP });
   await page.goto("/home");
   const upNext = page.getByRole("list", { name: "My Schedule" });
   await expect(upNext.getByText(working.title)).toBeVisible();
+  for (const d of extraWork) await expect(upNext.getByText(d.title)).toBeVisible();
   for (const gone of [dropped, removed, jobGone, backup]) await expect(upNext.getByText(gone.title)).toHaveCount(0);
   await expect(upNext.getByText("Canceled", { exact: true })).toHaveCount(0);
   await expect(upNext.getByText("Removed", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "On backup" })).toBeVisible();
   await expect(page.getByRole("list", { name: "On backup" }).getByText(backup.title)).toBeVisible();
+  for (const d of extraBackup) await expect(page.getByRole("list", { name: "On backup" }).getByText(d.title)).toBeVisible();
 
   // The history is still on Details with My details; the canceled detail is not.
   await page.goto("/jobs?mine=1");

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -105,4 +106,64 @@ describe("security headers", () => {
       expect(caddy, file).toContain("respond @staticWrite 405");
     }
   });
+
+  test("both Caddyfiles carry the same request log block, with token, Referer and response Location removed", async () => {
+    // Secrets travel in the path (password reset) and in a token query value (calendar feed, invitation); a Referer can carry those URLs, and opening a reset link redirects to an address with the token (response Location).
+    const block = [
+      "\tlog {",
+      "\t\toutput file /data/access.log {",
+      "\t\t\troll_size 50MiB",
+      "\t\t\troll_keep 10",
+      "\t\t\troll_keep_for 336h",
+      "\t\t}",
+      "\t\tformat filter {",
+      "\t\t\trequest>uri regexp \"(/reset-password/)[^/?]+|([?&](?:t|%74)(?:o|%6[fF])(?:k|%6[bB])(?:e|%65)(?:n|%6[eE])=)[^&]*\" \"${1}${2}REDACTED\"",
+      "\t\t\trequest>headers>Referer delete",
+      "\t\t\tresp_headers>Location delete",
+      "\t\t\twrap json",
+      "\t\t}",
+      "\t}",
+    ].join("\n");
+    for (const file of ["docker/caddy/Caddyfile.https", "docker/caddy/Caddyfile.lan"]) {
+      const caddy = (await readFile(file, "utf8")).replaceAll("\r\n", "\n");
+      expect(caddy, file).toContain(`\tencode zstd gzip\n${block}\n`);
+      expect(caddy.match(/^\tlog \{/gm), file).toHaveLength(1);
+    }
+  });
+
+  test("the request log filter redacts a reset token in the path and any token query value, and nothing else", async () => {
+    const line = (await readFile("docker/caddy/Caddyfile.lan", "utf8")).split("\n").find((l) => l.includes("request>uri regexp"))!;
+    const [, pattern, replacement] = /regexp "([^"]+)" "([^"]+)"/.exec(line)!;
+    // Go (Caddy) and JavaScript agree on this pattern: no lookarounds, no named groups. Go writes a group as ${1}, JS as $1.
+    const re = new RegExp(pattern, "g");
+    const redact = (uri: string) => uri.replace(re, replacement.replace(/\$\{(\d)\}/g, "$$$1"));
+    expect(redact("/api/auth/reset-password/abc123?callbackURL=%2Freset-password")).toBe("/api/auth/reset-password/REDACTED?callbackURL=%2Freset-password");
+    expect(redact("/api/v1/calendar.ics?token=abc")).toBe("/api/v1/calendar.ics?token=REDACTED");
+    expect(redact("/accept-invite?token=abc&x=1")).toBe("/accept-invite?token=REDACTED&x=1");
+    expect(redact("/reset-password?a=1&token=abc")).toBe("/reset-password?a=1&token=REDACTED");
+    // The app decodes query names, so a percent-encoded "token" is the same credential (CodeRabbit, PR 16).
+    expect(redact("/api/v1/calendar.ics?%74oken=abc")).toBe("/api/v1/calendar.ics?%74oken=REDACTED");
+    expect(redact("/api/v1/calendar.ics?x=1&%74%6F%6b%65%6E=abc")).toBe("/api/v1/calendar.ics?x=1&%74%6F%6b%65%6E=REDACTED");
+    expect(redact("/jobs?vendor=3")).toBe("/jobs?vendor=3");
+    expect(redact("/jobs?tokens=3&atoken=4")).toBe("/jobs?tokens=3&atoken=4");
+  });
+
+  // Only where Docker exists (GitHub); .github/workflows/ci.yml validates the same files with more settings.
+  test.runIf(spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0)(
+    "caddy validate accepts both Caddyfiles with the request log",
+    async () => {
+      const image = /caddy:[0-9.]+-alpine/.exec(await readFile("docker-compose.yml", "utf8"))![0];
+      for (const trusted of ["private_ranges", ""]) {
+        for (const file of ["Caddyfile.https", "Caddyfile.lan"]) {
+          const r = spawnSync(
+            "docker",
+            ["run", "--rm", "-v", `${resolve("docker/caddy")}:/c:ro`, "-e", "SITE_DOMAIN=signal90.example.test", "-e", `CADDY_TRUSTED_PROXIES=${trusted}`, image, "caddy", "validate", "--adapter", "caddyfile", "--config", `/c/${file}`],
+            { encoding: "utf8" },
+          );
+          expect(r.status, `${file} (${trusted || "no proxies"}): ${r.stderr}`).toBe(0);
+        }
+      }
+    },
+    120_000,
+  );
 });

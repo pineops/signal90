@@ -35,7 +35,7 @@ import { openOffersOf } from "../assignments/giveaway";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { maySeeDetail } from "../jobs/visibility";
 import { formatInvoiceNumber } from "../invoices/invoices";
-import { JOBS_PAGE_SIZE, listJobs, type Job, type JobFilter } from "../jobs/jobs";
+import { JOBS_PAGE_SIZE, listJobsUpTo, type Job, type JobFilter } from "../jobs/jobs";
 import { scheduledPayCents } from "../planning/recommend";
 import { scheduleShiftsForCaps } from "../planning/schedule";
 import { positionRateCents } from "../jobs/rate";
@@ -158,13 +158,21 @@ export async function loadJobCards(actor: Actor, tx: Tx, rows: Job[], now: Date 
   // agency release time.
   const opening = actor.role === "personnel" ? { hireDate: await hireDateOf(tx, actor.userId) } : null;
 
+  const posByJob = new Map<string, typeof posRows>();
+  for (const p of posRows) (posByJob.get(p.jobId) ?? posByJob.set(p.jobId, []).get(p.jobId)!).push(p);
+  const peopleByJob = new Map<string, typeof people>();
+  const peopleByPosition = new Map<string, typeof people>();
+  for (const a of people) {
+    (peopleByJob.get(a.jobId) ?? peopleByJob.set(a.jobId, []).get(a.jobId)!).push(a);
+    (peopleByPosition.get(a.positionId) ?? peopleByPosition.set(a.positionId, []).get(a.positionId)!).push(a);
+  }
+
   return rows.map((job) => {
     const vendor = vendorById.get(job.vendorId);
     const loc = job.locationId ? locById.get(job.locationId) : undefined;
-    const positions: CardPosition[] = posRows
-      .filter((p) => p.jobId === job.id)
+    const positions: CardPosition[] = (posByJob.get(job.id) ?? [])
       .map((p) => {
-        const on = people.filter((a) => a.positionId === p.id);
+        const on = peopleByPosition.get(p.id) ?? [];
         return {
           id: p.id,
           name: p.name,
@@ -177,7 +185,7 @@ export async function loadJobCards(actor: Actor, tx: Tx, rows: Job[], now: Date 
         };
       });
     const openSpots = positions.reduce((n, p) => n + Math.max(0, p.count - p.filled), 0);
-    const mineRow = people.find((a) => a.jobId === job.id && a.userId === actor.userId && LIVE.has(a.status));
+    const mineRow = (peopleByJob.get(job.id) ?? []).find((a) => a.userId === actor.userId && LIVE.has(a.status));
     const ownReleaseAt = viewerReleaseAt(job.releaseAt, opening, settings);
     const isReleased = released({ ...job, releaseAt: ownReleaseAt }, now);
     const availability = cardAvailability(job, now, isReleased, openSpots);
@@ -244,15 +252,15 @@ export type MyDetail = {
 export const WORKING_STATUSES: readonly AssignmentStatus[] = ["signed_up", "pending_short"];
 
 /**
- * Home's "My Schedule" and "On backup": details still ahead that the person works (signed up or pending a shorter
+ * Home's "My Schedule" and "On backup": every detail still ahead that the person works (signed up or pending a shorter
  * shift), and those they wait on as a backup. Canceled, removed and late-canceled sign-ups, and anything on a
  * canceled detail, are history: they stay on Details (My details) and in alerts, never here.
  */
-export function upNextAndBackup(mine: MyDetail[], now: Date, limit = 4): { upNext: MyDetail[]; onBackup: MyDetail[] } {
+export function upNextAndBackup(mine: MyDetail[], now: Date): { upNext: MyDetail[]; onBackup: MyDetail[] } {
   const ahead = mine.filter((d) => d.job.state !== "canceled" && d.job.state !== "declined" && d.plannedEndAt.getTime() > now.getTime());
   return {
-    upNext: ahead.filter((d) => WORKING_STATUSES.includes(d.status)).slice(0, limit),
-    onBackup: ahead.filter((d) => d.status === "backup").slice(0, limit),
+    upNext: ahead.filter((d) => WORKING_STATUSES.includes(d.status)),
+    onBackup: ahead.filter((d) => d.status === "backup"),
   };
 }
 
@@ -746,20 +754,13 @@ export async function alertSettings(actor: Actor, tx: Tx): Promise<AlertSettings
   };
 }
 
-/** Upper bound on pages read by `listAllJobs`, so a runaway window cannot load the whole table. */
+/** Upper bound on what `listAllJobs` returns, in pages of the API's list, so a runaway window cannot load the whole table. */
 const MAX_LIST_PAGES = 40;
 
 /**
- * Every job `listJobs` returns for the filter, reading page after page (nothing is silently dropped at the
- * page size). Stops at MAX_LIST_PAGES pages and reports whether it did.
+ * Every job `listJobs` returns for the filter, in its order, in one read (nothing is silently dropped at the page
+ * size). Stops at MAX_LIST_PAGES pages' worth and reports whether there were more.
  */
 export async function listAllJobs(actor: Actor, tx: Tx, filter: JobFilter): Promise<{ jobs: Job[]; truncated: boolean }> {
-  const out: Job[] = [];
-  // Sequential: reads stop at the first short page, in this transaction.
-  for (let page = 1; page <= MAX_LIST_PAGES; page++) {
-    const rows = await listJobs(actor, tx, filter, page);
-    out.push(...rows);
-    if (rows.length < JOBS_PAGE_SIZE) return { jobs: out, truncated: false };
-  }
-  return { jobs: out, truncated: true };
+  return listJobsUpTo(actor, tx, filter, MAX_LIST_PAGES * JOBS_PAGE_SIZE);
 }

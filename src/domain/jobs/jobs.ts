@@ -25,6 +25,7 @@ import { isJobLocked, openHold } from "../vendor-portal/holds";
 import { cancelRequestReason } from "../vendor-portal/rules";
 import { LATE_CANCEL_VOID_ACTION } from "../assignments/history";
 import { lockJob } from "../assignments/signup";
+import { assertSameHolders, lockHolders, type HolderSet } from "../assignments/holder-lock";
 import { cancelInvoicesWithDetail } from "../invoices/review";
 import { cleanReminderHours, cleanReminderNote } from "./reminder-choices";
 import { applySafety, loadSafety, type JobSafetyView, type SafetyInput } from "./safety";
@@ -517,14 +518,20 @@ function setRateFields(
   return rateChanged;
 }
 
+/** Whether the patch moves the detail's start, end or flexible window. */
+export function changesTimes(job: Job, patch: Partial<JobInput>): boolean {
+  const startMoved = patch.startAt !== undefined && patch.startAt.getTime() !== job.startAt.getTime();
+  const endMoved = patch.endAt !== undefined && patch.endAt.getTime() !== job.endAt.getTime();
+  const flex = patchedFlex(patch.flex, job);
+  const windowMoved =
+    patch.flex !== undefined && (flex.earliestStartAt?.getTime() !== job.flexEarliestStartAt?.getTime() || flex.latestEndAt?.getTime() !== job.flexLatestEndAt?.getTime());
+  return startMoved || endMoved || windowMoved;
+}
+
 /** Deputies on the detail the new times or window conflict with: their other details and their caps. None when neither changed. */
 async function editConflicts(tx: Tx, patch: Partial<JobInput>, before: Job, next: { startAt: Date; endAt: Date; flex: Flex }, settings: AgencySettings): Promise<ScheduleConflict[]> {
   const { startAt, endAt, flex } = next;
-  const timesChanged = startAt.getTime() !== before.startAt.getTime() || endAt.getTime() !== before.endAt.getTime();
-  const windowChanged =
-    patch.flex !== undefined &&
-    (flex.earliestStartAt?.getTime() !== before.flexEarliestStartAt?.getTime() || flex.latestEndAt?.getTime() !== before.flexLatestEndAt?.getTime());
-  if (!timesChanged && !windowChanged) return [];
+  if (!changesTimes(before, patch)) return [];
   return conflictsAt(tx, { ...before, startAt, endAt, flexEarliestStartAt: flex.earliestStartAt, flexLatestEndAt: flex.latestEndAt }, settings, new Date());
 }
 
@@ -741,6 +748,8 @@ async function editTargets(tx: Tx, first: Job, patch: Partial<JobInput>, scope: 
     .orderBy(asc(jobs.startAt), asc(jobs.id));
 }
 
+export const DATE_CHANGED = "This detail's date changed. Reload the page and try again.";
+
 /**
  * The open details of `first`'s series from its start on, locked in one query in start order, then id: the one order
  * every series edit and series cancel takes, whichever date it starts from, so two of them never hold a date the other
@@ -758,17 +767,42 @@ export async function lockSeriesFrom(tx: Tx, first: Job): Promise<{ first: Job; 
     .for("update");
   const current = rows.find((r) => r.id === first.id);
   if (!current) throw new NotFoundError("Job not found.");
-  if (current.startAt.getTime() < first.startAt.getTime()) throw new ValidationError("This detail's date changed. Reload the page and try again.");
+  if (current.startAt.getTime() < first.startAt.getTime()) throw new ValidationError(DATE_CHANGED);
   const dates = rows.filter((r) => r.startAt.getTime() >= current.startAt.getTime() && !(closed as readonly string[]).includes(r.state));
   return { first: current, dates };
 }
 
-/** updateJob without the policy check, for services that have authorized the actor themselves (vendor portal). */
+/**
+ * Before the detail's row lock: the people on it, locked when the patch moves its times (lockHolders), as new times
+ * move their planned times and a sign-up of one of them elsewhere must not check the old ones. Null when no time moves.
+ */
+export async function lockTimeHolders(tx: Tx, job: Job, patch: Partial<JobInput>): Promise<HolderSet | null> {
+  return changesTimes(job, patch) ? lockHolders(tx, [job.id]) : null;
+}
+
+/**
+ * Under the detail's row lock, after lockTimeHolders on the row read before it: refuses for a retry when someone else
+ * now holds a place on it, or when another edit moved its times since, so the patch moves them without those locks.
+ */
+export async function assertTimeHolders(tx: Tx, locked: Job, patch: Partial<JobInput>, held: HolderSet | null): Promise<void> {
+  if (held) await assertSameHolders(tx, [locked.id], held);
+  else if (changesTimes(locked, patch)) throw new ValidationError(DATE_CHANGED);
+}
+
+/**
+ * updateJob without the policy check, for services that have authorized the actor themselves (vendor portal). A
+ * caller that holds the detail's row already takes lockTimeHolders before that row and assertTimeHolders after it.
+ */
 export async function updateJobUnchecked(actor: Actor, tx: Tx, id: string, patch: Partial<JobInput>, scope: "one" | "series", opts: { alertContent?: boolean } = {}): Promise<Job[]> {
+  const first = await getRow(tx, id);
+  // The people first, then the detail, as a sign-up takes them. Only this detail's times can change: a series edit
+  // cannot change times (editTargets).
+  const held = await lockTimeHolders(tx, first, patch);
   // Every edit holds the detail (lockJob), not only a position change: an edit and a cancel landing together then
   // run one after the other, and the edit sees the cancel. A series edit takes its dates in the series order.
-  const first = scope === "series" ? await getRow(tx, id) : undefined;
-  const targets = first?.seriesId ? await editTargets(tx, first, patch, scope, true) : [await lockJob(tx, id)];
+  const targets = scope === "series" && first.seriesId ? await editTargets(tx, first, patch, scope, true) : [await lockJob(tx, id)];
+  const locked = targets.find((t) => t.id === id);
+  if (locked) await assertTimeHolders(tx, locked, patch, held);
   const settings = await getSettings(tx);
   const positions = patch.positions ? await normalizePositions(tx, patch.positions, settings) : null;
   const out: Job[] = [];
@@ -1357,11 +1391,10 @@ function confidentialConds(tx: Tx, actor: Actor, filter: JobFilter): SQL[] {
 }
 
 /**
- * Jobs starting in [from, to], 50 per page (page is 1-based), soonest first unless `sort` says otherwise. Vendors see
- * only their own. Personnel lists leave out vendors on payment hold, vendors the person hid and vendors they are
- * restricted from, except for details the person is already on.
+ * The list read for the filter, every row in list order, unpaged: `query` is not run yet. Null when the filter is
+ * `mine` and the person is on no detail. Refuses "only details I can work" over more than MAX_WORKABLE_RANGE_DAYS.
  */
-export async function listJobs(actor: Actor, tx: Tx, filter: JobFilter, page: number): Promise<Job[]> {
+async function listQuery(actor: Actor, tx: Tx, filter: JobFilter) {
   assertCanList(actor);
   const conds = filterConds(actor, tx, filter);
   if (filter.mine) {
@@ -1370,42 +1403,82 @@ export async function listJobs(actor: Actor, tx: Tx, filter: JobFilter, page: nu
       .from(assignments)
       .where(and(eq(assignments.userId, actor.userId), notInArray(assignments.status, ["canceled", "removed"])));
     const ids = mine.map((m) => m.jobId);
-    if (ids.length === 0) return [];
+    if (ids.length === 0) return null;
     conds.push(inArray(jobs.id, ids));
   }
-  const p = Math.max(1, Math.floor(page));
-  if (filter.onlyWorkable && filter.to.getTime() - filter.from.getTime() > MAX_WORKABLE_RANGE_DAYS * 86_400_000) {
-    throw new ValidationError(`Choose a date range of ${MAX_WORKABLE_RANGE_DAYS} days or less to show only the details you can work.`);
-  }
+  if (filter.onlyWorkable) assertWorkableRange(filter);
   const settings = await getSettings(tx);
-  const query = tx
-    .select(getTableColumns(jobs))
-    .from(jobs)
-    .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
-    .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
-    .where(and(...conds))
-    .orderBy(...orderFor(filter.sort ?? "date", filter.direction ?? "asc", settings));
-  if (!filter.onlyWorkable) return (await query.limit(JOBS_PAGE_SIZE).offset((p - 1) * JOBS_PAGE_SIZE)).map((j) => jobFieldsFor(actor, j));
+  // Wrapped: a query builder returned from an async function would run when awaited.
+  return {
+    query: tx
+      .select(getTableColumns(jobs))
+      .from(jobs)
+      .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
+      .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
+      .where(and(...conds))
+      .orderBy(...orderFor(filter.sort ?? "date", filter.direction ?? "asc", settings)),
+  };
+}
+
+/**
+ * Jobs starting in [from, to], 50 per page (page is 1-based), soonest first unless `sort` says otherwise. Vendors see
+ * only their own. Personnel lists leave out vendors on payment hold, vendors the person hid and vendors they are
+ * restricted from, except for details the person is already on.
+ */
+export async function listJobs(actor: Actor, tx: Tx, filter: JobFilter, page: number): Promise<Job[]> {
+  const list = await listQuery(actor, tx, filter);
+  if (!list) return [];
+  const p = Math.max(1, Math.floor(page));
+  if (!filter.onlyWorkable) return (await list.query.limit(JOBS_PAGE_SIZE).offset((p - 1) * JOBS_PAGE_SIZE)).map((j) => jobFieldsFor(actor, j));
 
   // The schedule is a private filter: apply it to the whole (bounded) result, then page.
-  const workable = await workableOnly(tx, actor.userId, await query);
+  const workable = await workableOnly(tx, actor.userId, await list.query);
   return workable.slice((p - 1) * JOBS_PAGE_SIZE, p * JOBS_PAGE_SIZE).map((j) => jobFieldsFor(actor, j));
+}
+
+/**
+ * The first `max` jobs `listJobs` lists for the filter, in its order, in one read (with "only details I can work", the
+ * whole bounded range and one schedule check), and whether there were more.
+ */
+export async function listJobsUpTo(actor: Actor, tx: Tx, filter: JobFilter, max: number): Promise<{ jobs: Job[]; truncated: boolean }> {
+  const list = await listQuery(actor, tx, filter);
+  if (!list) return { jobs: [], truncated: false };
+  const rows = filter.onlyWorkable ? await workableOnly(tx, actor.userId, await list.query) : await list.query.limit(max + 1);
+  return { jobs: rows.slice(0, max).map((j) => jobFieldsFor(actor, j)), truncated: rows.length > max };
+}
+
+/** Refuses "only details I can work" over more than MAX_WORKABLE_RANGE_DAYS. */
+export function assertWorkableRange(range: { from: Date; to: Date }): void {
+  if (range.to.getTime() - range.from.getTime() > MAX_WORKABLE_RANGE_DAYS * 86_400_000) {
+    throw new ValidationError(`Choose a date range of ${MAX_WORKABLE_RANGE_DAYS} days or less to show only the details you can work.`);
+  }
 }
 
 /** The jobs that fit the person's work schedule. */
 async function workableOnly(tx: Tx, userId: string, all: Job[]): Promise<Job[]> {
-  if (all.length === 0) return [];
+  const fit = await scheduleFit(tx, userId, all);
+  return all.filter((j) => fit.has(j.id));
+}
+
+/** The ids of the jobs that fit the person's work schedule (with buffer) and imported calendar, in one schedule read. */
+export async function scheduleFit(
+  tx: Tx,
+  userId: string,
+  rows: Array<Pick<Job, "id" | "startAt" | "endAt" | "flexEarliestStartAt" | "flexLatestEndAt" | "flexAllowShorter">>,
+): Promise<Set<string>> {
+  if (rows.length === 0) return new Set();
   let lo = Infinity;
   let hi = -Infinity;
-  for (const j of all) {
+  for (const j of rows) {
     lo = Math.min(lo, j.flexEarliestStartAt?.getTime() ?? j.startAt.getTime());
     hi = Math.max(hi, j.flexLatestEndAt?.getTime() ?? j.endAt.getTime());
   }
   const duty = await loadDuty(tx, userId, new Date(lo), new Date(hi));
-  return all.filter((j) =>
+  const fits = rows.filter((j) =>
     fitsSchedule(
       { startAt: j.startAt, endAt: j.endAt, flex: j.flexEarliestStartAt && j.flexLatestEndAt ? { earliestStartAt: j.flexEarliestStartAt, latestEndAt: j.flexLatestEndAt, allowShorter: j.flexAllowShorter } : null },
       duty,
     ),
   );
+  return new Set(fits.map((j) => j.id));
 }

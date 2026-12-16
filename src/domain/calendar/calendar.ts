@@ -7,7 +7,7 @@ import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
 import { isStaff } from "../auth/roles";
 import { ForbiddenError } from "../errors";
-import { startWindow, type JobSort } from "../jobs/jobs";
+import { assertWorkableRange, scheduleFit, startWindow, type JobSort } from "../jobs/jobs";
 import { listAllJobs, loadJobCards, myDetails, type JobCard, type MyDetail } from "../personnel/views";
 import { agencyDateOnly, agencyDateParts, agencyDayKey, agencyInstant, agencyWeekKey } from "../time/agency-time";
 import { scheduledPayCents } from "../planning/recommend";
@@ -229,6 +229,14 @@ function keptByFilters(f: DetailFilters, q: string, job: typeof jobs.$inferSelec
   return matchesText(q, job, e.vendorName, e.locationName);
 }
 
+/** The pay a viewer sees: their own position's rate when they hold one, else the base and the highest. */
+function rateRange(baseCents: number, ownPositionId: string | undefined, positions: Array<{ id: string; diff: number }>): { rateCents: number; maxRateCents: number } {
+  const ownPosition = ownPositionId ? positions.find((p) => p.id === ownPositionId) : undefined;
+  const rateCents = baseCents + (ownPosition?.diff ?? 0);
+  const maxRateCents = ownPosition ? rateCents : baseCents + Math.max(0, ...positions.map((p) => p.diff));
+  return { rateCents, maxRateCents };
+}
+
 export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, f: DetailFilters, now: Date = new Date()): Promise<{ entries: CalEntry[]; truncated: boolean }> {
   if (actor.role === "vendor") throw new ForbiddenError();
   assertCan(actor, "job.read");
@@ -255,14 +263,18 @@ export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, 
   const opening = await ownOpening(actor, tx);
   const offered = await offeredSpots(tx, f.openOnly, people, rows, now);
   const picked = pickable(actor, f);
+  const peopleByJob = new Map<string, typeof people>();
+  for (const p of people) (peopleByJob.get(p.jobId) ?? peopleByJob.set(p.jobId, []).get(p.jobId)!).push(p);
+  const positionsByJob = new Map<string, typeof posRows>();
+  for (const p of posRows) (positionsByJob.get(p.jobId) ?? positionsByJob.set(p.jobId, []).get(p.jobId)!).push(p);
   for (const job of rows) {
     const vendor = vendorById.get(job.vendorId);
     const loc = job.locationId ? locById.get(job.locationId) : undefined;
     const locationName = loc?.name ?? null;
-    const on = people.filter((p) => p.jobId === job.id);
+    const on = peopleByJob.get(job.id) ?? [];
     const own = on.find((p) => p.userId === actor.userId && p.status !== "late_canceled" && p.status !== "no_show");
     const mine = !!own;
-    const positions = posRows.filter((p) => p.jobId === job.id);
+    const positions = positionsByJob.get(job.id) ?? [];
     const needed = positions.reduce((n, p) => n + p.count, 0);
     const filled = on.filter((p) => FILLING.has(p.status)).length;
     const status = calStatus({ ...job, releaseAt: viewerReleaseAt(job.releaseAt, opening, settings) }, needed, filled, now);
@@ -275,9 +287,7 @@ export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, 
 
     const span = { startAt: job.startAt, endAt: job.endAt };
     // As on the job card: a person on the detail sees their own position's pay; everyone else the base and the highest.
-    const ownPosition = own ? positions.find((p) => p.id === own.positionId) : undefined;
-    const rateCents = job.rateCents + (ownPosition?.diff ?? 0);
-    const maxRateCents = ownPosition ? rateCents : job.rateCents + Math.max(0, ...positions.map((p) => p.diff));
+    const { rateCents, maxRateCents } = rateRange(job.rateCents, own?.positionId, positions);
     out.push({
       id: job.id,
       number: job.number,
@@ -339,17 +349,18 @@ export async function detailCards(
   const { entries, truncated } = await calendarEntries(actor, tx, window, { ...f, workable: false }, now);
   const keep = new Set(entries.map((e) => e.id));
   if (keep.size === 0) return { cards: [], truncated, hiddenNotEligible: 0, gone };
+  if (f.workable) assertWorkableRange(window);
   const base = { ...window, mine: f.mine || undefined, sort: f.sort, direction: f.sort === "date" ? ("asc" as const) : ("desc" as const) };
-  const scheduled = (await listAllJobs(actor, tx, { ...base, onlyWorkable: f.workable || undefined })).jobs.filter((j) => keep.has(j.id));
-  const shown = f.workable ? await eligibleDetails(tx, actor.userId, scheduled) : scheduled;
-  const toCards = async (rows: typeof shown) =>
-    (await loadJobCards(actor, tx, rows, now)).filter(
-      (c) => (c.availability !== "started" || c.mine || opts.keepStarted) && (!f.openOnly || (c.availability === "open" && !c.mine)) && (!f.flex || c.flex !== null),
-    );
-  const cards = await toCards(shown);
-  // "Only details I'm eligible for" uses the person's rank, flags and private schedule: say how many it hid.
-  const hiddenNotEligible = f.workable ? Math.max(0, (await toCards((await listAllJobs(actor, tx, base)).jobs.filter((j) => keep.has(j.id)))).length - cards.length) : 0;
-  return { cards, truncated, hiddenNotEligible, gone };
+  const rows = (await listAllJobs(actor, tx, base)).jobs.filter((j) => keep.has(j.id));
+  const listed = (c: JobCard) =>
+    (c.availability !== "started" || c.mine || opts.keepStarted) && (!f.openOnly || (c.availability === "open" && !c.mine)) && (!f.flex || c.flex !== null);
+  const all = (await loadJobCards(actor, tx, rows, now)).filter(listed);
+  if (!f.workable) return { cards: all, truncated, hiddenNotEligible: 0, gone };
+  // "Only details I'm eligible for" uses the person's private schedule, rank and flags: say how many it hid.
+  const fit = await scheduleFit(tx, actor.userId, rows);
+  const eligible = new Set((await eligibleDetails(tx, actor.userId, rows.filter((j) => fit.has(j.id)))).map((j) => j.id));
+  const cards = all.filter((c) => eligible.has(c.id));
+  return { cards, truncated, hiddenNotEligible: all.length - cards.length, gone };
 }
 
 export type FilterOptions = {

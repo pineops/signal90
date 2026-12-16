@@ -18,8 +18,8 @@ import { approveInvoice, editInvoice, resendInvoice, sendApprovedInvoice, sendBa
 import type { SendSchedule } from "@/domain/invoices/send-schedule";
 import { copyJob, createJobsOnDates, createRecurringJobs } from "@/domain/jobs/copy";
 import { setConfidential } from "@/domain/jobs/confidential";
-import { createJobInSeries, holdJob, reactivateJob, releaseJob, updateJob, type JobInput } from "@/domain/jobs/jobs";
-import { applyEdit, previewEdit, seriesIds, type EditPatch } from "@/domain/jobs/bulk-edit";
+import { createJobInSeries, DATE_CHANGED, holdJob, reactivateJob, releaseJob, updateJob, type JobInput } from "@/domain/jobs/jobs";
+import { applyEdit, lockEditHolders, previewEdit, seriesIds, type EditPatch } from "@/domain/jobs/bulk-edit";
 import { decideQualificationRequest } from "@/domain/jobs/qualifications";
 import { addDays, expandSelection, type DateSelection, type Recurrence } from "@/domain/jobs/recurrence";
 import { resolveSafetyPins } from "@/domain/jobs/safety";
@@ -173,6 +173,11 @@ export async function editDetailAction(input: {
 }): Promise<ActionResult> {
   if (input.scope === "one" || !(input.times?.startTime || input.times?.endTime)) return updateDetailAction(input);
   return act(async (actor, tx) => {
+    // New times move the planned times of the people on the dates they change, so those people are locked before
+    // updateJob holds the dates, as a sign-up takes them; applyEdit checks again under its locks.
+    const ids = await seriesIds(tx, input.jobId, "series");
+    const times = editPatch({ ...input.times!, ...(input.conflictOverride ? { conflictOverride: input.conflictOverride } : {}) });
+    const held = await lockEditHolders(actor, tx, ids, times);
     const full = detailInput({ ...input.detail, safetyNotes: "", safetyAddresses: [] }, input.date);
     const patch: Partial<JobInput> = { ...full };
     delete patch.vendorId;
@@ -188,8 +193,11 @@ export async function editDetailAction(input: {
     }
     // Positions and description alert here; the times alert from applyEdit below, so nothing is told twice.
     const saved = await updateJob(actor, tx, input.jobId, patch, "series", { alertContent: true });
-    const ids = await seriesIds(tx, input.jobId, "series");
-    await applyEdit(actor, tx, ids, editPatch({ ...input.times!, ...(input.conflictOverride ? { conflictOverride: input.conflictOverride } : {}) }));
+    // updateJob locked the series dates as they stand now; the new times must go to exactly those dates, or a date
+    // reopened or moved during the wait for the holders would get the content but not the times.
+    const savedIds = new Set(saved.map((j) => j.id));
+    if (saved.length !== ids.length || ids.some((id) => !savedIds.has(id))) throw new ValidationError(DATE_CHANGED);
+    await applyEdit(actor, tx, ids, times, new Date(), held);
     return { ok: true, message: `Saved ${saved.length} details.` };
   });
 }

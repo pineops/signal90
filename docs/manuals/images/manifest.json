@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-15",
+  "capturedAt": "2026-12-16",
   "source": "staging",
   "shots": [
     {
@@ -576,7 +576,7 @@
       "path": "/coordinate",
       "size": "desktop",
       "width": 1280,
-      "height": 100
+      "height": 140
     },
     {
       "file": "coordinator-admin/28-training-mode-2-phone.webp",
@@ -1044,7 +1044,7 @@
       "path": "/home",
       "size": "desktop",
       "width": 487,
-      "height": 511
+      "height": 655
     },
     {
       "file": "deputy/07-finding-and-sorting-details-3-phone.webp",
@@ -1053,7 +1053,7 @@
       "path": "/home",
       "size": "phone",
       "width": 700,
-      "height": 1366
+      "height": 1712
     },
     {
       "file": "deputy/08-calendar-1-desktop.webp",
@@ -1608,7 +1608,7 @@
       "file": "deputy/23-messages-3-phone.webp",
       "source": "staging",
       "role": "deputy",
-      "path": "/messages/a492f47b-9e6a-403e-ba31-5075d9338622",
+      "path": "/messages/3b1adfe5-e505-46c3-a2ba-96cfdc4160cf",
       "size": "phone",
       "width": 780,
       "height": 1688
