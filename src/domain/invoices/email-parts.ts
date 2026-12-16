@@ -1,4 +1,3 @@
-import { getEmailSender } from "@/lib/email/sender";
 import type { OutgoingEmail } from "@/lib/email/types";
 import { errorForLog } from "@/lib/log-error";
 
@@ -44,11 +43,11 @@ export function packW9s(firstBytes: number, w9s: W9File[], cap = MAX_EMAIL_ATTAC
 /** How long to wait before each further try of a later email of W-9s: three tries in all. */
 export const LATER_PART_WAITS_MS = [5_000, 30_000];
 
-/** Sends a later email of W-9s, trying again after each wait; false when every try failed. */
-export async function sendWithRetries(msg: OutgoingEmail, waitsMs: number[] = LATER_PART_WAITS_MS): Promise<boolean> {
+/** Sends a later email of W-9s (`send`), trying again after each wait; false when every try failed. */
+export async function sendWithRetries(send: () => Promise<void>, waitsMs: number[] = LATER_PART_WAITS_MS): Promise<boolean> {
   for (let attempt = 0; ; attempt++) {
     try {
-      await getEmailSender().send(msg);
+      await send();
       return true;
     } catch (err) {
       console.error("A later email of W-9s was not accepted:", errorForLog(err));

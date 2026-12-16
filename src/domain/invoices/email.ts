@@ -309,7 +309,7 @@ export async function deliverInvoiceEmail(
   await recordSent(`Invoice ${invoiceId}`, () => markSent(invoiceId, w9SentAt), () => alertNotMarked(invoiceId));
   // The W-9 that did not fit beside the invoice follows; one that is not accepted, or too large to email, is told.
   const later: OutgoingEmail | null = w9Later;
-  if (later && (await sendWithRetries(later, o.laterPartWaitsMs))) {
+  if (later && (await sendWithRetries(() => getEmailSender().send(later), o.laterPartWaitsMs))) {
     const at = new Date();
     await recordSent(`Invoice ${invoiceId} W-9`, () => markW9Sent(invoiceId, at), () => Promise.resolve());
   } else if (later || w9TooLarge) await alertW9NotSent(invoiceId, w9TooLarge);

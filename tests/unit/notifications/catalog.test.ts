@@ -33,7 +33,8 @@ const SEND_SITES: Array<{ file: string; call: string; key: CatalogKey | "notify"
   { file: "src/domain/invoices/batch.ts", call: "queueInvoiceBatchJob(", key: "invoice.delivery" },
   { file: "src/domain/invoices/batch.ts", call: "getEmailSender().send(", key: "invoice.delivery" },
   // The later emails of W-9s that did not fit in an invoice email under the size cap.
-  { file: "src/domain/invoices/email-parts.ts", call: "getEmailSender().send(", key: "invoice.delivery" },
+  { file: "src/domain/invoices/batch.ts", call: "getEmailSender().send(", key: "invoice.delivery" },
+  { file: "src/domain/invoices/email.ts", call: "getEmailSender().send(", key: "invoice.delivery" },
   { file: "src/domain/invoices/email.ts", call: "queueInvoiceJob(", key: "invoice.delivery" },
   // A staff resend of an invoice already sent: the same invoice email.
   { file: "src/domain/invoices/email.ts", call: "queueInvoiceJob(", key: "invoice.delivery" },

@@ -791,7 +791,7 @@ export async function deliverInvoiceBatchEmail(batchId: string, o: { finalAttemp
   const failed: string[] = [];
   // Sequential: the parts go in order, after the invoices.
   for (const part of later) {
-    if (await sendWithRetries(part.msg, o.laterPartWaitsMs ?? LATER_PART_WAITS_MS)) {
+    if (await sendWithRetries(() => getEmailSender().send(part.msg), o.laterPartWaitsMs ?? LATER_PART_WAITS_MS)) {
       const at = new Date();
       await recordSent(`Invoice batch ${batchId} W-9s`, () => markW9sSent(part.w9Ids, at), () => Promise.resolve());
     } else failed.push(...part.names);
