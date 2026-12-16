@@ -35,7 +35,7 @@ import { openOffersOf } from "../assignments/giveaway";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { maySeeDetail } from "../jobs/visibility";
 import { formatInvoiceNumber } from "../invoices/invoices";
-import { JOBS_PAGE_SIZE, listJobs, type Job, type JobFilter } from "../jobs/jobs";
+import { JOBS_PAGE_SIZE, listJobsUpTo, type Job, type JobFilter } from "../jobs/jobs";
 import { scheduledPayCents } from "../planning/recommend";
 import { scheduleShiftsForCaps } from "../planning/schedule";
 import { positionRateCents } from "../jobs/rate";
@@ -746,20 +746,13 @@ export async function alertSettings(actor: Actor, tx: Tx): Promise<AlertSettings
   };
 }
 
-/** Upper bound on pages read by `listAllJobs`, so a runaway window cannot load the whole table. */
+/** Upper bound on what `listAllJobs` returns, in pages of the API's list, so a runaway window cannot load the whole table. */
 const MAX_LIST_PAGES = 40;
 
 /**
- * Every job `listJobs` returns for the filter, reading page after page (nothing is silently dropped at the
- * page size). Stops at MAX_LIST_PAGES pages and reports whether it did.
+ * Every job `listJobs` returns for the filter, in its order, in one read (nothing is silently dropped at the page
+ * size). Stops at MAX_LIST_PAGES pages' worth and reports whether there were more.
  */
 export async function listAllJobs(actor: Actor, tx: Tx, filter: JobFilter): Promise<{ jobs: Job[]; truncated: boolean }> {
-  const out: Job[] = [];
-  // Sequential: reads stop at the first short page, in this transaction.
-  for (let page = 1; page <= MAX_LIST_PAGES; page++) {
-    const rows = await listJobs(actor, tx, filter, page);
-    out.push(...rows);
-    if (rows.length < JOBS_PAGE_SIZE) return { jobs: out, truncated: false };
-  }
-  return { jobs: out, truncated: true };
+  return listJobsUpTo(actor, tx, filter, MAX_LIST_PAGES * JOBS_PAGE_SIZE);
 }

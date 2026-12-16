@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
-import { Client } from "pg";
 import { useEmailQueue } from "../../setup/email-queue";
+import { measure } from "../../setup/query-count";
 import { useTestDb } from "../../setup/test-db";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
@@ -20,24 +20,6 @@ import { planBulk, runBulk } from "@/domain/users/bulk";
 const PERF = Boolean(process.env.S90_PERF);
 const PEOPLE = PERF ? 500 : 40;
 const DAY = 86_400_000;
-
-/** Counts every query any pg client sends while `fn` runs. */
-async function measure<T>(label: string, fn: () => Promise<T>): Promise<{ value: T; queries: number }> {
-  const original = Client.prototype.query;
-  let queries = 0;
-  Client.prototype.query = function (this: Client, ...args: unknown[]) {
-    queries++;
-    return (original as (...a: unknown[]) => unknown).apply(this, args);
-  } as typeof original;
-  const started = performance.now();
-  try {
-    const value = await fn();
-    if (PERF) console.log(`${label}: ${Math.round(performance.now() - started)} ms, ${queries} queries`);
-    return { value, queries };
-  } finally {
-    Client.prototype.query = original;
-  }
-}
 
 describe(`per-person paths at ${PEOPLE} people`, () => {
   const get = useTestDb();

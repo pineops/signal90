@@ -1357,11 +1357,10 @@ function confidentialConds(tx: Tx, actor: Actor, filter: JobFilter): SQL[] {
 }
 
 /**
- * Jobs starting in [from, to], 50 per page (page is 1-based), soonest first unless `sort` says otherwise. Vendors see
- * only their own. Personnel lists leave out vendors on payment hold, vendors the person hid and vendors they are
- * restricted from, except for details the person is already on.
+ * The list read for the filter, every row in list order, unpaged: `query` is not run yet. Null when the filter is
+ * `mine` and the person is on no detail. Refuses "only details I can work" over more than MAX_WORKABLE_RANGE_DAYS.
  */
-export async function listJobs(actor: Actor, tx: Tx, filter: JobFilter, page: number): Promise<Job[]> {
+async function listQuery(actor: Actor, tx: Tx, filter: JobFilter) {
   assertCanList(actor);
   const conds = filterConds(actor, tx, filter);
   if (filter.mine) {
@@ -1370,26 +1369,50 @@ export async function listJobs(actor: Actor, tx: Tx, filter: JobFilter, page: nu
       .from(assignments)
       .where(and(eq(assignments.userId, actor.userId), notInArray(assignments.status, ["canceled", "removed"])));
     const ids = mine.map((m) => m.jobId);
-    if (ids.length === 0) return [];
+    if (ids.length === 0) return null;
     conds.push(inArray(jobs.id, ids));
   }
-  const p = Math.max(1, Math.floor(page));
   if (filter.onlyWorkable && filter.to.getTime() - filter.from.getTime() > MAX_WORKABLE_RANGE_DAYS * 86_400_000) {
     throw new ValidationError(`Choose a date range of ${MAX_WORKABLE_RANGE_DAYS} days or less to show only the details you can work.`);
   }
   const settings = await getSettings(tx);
-  const query = tx
-    .select(getTableColumns(jobs))
-    .from(jobs)
-    .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
-    .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
-    .where(and(...conds))
-    .orderBy(...orderFor(filter.sort ?? "date", filter.direction ?? "asc", settings));
-  if (!filter.onlyWorkable) return (await query.limit(JOBS_PAGE_SIZE).offset((p - 1) * JOBS_PAGE_SIZE)).map((j) => jobFieldsFor(actor, j));
+  // Wrapped: a query builder returned from an async function would run when awaited.
+  return {
+    query: tx
+      .select(getTableColumns(jobs))
+      .from(jobs)
+      .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
+      .leftJoin(vendorLocations, eq(vendorLocations.id, jobs.locationId))
+      .where(and(...conds))
+      .orderBy(...orderFor(filter.sort ?? "date", filter.direction ?? "asc", settings)),
+  };
+}
+
+/**
+ * Jobs starting in [from, to], 50 per page (page is 1-based), soonest first unless `sort` says otherwise. Vendors see
+ * only their own. Personnel lists leave out vendors on payment hold, vendors the person hid and vendors they are
+ * restricted from, except for details the person is already on.
+ */
+export async function listJobs(actor: Actor, tx: Tx, filter: JobFilter, page: number): Promise<Job[]> {
+  const list = await listQuery(actor, tx, filter);
+  if (!list) return [];
+  const p = Math.max(1, Math.floor(page));
+  if (!filter.onlyWorkable) return (await list.query.limit(JOBS_PAGE_SIZE).offset((p - 1) * JOBS_PAGE_SIZE)).map((j) => jobFieldsFor(actor, j));
 
   // The schedule is a private filter: apply it to the whole (bounded) result, then page.
-  const workable = await workableOnly(tx, actor.userId, await query);
+  const workable = await workableOnly(tx, actor.userId, await list.query);
   return workable.slice((p - 1) * JOBS_PAGE_SIZE, p * JOBS_PAGE_SIZE).map((j) => jobFieldsFor(actor, j));
+}
+
+/**
+ * The first `max` jobs `listJobs` lists for the filter, in its order, in one read (with "only details I can work", the
+ * whole bounded range and one schedule check), and whether there were more.
+ */
+export async function listJobsUpTo(actor: Actor, tx: Tx, filter: JobFilter, max: number): Promise<{ jobs: Job[]; truncated: boolean }> {
+  const list = await listQuery(actor, tx, filter);
+  if (!list) return { jobs: [], truncated: false };
+  const rows = filter.onlyWorkable ? await workableOnly(tx, actor.userId, await list.query) : await list.query.limit(max + 1);
+  return { jobs: rows.slice(0, max).map((j) => jobFieldsFor(actor, j)), truncated: rows.length > max };
 }
 
 /** The jobs that fit the person's work schedule. */
