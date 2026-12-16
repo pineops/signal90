@@ -27,7 +27,7 @@ Deputies bill you directly after each detail. The agency never handles the money
 ## Good to know
 
 - You see an invoice only once it is sent to you. An invoice still in review, approved but not sent, or waiting for a weekly or monthly batch is not shown.
-- Some agencies send invoices in a weekly or monthly batch, with a cover sheet that totals the batch.
+- Some agencies send invoices in a weekly or monthly batch: one PDF with a summary that totals the batch, then each invoice. When W-9s come with the invoices and do not all fit in one email, the rest follow in separate emails marked "part 2 of 3" and so on.
 - Questions about an invoice go to the extra duty office, not the deputy.
 - Invoices are also emailed, with the PDF, to your billing email addresses. The email links to the invoice's page. If you need an invoice in another format, such as large print or an accessible document, reply to the email or contact the agency. An email can be held up or fail, so check **Invoices** for new invoices rather than relying on email alone.
 - If your agency has payment reminders on, an invoice gets one reminder email when it is your turn to act on it and the time allowed runs out. No reminder is sent while the invoice is waiting on the extra duty office or a deputy. The reminder can be held up or not arrive, for example while the agency has outgoing email paused, and it is not sent again, so do not rely on it to know a payment is due. Signal 90 checks once each morning: if reminders are off at the first check after the time runs out, turning them on later does not send one for that invoice.

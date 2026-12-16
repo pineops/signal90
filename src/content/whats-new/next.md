@@ -1,0 +1,2 @@
+- Invoice batches now arrive as one PDF: the summary, then every invoice.
+- Invoice emails stay under the size mail servers accept; a batch with large W-9s goes out in parts.
