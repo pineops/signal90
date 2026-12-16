@@ -107,8 +107,8 @@ describe("security headers", () => {
     }
   });
 
-  test("both Caddyfiles carry the same request log block, with token and Referer removed", async () => {
-    // Secrets travel in the path (password reset) and in a token query value (calendar feed, invitation); a Referer can carry those URLs.
+  test("both Caddyfiles carry the same request log block, with token, Referer and response Location removed", async () => {
+    // Secrets travel in the path (password reset) and in a token query value (calendar feed, invitation); a Referer can carry those URLs, and opening a reset link redirects to an address with the token (response Location).
     const block = [
       "\tlog {",
       "\t\toutput file /data/access.log {",
@@ -119,6 +119,7 @@ describe("security headers", () => {
       "\t\tformat filter {",
       "\t\t\trequest>uri regexp \"(/reset-password/)[^/?]+|([?&]token=)[^&]*\" \"${1}${2}REDACTED\"",
       "\t\t\trequest>headers>Referer delete",
+      "\t\t\tresp_headers>Location delete",
       "\t\t\twrap json",
       "\t\t}",
       "\t}",

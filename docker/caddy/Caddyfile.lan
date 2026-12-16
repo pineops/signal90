@@ -23,6 +23,7 @@
 		format filter {
 			request>uri regexp "(/reset-password/)[^/?]+|([?&]token=)[^&]*" "${1}${2}REDACTED"
 			request>headers>Referer delete
+			resp_headers>Location delete
 			wrap json
 		}
 	}
