@@ -7,7 +7,7 @@ import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
 import { isStaff } from "../auth/roles";
 import { ForbiddenError } from "../errors";
-import { startWindow, type JobSort } from "../jobs/jobs";
+import { assertWorkableRange, scheduleFit, startWindow, type JobSort } from "../jobs/jobs";
 import { listAllJobs, loadJobCards, myDetails, type JobCard, type MyDetail } from "../personnel/views";
 import { agencyDateOnly, agencyDateParts, agencyDayKey, agencyInstant, agencyWeekKey } from "../time/agency-time";
 import { scheduledPayCents } from "../planning/recommend";
@@ -339,17 +339,18 @@ export async function detailCards(
   const { entries, truncated } = await calendarEntries(actor, tx, window, { ...f, workable: false }, now);
   const keep = new Set(entries.map((e) => e.id));
   if (keep.size === 0) return { cards: [], truncated, hiddenNotEligible: 0, gone };
+  if (f.workable) assertWorkableRange(window);
   const base = { ...window, mine: f.mine || undefined, sort: f.sort, direction: f.sort === "date" ? ("asc" as const) : ("desc" as const) };
-  const scheduled = (await listAllJobs(actor, tx, { ...base, onlyWorkable: f.workable || undefined })).jobs.filter((j) => keep.has(j.id));
-  const shown = f.workable ? await eligibleDetails(tx, actor.userId, scheduled) : scheduled;
-  const toCards = async (rows: typeof shown) =>
-    (await loadJobCards(actor, tx, rows, now)).filter(
-      (c) => (c.availability !== "started" || c.mine || opts.keepStarted) && (!f.openOnly || (c.availability === "open" && !c.mine)) && (!f.flex || c.flex !== null),
-    );
-  const cards = await toCards(shown);
-  // "Only details I'm eligible for" uses the person's rank, flags and private schedule: say how many it hid.
-  const hiddenNotEligible = f.workable ? Math.max(0, (await toCards((await listAllJobs(actor, tx, base)).jobs.filter((j) => keep.has(j.id)))).length - cards.length) : 0;
-  return { cards, truncated, hiddenNotEligible, gone };
+  const rows = (await listAllJobs(actor, tx, base)).jobs.filter((j) => keep.has(j.id));
+  const listed = (c: JobCard) =>
+    (c.availability !== "started" || c.mine || opts.keepStarted) && (!f.openOnly || (c.availability === "open" && !c.mine)) && (!f.flex || c.flex !== null);
+  const all = (await loadJobCards(actor, tx, rows, now)).filter(listed);
+  if (!f.workable) return { cards: all, truncated, hiddenNotEligible: 0, gone };
+  // "Only details I'm eligible for" uses the person's private schedule, rank and flags: say how many it hid.
+  const fit = await scheduleFit(tx, actor.userId, rows);
+  const eligible = new Set((await eligibleDetails(tx, actor.userId, rows.filter((j) => fit.has(j.id)))).map((j) => j.id));
+  const cards = all.filter((c) => eligible.has(c.id));
+  return { cards, truncated, hiddenNotEligible: all.length - cards.length, gone };
 }
 
 export type FilterOptions = {

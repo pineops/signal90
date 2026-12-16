@@ -1372,9 +1372,7 @@ async function listQuery(actor: Actor, tx: Tx, filter: JobFilter) {
     if (ids.length === 0) return null;
     conds.push(inArray(jobs.id, ids));
   }
-  if (filter.onlyWorkable && filter.to.getTime() - filter.from.getTime() > MAX_WORKABLE_RANGE_DAYS * 86_400_000) {
-    throw new ValidationError(`Choose a date range of ${MAX_WORKABLE_RANGE_DAYS} days or less to show only the details you can work.`);
-  }
+  if (filter.onlyWorkable) assertWorkableRange(filter);
   const settings = await getSettings(tx);
   // Wrapped: a query builder returned from an async function would run when awaited.
   return {
@@ -1415,20 +1413,38 @@ export async function listJobsUpTo(actor: Actor, tx: Tx, filter: JobFilter, max:
   return { jobs: rows.slice(0, max).map((j) => jobFieldsFor(actor, j)), truncated: rows.length > max };
 }
 
+/** Refuses "only details I can work" over more than MAX_WORKABLE_RANGE_DAYS. */
+export function assertWorkableRange(range: { from: Date; to: Date }): void {
+  if (range.to.getTime() - range.from.getTime() > MAX_WORKABLE_RANGE_DAYS * 86_400_000) {
+    throw new ValidationError(`Choose a date range of ${MAX_WORKABLE_RANGE_DAYS} days or less to show only the details you can work.`);
+  }
+}
+
 /** The jobs that fit the person's work schedule. */
 async function workableOnly(tx: Tx, userId: string, all: Job[]): Promise<Job[]> {
-  if (all.length === 0) return [];
+  const fit = await scheduleFit(tx, userId, all);
+  return all.filter((j) => fit.has(j.id));
+}
+
+/** The ids of the jobs that fit the person's work schedule (with buffer) and imported calendar, in one schedule read. */
+export async function scheduleFit(
+  tx: Tx,
+  userId: string,
+  rows: Array<Pick<Job, "id" | "startAt" | "endAt" | "flexEarliestStartAt" | "flexLatestEndAt" | "flexAllowShorter">>,
+): Promise<Set<string>> {
+  if (rows.length === 0) return new Set();
   let lo = Infinity;
   let hi = -Infinity;
-  for (const j of all) {
+  for (const j of rows) {
     lo = Math.min(lo, j.flexEarliestStartAt?.getTime() ?? j.startAt.getTime());
     hi = Math.max(hi, j.flexLatestEndAt?.getTime() ?? j.endAt.getTime());
   }
   const duty = await loadDuty(tx, userId, new Date(lo), new Date(hi));
-  return all.filter((j) =>
+  const fits = rows.filter((j) =>
     fitsSchedule(
       { startAt: j.startAt, endAt: j.endAt, flex: j.flexEarliestStartAt && j.flexLatestEndAt ? { earliestStartAt: j.flexEarliestStartAt, latestEndAt: j.flexLatestEndAt, allowShorter: j.flexAllowShorter } : null },
       duty,
     ),
   );
+  return new Set(fits.map((j) => j.id));
 }
