@@ -10,6 +10,8 @@ Sign-up is first come, first served. Signal 90 checks every rule for you and sho
 
 4. A **Before you sign up** box shows the agency's sign-up warning. Read it and choose **Accept and sign up**, or **Not now** to stop. When the detail has an **Officer safety** card, read it too.
 
+## After you sign up
+
 **My Schedule** on **Home** lists every upcoming detail you are signed up for, soonest first, and **On backup** lists every detail you are backup on.
 
 ## When a detail opens for you
