@@ -908,9 +908,11 @@ Turning two processes on or off also restarts the existing web container (its se
 unavailable for a few seconds. `WEB_PROCESSES=0` stops the site; use 1 or 2.
 Updates keep the setting, since `scripts/update.sh` never changes `.env`.
 
-The supported values are 1 and 2. The two processes share address lookups: each keeps to its share of the provider's
-pace and of each person's lookup limit, so the totals are the same as with one. With 6 or more processes each one's
-share would be slower than a lookup may wait, and address checks would answer that the lookup is unavailable.
+The supported values are 1 and 2. The two processes share address lookups: each spaces its own lookups twice as far
+apart as one process would, and allows each person half their lookup limit. On average the pace stays within the
+provider's limit, but now and then two lookups, one from each process, can start close together. With 6 or more
+processes each one's share would be slower than a lookup may wait, and address checks would answer that the lookup is
+unavailable.
 
 What stays the same with two: sign-in limits, lockouts, blocked addresses, the API key limit and sessions are kept in
 the database, so both processes see the same ones. Postgres allows 200 connections (`docker-compose.yml`), enough for
