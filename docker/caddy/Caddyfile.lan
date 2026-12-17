@@ -52,6 +52,11 @@
 		# a GET.
 		fail_duration 3s
 		lb_try_duration 5s
+		# Node closes a connection left idle for 5 seconds. Caddy drops its own idle ones sooner, so it never sends a
+		# request on one Node is closing: that would count as a failure and skip a lone container for 3 seconds.
+		transport http {
+			keepalive 4s
+		}
 		# The one client address the app believes (web trusts this header only from Caddy's network): the visitor's,
 		# as settled above.
 		header_up X-Forwarded-For {client_ip}

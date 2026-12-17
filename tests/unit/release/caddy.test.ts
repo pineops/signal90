@@ -59,6 +59,14 @@ describe("Caddy in front of one or two web containers", () => {
     expect(block).not.toMatch(/unhealthy_status|unhealthy_latency|unhealthy_request_count/);
   });
 
+  test.each(FILES)("%s closes idle connections to the app before Node does, so a reused one is never already closed", (file) => {
+    const block = proxyBlock(read(file));
+    expect(block).toContain("\t\ttransport http {\n\t\t\tkeepalive 4s\n\t\t}\n");
+    // Node's http server closes an idle keep-alive connection after 5 seconds (its default; src/server.ts keeps it).
+    expect(read("src/server.ts")).not.toMatch(/keepAliveTimeout/);
+    expect(Number(/keepalive (\d+)s/.exec(block)?.[1])).toBeLessThan(5);
+  });
+
   test("both Caddyfiles proxy the same way", () => {
     expect(proxyBlock(read(FILES[0]))).toBe(proxyBlock(read(FILES[1])));
   });
