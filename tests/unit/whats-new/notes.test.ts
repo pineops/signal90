@@ -119,8 +119,9 @@ describe("What's new notes", () => {
 
   test("the draft for the next release (next.md) is well formed, so it cannot ship broken", () => {
     const draft = readFileSync(join(notesRoot(), "next.md"), "utf8");
-    // next.md has no header until release; a stand-in one lets the same parser check the rest.
-    expect(() => parseNotes("0.0.0.md", `# 0.0.0, 2000-01-01\n\n${draft}`)).not.toThrow();
+    // next.md has no header until release; a stand-in one lets the same parser check the rest. It is empty right after
+    // a release, which is fine.
+    if (draft.trim() !== "") expect(() => parseNotes("0.0.0.md", `# 0.0.0, 2000-01-01\n\n${draft}`)).not.toThrow();
     expect(draft).not.toMatch(/^# /m);
     expect(draft).not.toMatch(/—|\p{Extended_Pictographic}/u);
   });
