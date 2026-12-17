@@ -366,7 +366,7 @@ and break the build. Then it restarts the app on the new version, in one of two 
 - It also pulls the Postgres and Caddy images the Compose file names (those the install runs, with
   `docker compose pull postgres caddy`), before any file changes, so their patch releases arrive with the update (a
   failed pull changes nothing). Their containers are recreated only at the final `docker compose up`, after the
-  backup, and only when the pulled image is new. The Postgres version stays at 17: a new Postgres major needs a dump
+  backup, and only when the pulled image is new or their settings changed (the release that raised Postgres to 200 connections recreates it once, and a revert to the earlier release recreates it again). The Postgres version stays at 17: a new Postgres major needs a dump
   and restore, so it is never taken by an update. The shared Caddy in "Several apps on one server" is not part of
   this install: pull its image yourself (an install whose own Caddy is in the `own-caddy` profile pulls only
   Postgres).
@@ -904,6 +904,8 @@ To turn it on, set `WEB_PROCESSES=2` in `.env` (change the line if it is there, 
 `COMPOSE_PROJECT_NAME`, then `-web-1` and `-web-2`); wait until both are `healthy`. Caddy finds both by itself, sends
 each request to the one with fewer requests in progress, and skips one that is restarting. To turn it off, set
 `WEB_PROCESSES=1` (or remove the line) and run `docker compose up -d` again: Compose stops the second container.
+Turning two processes on or off also restarts the existing web container (its settings change), so the site is
+unavailable for a few seconds. `WEB_PROCESSES=0` stops the site; use 1 or 2.
 Updates keep the setting, since `scripts/update.sh` never changes `.env`.
 
 The supported values are 1 and 2. The two processes share address lookups: each keeps to its share of the provider's

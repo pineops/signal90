@@ -4,7 +4,7 @@
 # Docker Compose: building the image here, or, with UPDATE_FROM=image in .env (or --image), pulling the image the
 # release names in its release-image file, pinned by digest, before any file changes. It also pulls the Postgres and
 # Caddy images (those the install runs) before any file changes; they restart only at the final `docker compose up`,
-# after the backup, and only when their image changed. It never touches Docker volumes
+# after the backup, and only when their image or settings changed. It never touches Docker volumes
 # and never runs `docker compose down`.
 #
 #   scripts/update.sh [--dry-run] [--yes] [--source <release tarball URL or file>] [--no-checksum] [--image | --build]
@@ -572,7 +572,7 @@ main() {
   [[ ! -f "$dir/docker-compose.override.yml" ]] || compose_files+=(-f "$dir/docker-compose.override.yml")
   local pull_label=""
   if [[ $no_pull -ne 1 && $compose -eq 0 ]]; then
-    echo "Pulls the Postgres and Caddy images the release's compose file names, only those the install runs (Docker, not installed here, says which); they restart only if their image changed, after the backup."
+    echo "Pulls the Postgres and Caddy images the release's compose file names, only those the install runs (Docker, not installed here, says which); they restart only if their image or settings changed, after the backup."
   elif [[ $no_pull -ne 1 ]]; then
     local services s
     services=$(docker compose --project-directory "$dir" "${compose_files[@]}" config --services) \
@@ -586,7 +586,7 @@ main() {
       caddy) pull_label="Caddy image" ;;
     esac
   fi
-  [[ -z "$pull_label" ]] || echo "Pulls the $pull_label the release's compose file names (docker compose pull ${pull_services[*]}); they restart only if their image changed, after the backup."
+  [[ -z "$pull_label" ]] || echo "Pulls the $pull_label the release's compose file names (docker compose pull ${pull_services[*]}); they restart only if their image or settings changed, after the backup."
   [[ $no_backup -eq 1 ]] || echo "Backs up the database and files first (scripts/backup.sh, into $backup_out)."
 
   if [[ $dry_run -eq 1 ]]; then
