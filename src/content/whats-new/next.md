@@ -6,5 +6,5 @@
 - A detail with a spot someone is giving away shows as Open on the Calendar, Details and Map.
 - New detail and Edit detail can add a new location for the vendor, with the same map check as the vendor's page.
 - Ops plans are now at the top of To-do.
-- Messages now arrive by email by default for deputies, coordinators and assistant coordinators. Admins can turn it on in Profile.
+- Messages now arrive by email by default for deputies, coordinators and assistant coordinators, unless the agency has turned off Email for their group under Management, Notifications. Admins can turn it on in Profile.
 - An agency on a larger server can run a second web process. It is off unless turned on.
