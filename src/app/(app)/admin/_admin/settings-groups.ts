@@ -292,7 +292,7 @@ export const GROUPS = {
       { key: "agency.phone", label: "Phone", kind: "phone" },
       { key: "agency.email", label: "Email", kind: "email" },
       { key: "agency.website", label: "Website", kind: "text" },
-      { key: "accessibilityContactEmail", label: "Accessibility contact", kind: "email", hint: "Shown in the accessibility statement and on invoice emails. Leave blank to use the agency email." },
+      { key: "accessibilityContactEmail", label: "Accessibility contact", kind: "email", hint: "Shown in the accessibility statement, and in invoice emails only when an edited message adds the Offer of another format line. Leave blank to use the agency email." },
       { key: "staffAddressSelfEdit", label: "Deputies can change their own mailing address", kind: "switch", hint: "Off: only admins and coordinators set mailing addresses, under Users. Deputies see theirs on Profile." },
     ],
   },

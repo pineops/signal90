@@ -12,7 +12,7 @@ People who are signed in can report an accessibility problem from the **Accessib
 
 ## Good to know
 
-- Set the email address people see on the Accessibility page, and in invoice emails, under **Agency profile**, **Accessibility contact**. See [Settings](25-settings.md).
+- Set the email address people see on the Accessibility page under **Agency profile**, **Accessibility contact**. See [Settings](25-settings.md).
 - Reports are kept with live data. In training mode the page asks you to leave training to see them.
 - Opening **Send to developers** passes the report's text, with those details taken out, to GitHub in the link. The issue is not posted until you submit it, and once posted it is public. Submitting needs a GitHub account.
 - A report from an account that was since removed has no **Send to developers**, because the person's name can no longer be taken out of it. Pass it on by hand if needed, leaving out anything that names them.
