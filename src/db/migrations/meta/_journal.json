@@ -505,6 +505,13 @@
       "when": 1797270122508,
       "tag": "0071_flexible_shift",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797465650434,
+      "tag": "0072_rate_limits",
+      "breakpoints": true
     }
   ]
 }

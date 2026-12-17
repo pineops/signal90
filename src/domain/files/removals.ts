@@ -2,6 +2,7 @@ import { asc, eq, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { currentMode, databaseUrl, withTx, type DataMode, type Tx } from "@/db/client";
+import { OUTSIDE_POOL_MAX } from "@/db/pool-sizes";
 import { files, storageRemovals } from "@/db/schema";
 import { storageAt, storageTarget } from "@/lib/storage";
 import type { Storage } from "@/lib/storage/storage";
@@ -34,7 +35,7 @@ export function outsidePool(mode: DataMode): Pool {
   const cur = outsidePools[mode];
   if (cur?.url === url && !cur.pool.ended) return cur.pool;
   if (cur && !cur.pool.ended) cur.pool.end().catch(() => {});
-  const pool = new Pool({ connectionString: url, max: 2, connectionTimeoutMillis: 10_000 });
+  const pool = new Pool({ connectionString: url, max: OUTSIDE_POOL_MAX, connectionTimeoutMillis: 10_000 });
   pool.on("error", (err) => console.error(`storage removal connection error: ${err.message}`));
   outsidePools[mode] = { url, pool };
   return pool;

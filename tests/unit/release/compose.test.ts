@@ -7,11 +7,16 @@ import { parse } from "yaml";
 
 type Service = {
   image?: string;
+  command?: string[];
+  deploy?: { replicas?: string };
+  container_name?: string;
+  ports?: string[];
   env_file?: string[];
   environment?: Record<string, string>;
   volumes?: string[];
   logging?: { driver?: string; options?: Record<string, string> };
   networks?: Record<string, { gw_priority?: number }>;
+  stop_grace_period?: string;
 };
 type Compose = {
   name: string;
@@ -110,6 +115,39 @@ describe("docker-compose.yml log limits and networks", () => {
   test("web sends its own traffic out through backend, so the metadata block on edge touches only Caddy", () => {
     expect(compose.services.web.networks?.backend.gw_priority).toBe(1);
     expect(Object.keys(compose.services.web.networks ?? {}).sort((a, b) => a.localeCompare(b))).toEqual(["backend", "edge"]);
+  });
+});
+
+/** An update or a revert recreates Postgres: it must have time to finish its shutdown checkpoint. */
+describe("docker-compose.yml Postgres shutdown", () => {
+  test("Postgres gets 60 seconds to stop before Docker kills it, not Docker's default 10", () => {
+    expect(compose.services.postgres.stop_grace_period).toBe("60s");
+  });
+});
+
+/** WEB_PROCESSES in .env: one web container unless it says two (docs/self-hosting.md, "Two web processes"). */
+describe("docker-compose.yml web processes", () => {
+  test("web runs WEB_PROCESSES containers, one by default, and each is told how many there are", () => {
+    const web = compose.services.web;
+    expect(web.deploy?.replicas).toBe("${WEB_PROCESSES:-1}");
+    // Address lookups share the provider's pace between the processes (src/domain/vendors/geocode.ts).
+    expect(web.environment?.WEB_PROCESSES).toBe("${WEB_PROCESSES:-1}");
+    // A fixed container name or a published port would stop Compose from starting a second one.
+    expect(web).not.toHaveProperty("container_name");
+    expect(web).not.toHaveProperty("ports");
+    expect(compose.services.worker).not.toHaveProperty("deploy");
+  });
+
+  test("Caddy and two web containers fit in the edge network", () => {
+    const prefix = Number(/\/(\d+)\}$/.exec(compose.networks.edge.ipam.config[0].subnet)![1]);
+    // Less the network, gateway and broadcast addresses. Compose stops a container before it starts its replacement.
+    const usable = 2 ** (32 - prefix) - 3;
+    // A service lists its networks, or maps them to settings.
+    const networks = (s: Service) => (Array.isArray(s.networks) ? (s.networks as string[]) : Object.keys(s.networks ?? {}));
+    const onEdge = Object.keys(compose.services).filter((name) => networks(compose.services[name]).includes("edge"));
+    expect(onEdge.toSorted((a, b) => a.localeCompare(b))).toEqual(["caddy", "web"]);
+    const caddyAndTwoWeb = 3;
+    expect(caddyAndTwoWeb).toBeLessThanOrEqual(usable);
   });
 });
 

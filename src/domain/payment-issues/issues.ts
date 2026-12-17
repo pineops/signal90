@@ -192,6 +192,7 @@ export async function vendorEmail(tx: Tx, inv: Invoice, key: keyof typeof VENDOR
   if (to.length === 0) return "no_email";
   const sum = await invoiceSummary(tx, inv, s.invoiceNumberPrefix);
   const [vendorRow] = await tx.select({ name: vendors.name }).from(vendors).where(eq(vendors.id, inv.vendorId));
+  const replyTo = s.billingReplyToEmail || s.agency.email || undefined;
   const base = await buildEmail(tx, VENDOR_MESSAGE[key], to, {
     "agency.name": s.agency.name,
     "vendor.name": vendorRow?.name ?? "",
@@ -200,8 +201,9 @@ export async function vendorEmail(tx: Tx, inv: Invoice, key: keyof typeof VENDOR
     "invoice.amount": sum.amount,
     "invoice.payee": sum.payee,
     "invoice.note": note ?? "",
+    "invoice.alreadyPaidLine": replyTo ? `If you have already paid, please let us know at ${replyTo}.` : "",
   });
-  const msg: OutgoingEmail = { ...base, to, replyTo: s.billingReplyToEmail || s.agency.email || undefined };
+  const msg: OutgoingEmail = { ...base, to, replyTo };
   await queueEmail(tx, msg);
   return "sent";
 }

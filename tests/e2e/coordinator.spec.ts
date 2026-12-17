@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { PDFParse } from "pdf-parse";
 import { Client } from "pg";
+import { UNSENT_EXPLANATION } from "@/app/(app)/coordinate/payments/unsent-note";
 import { agencyDateParts } from "@/domain/time/agency-time";
 import { COORD } from "./coordinator-fixtures";
 import { E2E } from "./env";
@@ -132,6 +133,7 @@ test("the to-do list shows every section in order, with the alerts bell on phone
   await expect(page.getByRole("link", { name: /^Alerts/ })).toBeVisible();
   const headings = await page.getByRole("main").getByRole("heading", { level: 2 }).allInnerTexts();
   const order = [
+    "Ops plans",
     "Locked detail started: cancel",
     "Vendor requests",
     "Deputy notes to review",
@@ -140,13 +142,14 @@ test("the to-do list shows every section in order, with the alerts bell on phone
     "Invoices to review",
     "Send invoices",
     "Payment issues with you",
-    "Ops plans",
     "Unfilled, starting within 72 hours",
     "Sign-up locks",
   ];
   const found = order.map((h) => headings.findIndex((t) => t.startsWith(h)));
   expect(found.every((i) => i >= 0), `sections present: ${headings.join(" | ")}`).toBe(true);
   expect([...found].sort((a, b) => a - b)).toEqual(found);
+  // Ops plans leads the page (the seeded Mardi Gras plan is overdue, and no test hands it in).
+  expect(headings[0], `first section: ${headings.join(" | ")}`).toMatch(/^Ops plans/);
   await expect(page.getByRole("main")).toContainText(COORD.note);
   await expect(page.getByRole("main")).toContainText("Day 10 of 7");
 });
@@ -319,6 +322,11 @@ test("approve, don't send: the vendor's default leads, the vendor cannot see it,
   await page.goto("/coordinate/payments");
   const unsent = page.getByRole("table", { name: /Approved, not sent/ });
   await expect(unsent).toContainText(COORD.unsentVendor);
+  // The caption alone names the table; the explanation under it is shown and read out as its description.
+  await expect(unsent).toHaveAccessibleName(/^Approved, not sent \(\d+\)$/);
+  await expect(unsent).toHaveAccessibleDescription(UNSENT_EXPLANATION);
+  await expect(unsent.getByText(UNSENT_EXPLANATION, { exact: true })).toBeVisible();
+  await expectNoSeriousA11yIssues(page);
   await page.goto(`/invoices/${id}`);
   await page.getByRole("button", { name: "Send now" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Invoice sent to the vendor." })).toBeVisible();

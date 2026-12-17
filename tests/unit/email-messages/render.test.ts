@@ -97,7 +97,7 @@ describe("email messages", () => {
     });
     const batch = renderMessage(def("invoice.batch"), { "agency.name": "A", "vendor.name": "V", "batch.count": "2 invoices", "invoice.amount": "$10.00", "batch.payWord": "invoice" });
     expect(batch.subject).toBe("2 invoices from A");
-    expect(batch.text).toBe("A is sending 2 invoices to V.\n\nTotal due: $10.00. The summary and every invoice are in the attached PDF. Pay each invoice to the payee named on it.\n\nReply to this message with any billing questions.");
+    expect(batch.text).toBe("A is sending 2 invoices to V.\n\nTotal due: $10.00. The summary and every invoice are in the attached PDF. Pay each invoice to the payee named on it.");
     expect(renderMessage(def("job.reminder"), sampleValues()).text).toContain("Note: Check in with the gate officer.");
   });
 });

@@ -6,6 +6,7 @@ export type InvoiceEmailFields = {
   agencyName: string;
   vendorName: string;
   payeeName: string;
+  /** The amount due: the total, or "$0.00 (paid)" for a paid copy. */
   total: string;
   withW9: boolean;
   /** The W-9 asked for did not go with this email: it follows in a separate one, or is too large to email (the cap). */

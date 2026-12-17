@@ -673,8 +673,8 @@ export function buildDemoData(today: Date): DemoData {
     agencyDefaultRateCents: 5500,
     rateMinCents: 4000,
     rateMaxCents: 9500,
-    // The agency switched push off for detail changes to deputies, and email off for new messages to staff.
-    notificationChannels: { "job.changed": { personnel: { push: false } }, "message.received": { assistant: { email: false }, coordinator: { email: false }, admin: { email: false } } },
+    // The agency switched push off for detail changes to deputies, and email off for new messages to admins.
+    notificationChannels: { "job.changed": { personnel: { push: false } }, "message.received": { admin: { email: false } } },
   };
   return d;
 }

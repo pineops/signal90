@@ -66,8 +66,10 @@ The image's entry point picks what to run from `ROLE`:
 Before any role starts, the entry point loads the secrets from `SECRETS_SOURCE` (self-hosting.md, "Where secrets
 come from"). With the default, `env`, and no `<NAME>_FILE` setting, this step does nothing.
 
-Run **one** web container. The API key rate limit (600 requests a minute per key) is kept in each web process, so
-more web containers would multiply it. Run one worker.
+Run one web container, or two (`WEB_PROCESSES=2`; self-hosting.md, "Two web processes"). The sign-in limits and the
+API key rate limit (600 requests a minute per key) are kept in the database, so they are the same with one or two.
+Every web process must be told how many there are (`WEB_PROCESSES`): address lookups share the provider's pace
+between them. Run one worker.
 
 ### Health check
 
@@ -94,6 +96,7 @@ Compose's own secrets go in `.env` (copy `.env.example`). Never put real secrets
 | `TRUSTED_PROXY` | Behind a proxy | Addresses or CIDR ranges of the reverse proxy. Only from these is `X-Forwarded-For` believed; sign-in throttling and the block after 15 failed sign-ins key on the client address. Empty trusts no one and uses the connection's address. |
 | `CADDY_TRUSTED_PROXIES` | Behind Cloudflare | In `.env`: ranges of a proxy in front of Caddy, separated by spaces, or `private_ranges`. Only from these does Caddy take the visitor's address from `CF-Connecting-IP` (else `X-Forwarded-For`). Empty trusts no one. A Cloudflare tunnel on the local network: `cloudflared`'s fixed address (`private_ranges` lets any local device claim another address, in the ban and in the audit log); Cloudflare's proxy: its published ranges. See self-hosting.md, "The visitor's address behind Cloudflare". |
 | `PORT`, `HOST` | No | Where the web app listens (default `3000`, `0.0.0.0`). |
+| `WEB_PROCESSES` | With two web processes | In `.env`: how many web containers Compose runs, `1` (the default) or `2`, and Compose gives the number to each. Without Compose, set it on every web process to how many there are. |
 | `STORAGE_DRIVER` | Yes in production | `local` (a folder on disk; the Docker Compose default) or `s3` (any S3-compatible service, such as DigitalOcean Spaces or AWS). Production refuses to start without it. |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | For `s3` | The bucket for live files. `S3_ENDPOINT` is blank for AWS. |
 | `TRAINING_BUCKET` | For training with `s3` | The training bucket. Never the live bucket. |

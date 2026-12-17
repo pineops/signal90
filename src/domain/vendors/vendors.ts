@@ -429,6 +429,13 @@ export async function addLocation(actor: Actor, tx: Tx, vendorId: string, input:
   return row;
 }
 
+/** addLocation for the vendor of a detail (Edit detail's "Add a new location"); a detail never changes vendor there. */
+export async function addLocationForJob(actor: Actor, tx: Tx, jobId: string, input: LocationInput): Promise<VendorLocation> {
+  const [job] = await tx.select({ vendorId: jobs.vendorId }).from(jobs).where(eq(jobs.id, jobId));
+  if (!job || (actor.role === "vendor" && actor.vendorId !== job.vendorId)) throw new NotFoundError("Job not found.");
+  return addLocation(actor, tx, job.vendorId, input);
+}
+
 export async function updateLocation(actor: Actor, tx: Tx, locationId: string, input: Partial<LocationInput>): Promise<VendorLocation> {
   const before = await authorizeLocation(actor, tx, locationId);
   const patch: Partial<typeof vendorLocations.$inferInsert> = {};

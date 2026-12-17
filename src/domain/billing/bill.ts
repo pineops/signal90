@@ -4,7 +4,7 @@ import { assignments, invoiceEvents, invoices, jobPositions, jobs, paymentMethod
 import type { Actor } from "@/domain/actor";
 import { lockUser } from "@/domain/assignments/signup";
 import { recordAudit } from "@/domain/audit/audit";
-import { assertCan } from "@/domain/auth/policy";
+import { assertCan, can } from "@/domain/auth/policy";
 import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { applyResponsibility, closeIfPaidOnSpot, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } from "@/domain/billing/payments";
 import { appliedMinimumMinutes, billableMinutes, hoursChanged, invoiceTotal, lateCancelBillableText, lateCancelMinutes, resolveMinimum, reviewDecision } from "@/domain/billing/rules";
@@ -171,9 +171,13 @@ async function forcedReviewReasons(
   return reasons;
 }
 
-async function billRoute(tx: Tx, settings: AgencySettings, vendor: Vendor, changed: boolean, forceReview: boolean): Promise<BillRoute> {
-  if (forceReview) return { send: false, batched: false, unsent: false };
-  const decision = reviewDecision(settings.invoiceReviewMode, changed);
+/**
+ * `reviewed`: staff billed for someone and recorded the payment at the detail, so a reviewer entered it and the
+ * agency's review mode does not hold it. Forced review reasons still do.
+ */
+async function billRoute(tx: Tx, settings: AgencySettings, vendor: Vendor, changed: boolean, hold: { forced: boolean; reviewed: boolean }): Promise<BillRoute> {
+  if (hold.forced) return { send: false, batched: false, unsent: false };
+  const decision = hold.reviewed ? "send" : reviewDecision(settings.invoiceReviewMode, changed);
   // A vendor set to not get approved invoices by email: an invoice that needs no review is approved, not sent.
   const unsent = decision === "send" && !vendor.emailApprovedInvoices;
   // In a batch mode an invoice that needs no review waits for the vendor's next send instead of going now.
@@ -267,17 +271,17 @@ function reviewBody(reasons: string[], changed: boolean): string {
 
 /**
  * Staff billed someone else's detail: the timeline says who billed it for whom (staff and the payee only), and the
- * payee is told with a link to the invoice.
+ * payee is told with a link to the invoice. Both say when staff recorded that the person was paid at the detail.
  */
-async function tellBilledFor(actor: Actor, tx: Tx, billed: { invoice: Invoice; payeeUserId: string; jobNumber: number }, now: Date): Promise<void> {
-  const { invoice, payeeUserId, jobNumber } = billed;
+async function tellBilledFor(actor: Actor, tx: Tx, billed: { invoice: Invoice; payeeUserId: string; jobNumber: number; paidOnSpot: boolean }, now: Date): Promise<void> {
+  const { invoice, payeeUserId, jobNumber, paidOnSpot } = billed;
   const [staff] = await tx.select({ name: users.name }).from(users).where(eq(users.id, actor.userId));
   const staffName = staff?.name ?? "A coordinator";
   await tx.insert(invoiceEvents).values({
     invoiceId: invoice.id,
     actorUserId: actor.userId,
     event: "billed_for",
-    note: `${staffName} for ${await payeeName(tx, payeeUserId)}`,
+    note: `${staffName} for ${await payeeName(tx, payeeUserId)}${paidOnSpot ? ", recorded as paid at the detail" : ""}`,
     vendorVisible: false,
     at: now,
   });
@@ -288,7 +292,9 @@ async function tellBilledFor(actor: Actor, tx: Tx, billed: { invoice: Invoice; p
       type: "invoice.billed_for_you",
       recipients: [payeeUserId],
       title: `A coordinator billed #${jobNumber} for you`,
-      body: `${staffName} billed invoice ${formatInvoiceNumber(invoiceNumberPrefix, invoice.number)} for you, ${amountText(invoice.totalCents)}.`,
+      body: paidOnSpot
+        ? `A coordinator billed #${jobNumber} for you and recorded that you were paid at the detail.`
+        : `${staffName} billed invoice ${formatInvoiceNumber(invoiceNumberPrefix, invoice.number)} for you, ${amountText(invoice.totalCents)}.`,
       link: await invoiceHrefById(tx, invoice.id),
     },
     now,
@@ -379,11 +385,13 @@ export async function billAssignment(
   const { a, job, vendor } = row;
   // The position's rate: the detail's base rate plus the differential snapshotted on the position.
   const rateCents = positionRateCents(job.rateCents, { rateDifferentialCents: row.differential });
-  assertCan(actor, "invoice.billOwn", { ownerUserId: a.userId });
-  // Paid on the spot closes the invoice as paid, so only the person paid can say so; staff billing for them cannot.
-  if (input.paidOnSpot && actor.userId !== a.userId) {
+  const billingFor = actor.userId !== a.userId;
+  // Paid on the spot closes the invoice as paid: the person paid says so, or staff who may bill for them (the same
+  // rule as billing for someone). Checked first so a deputy is told why, not only refused.
+  if (input.paidOnSpot && billingFor && !can(actor, "invoice.billOwn", { ownerUserId: a.userId })) {
     throw violation("paid_on_spot_payee", "Only the person who worked the detail can say they were paid on the spot. They can mark it paid once it is billed.");
   }
+  assertCan(actor, "invoice.billOwn", { ownerUserId: a.userId });
 
   assertBillableStatus(a);
   const lateCancel = a.status === "late_canceled";
@@ -400,7 +408,7 @@ export async function billAssignment(
   const minutes = billedMinutes(job, vendor, settings, lateCancel, { startAt, endAt });
   const minimumApplied = billedMinimumApplied(job, vendor, settings, lateCancel, { startAt, endAt });
   const reviewReasons = await forcedReviewReasons(tx, { a, job, lateCancel, startAt, endAt }, settings);
-  const route = await billRoute(tx, settings, vendor, changed, reviewReasons.length > 0);
+  const route = await billRoute(tx, settings, vendor, changed, { forced: reviewReasons.length > 0, reviewed: billingFor && Boolean(input.paidOnSpot) });
   const { status, delivery } = billOutcome(route.send, route.batched, route.unsent);
   const fields = billFields(input, lateCancel, route.send, now);
   const saved = await saveBilledInvoice(actor, tx, assignmentId, { fields, minutes, minimumApplied, rateCents, status });
@@ -425,7 +433,7 @@ export async function billAssignment(
   if (prior) {
     await tx.insert(invoiceEvents).values({ invoiceId: invoice.id, actorUserId: actor.userId, event: "rebilled", note: reason, at: now });
   }
-  if (actor.userId !== a.userId) await tellBilledFor(actor, tx, { invoice, payeeUserId: a.userId, jobNumber: job.number }, now);
+  if (billingFor) await tellBilledFor(actor, tx, { invoice, payeeUserId: a.userId, jobNumber: job.number, paidOnSpot: Boolean(input.paidOnSpot) }, now);
   const final = await deliverBill(
     actor,
     tx,

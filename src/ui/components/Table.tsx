@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { ScrollRegion } from "./ScrollRegion";
 
 export type Column<T> = {
@@ -16,6 +16,7 @@ export type Column<T> = {
 export function Table<T>({
   caption,
   hideCaption = false,
+  description,
   columns,
   rows,
   rowKey,
@@ -23,17 +24,29 @@ export function Table<T>({
 }: Readonly<{
   caption: string;
   hideCaption?: boolean;
+  /** An explanation shown under the caption and announced with the table; the caption stays the table's name. */
+  description?: ReactNode;
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string;
   empty?: ReactNode;
 }>) {
+  const id = useId();
   const align = (c: Column<T>) => (c.align === "end" ? "text-right" : "text-left");
   return (
     <ScrollRegion label={caption} className="overflow-x-auto rounded-xl border border-line bg-surface md:rounded-2xl">
-      <table className="w-full border-collapse text-body">
+      <table
+        className="w-full border-collapse text-body"
+        aria-labelledby={description ? `${id}-name` : undefined}
+        aria-describedby={description ? `${id}-desc` : undefined}
+      >
         <caption className={hideCaption ? "sr-only" : "px-4 pt-4 pb-1 text-left text-title font-semibold md:text-base"}>
-          {caption}
+          {description ? <span id={`${id}-name`}>{caption}</span> : caption}
+          {description ? (
+            <span id={`${id}-desc`} className="mt-1 block text-body font-normal text-muted">
+              {description}
+            </span>
+          ) : null}
         </caption>
         <thead>
           <tr>

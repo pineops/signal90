@@ -172,22 +172,25 @@ function overlapsBilled(p: Readonly<Props>, start: string, end: string): boolean
   return !p.lateCancel && (p.overlaps ?? []).some((o) => o.start < e && o.end > s);
 }
 
-/** Why the bill is held for review, in words, or null when it is sent without one. Exported for tests. */
-export function reviewHold(p: Readonly<Props>, o: { start: string; end: string; changed: boolean; valid: boolean }): string | null {
+/**
+ * Why the bill is held for review, in words, or null when it is sent without one. Staff billing for someone who was
+ * paid at the detail are the reviewer, so only the reasons above the review mode hold it (bill.ts). Exported for tests.
+ */
+export function reviewHold(p: Readonly<Props>, o: { start: string; end: string; changed: boolean; valid: boolean; paid?: boolean }): string | null {
   const pastAllowance = o.valid && beyondAllowance(p, o.start, o.end);
   if (p.rebill) return "A bill that was sent back goes to a coordinator for review before the invoice is sent.";
   if (pastAllowance) return `Times more than ${p.allowed.minutes} minutes past the schedule go to a coordinator for review before the invoice is sent.`;
   if (o.valid && overlapsBilled(p, o.start, o.end)) return `Times that overlap another detail ${p.onBehalf ? "they" : "you"} billed go to a coordinator for review before the invoice is sent.`;
-  if (reviewDecision(p.reviewMode, o.changed) !== "hold") return null;
+  if ((p.onBehalf && o.paid) || reviewDecision(p.reviewMode, o.changed) !== "hold") return null;
   return o.changed ? "Changed hours go to a coordinator for review before the invoice is sent." : "A coordinator reviews every invoice before it is sent.";
 }
 
-/** The "Paid at the detail" choice with its method and reference, for the person billing for themselves. */
+/** The "Paid at the detail" choice with its method and reference; staff billing for someone see it in the person's name. */
 function PaidAtDetail({ p, v }: Readonly<{ p: Readonly<Props>; v: { paid: boolean; setPaid: (b: boolean) => void; methodId: string; setMethodId: (s: string) => void; reference: string; setReference: (s: string) => void } }>) {
   return (
     <Card>
       <label className="flex min-h-11 items-center justify-between gap-3">
-        <span className="font-semibold">Paid at the detail</span>
+        <span className="font-semibold">{p.onBehalf ? `${p.payee} was paid at the detail` : "Paid at the detail"}</span>
         <input type="checkbox" checked={v.paid} onChange={(e) => v.setPaid(e.target.checked)} className="size-4.5 accent-accent" />
       </label>
       {v.paid ? (
@@ -235,7 +238,7 @@ export function BillForm(p: Readonly<Props>) {
   const valid = Number.isFinite(worked) && worked > 0;
   const billed = billedMinutes(p, worked, valid);
   const total = valid ? invoiceTotal(billed, p.rateCents) : 0;
-  const held = reviewHold(p, { start, end, changed, valid });
+  const held = reviewHold(p, { start, end, changed, valid, paid });
   const hold = held !== null;
   // The invoice is emailed with the W-9 as soon as it is billed: no review, and the vendor is sent invoices at once.
   const emailsW9Now = p.w9s && attachW9 && p.w9Sendable !== false && p.vendorEmailsAtOnce && !hold;
@@ -300,8 +303,7 @@ export function BillForm(p: Readonly<Props>) {
         <MailingAddressNotice p={p} />
       </Card>
 
-      {/* Only the person paid can say they were paid at the detail; staff billing for them cannot. */}
-      {p.onBehalf ? null : <PaidAtDetail p={p} v={{ paid, setPaid, methodId, setMethodId, reference, setReference }} />}
+      <PaidAtDetail p={p} v={{ paid, setPaid, methodId, setMethodId, reference, setReference }} />
 
       <ActionStatus result={result} />
       {confirming && emailsW9Now ? <W9EmailConfirm payeeName={p.payee} vendorName={p.vendorName} busy={busy} onConfirm={() => submit(true)} onBack={() => setConfirming(false)} /> : null}

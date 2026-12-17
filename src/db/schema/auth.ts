@@ -1,4 +1,4 @@
-import { boolean, index, integer, pgEnum, pgTable, text } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, pgEnum, pgTable, text } from "drizzle-orm/pg-core";
 import { pk, timestamps, tstz } from "./common";
 import { users } from "./users";
 
@@ -116,6 +116,18 @@ export const ipBlocks = pgTable(
   },
   (t) => [index("ip_blocks_address_started_idx").on(t.address, t.startedAt)],
 );
+
+/**
+ * Request counts every web process shares: Better Auth's per-IP ceilings (key: the SHA-256 of `<address>|<path>`) and
+ * the API key per-minute limit (key `apikey:<id>`). `lastRequest` is epoch milliseconds: the last counted request for
+ * the per-IP ceilings, the start of the minute for an API key. Rows past the longest window are pruned every 5 minutes
+ * (rate-limits-prune).
+ */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+});
 
 /**
  * Office networks the sign-in IP ban never counts or blocks (owner decision 2026-12-04), kept by admins. `network` is

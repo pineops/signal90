@@ -482,7 +482,7 @@ export default async function ProfilePage() {
 
               <Card id="alerts">
                 <CardTitle>Alerts</CardTitle>
-                <AlertPrefs types={data.alerts.types} prefs={data.alerts.prefs} agencyOff={data.alerts.agencyOff} />
+                <AlertPrefs types={data.alerts.types} prefs={data.alerts.prefs} defaults={data.alerts.defaults} agencyOff={data.alerts.agencyOff} />
                 <div className="flex flex-col gap-2 border-t border-divider pt-3">
                   <h3 className="m-0 text-sm font-semibold">Quiet hours</h3>
                   <QuietHoursForm enabled={data.alerts.quietHours.enabled} start={data.alerts.quietHours.start} end={data.alerts.quietHours.end} />

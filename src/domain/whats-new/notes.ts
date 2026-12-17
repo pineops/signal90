@@ -6,8 +6,18 @@ import { join } from "node:path";
  * What's new: one Markdown file per version in src/content/whats-new/<version>.md, shipped with the update (owner
  * decision 2026-12-02). Each file is a header line "# <version>, <YYYY-MM-DD>" and plain-English bullets, nothing
  * else. next.md holds the draft for the coming release and is never shown.
+ *
+ * Since 0.25.0 (owner decision 2026-12-16) a file may split its bullets into role sections, "## Everyone",
+ * "## Personnel", "## Coordinators" and "## Admins", each at most once and in that order, and a bullet may start with
+ * a bold lead, "- **Lead.** The rest.". Everyone who sees What's new sees every section. A file is either all flat
+ * (older files: one untitled section) or all sectioned.
  */
-export type WhatsNew = { version: string; date: string; bullets: string[] };
+export const NOTE_SECTIONS = ["Everyone", "Personnel", "Coordinators", "Admins"] as const;
+export type NoteSectionTitle = (typeof NOTE_SECTIONS)[number];
+export type NoteBullet = { lead?: string; text: string };
+export type NoteSection = { title?: NoteSectionTitle; bullets: NoteBullet[] };
+export type WhatsNew = { version: string; date: string; sections: NoteSection[] };
+type Fail = (why: string) => never;
 
 export { APP_VERSION } from "@/lib/app-version";
 
@@ -38,14 +48,49 @@ export function parseNotes(file: string, text: string): WhatsNew {
   const month = Number(m);
   const day = Number(d);
   if (month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(Number(y), month, 0)).getUTCDate()) fail("the date is not a real date");
-  const bullets: string[] = [];
-  for (const line of lines.slice(1)) {
+  return { version, date: `${y}-${m}-${d}`, sections: parseSections(lines.slice(1), fail) };
+}
+
+/** The bullets after the header: one untitled section for a flat file, or the role sections in their fixed order. */
+function parseSections(lines: string[], fail: Fail): NoteSection[] {
+  const sections: NoteSection[] = [];
+  for (const line of lines) {
     if (!line.trim()) continue;
-    if (!line.startsWith("- ") || !line.slice(2).trim()) fail(`every line after the header must be a bullet: "${line}"`);
-    bullets.push(line.slice(2).trim());
+    if (line.startsWith("## ")) {
+      sections.push(parseSectionLine(line.slice(3).trim(), sections, fail));
+      continue;
+    }
+    if (!line.startsWith("- ") || !line.slice(2).trim()) fail(`every line after the header must be a bullet or a section: "${line}"`);
+    if (!sections.length) sections.push({ bullets: [] });
+    sections[sections.length - 1].bullets.push(parseBullet(line.slice(2).trim(), fail));
   }
-  if (!bullets.length) fail("there are no bullets");
-  return { version, date: `${y}-${m}-${d}`, bullets };
+  if (!sections.length) fail("there are no bullets");
+  const empty = sections.find((s) => !s.bullets.length);
+  if (empty) fail(`section "${empty.title}" has no bullets`);
+  return sections;
+}
+
+function parseSectionLine(title: string, before: NoteSection[], fail: Fail): NoteSection {
+  const at = NOTE_SECTIONS.indexOf(title as NoteSectionTitle);
+  if (at < 0) fail(`unknown section "${title}"; sections are ${NOTE_SECTIONS.join(", ")}`);
+  if (before.length && !before[0].title) fail(`bullets come before the first section ("${title}")`);
+  const last = before.at(-1)?.title;
+  if (last && NOTE_SECTIONS.indexOf(last) >= at) fail(`section "${title}" is repeated or out of order; the order is ${NOTE_SECTIONS.join(", ")}`);
+  return { title: title as NoteSectionTitle, bullets: [] };
+}
+
+/** "**Lead.** The rest." as a bold lead and plain text. "**" is allowed only around a lead at the very start. */
+function parseBullet(body: string, fail: Fail): NoteBullet {
+  if (!body.startsWith("**")) {
+    if (body.includes("**")) fail(`"**" is only for a bold lead at the start of a bullet: "${body}"`);
+    return { text: body };
+  }
+  const end = body.indexOf("**", 2);
+  if (end < 0) fail(`unclosed "**" in "${body}"`);
+  const lead = body.slice(2, end).trim();
+  const text = body.slice(end + 2).trim();
+  if (!lead || text.includes("**")) fail(`"**" is only for a bold lead at the start of a bullet: "${body}"`);
+  return { lead, text };
 }
 
 /** The notes folder under the app's folder (src is copied into the image). */

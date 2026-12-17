@@ -348,7 +348,7 @@ function ownRecordId(actor: Actor): string | null {
 }
 
 /**
- * The coordinator's to-do list: everything waiting on a coordinator, most urgent first. Sections with nothing in
+ * The coordinator's to-do list: everything waiting on a coordinator, Ops plans first, then most urgent first. Sections with nothing in
  * them are left out.
  */
 export default async function TodoPage() {
@@ -384,6 +384,31 @@ export default async function TodoPage() {
         <Card pad={false}>
           <EmptyState title="All caught up">New requests, invoices and issues show up here.</EmptyState>
         </Card>
+      ) : null}
+
+      {t.opsOverdue.length || t.opsWaiting.length ? (
+        <CountSection title="Ops plans" count={t.opsOverdue.length + t.opsWaiting.length} action={<ActionLink href="/coordinate/ops-plans">Ops plans and library</ActionLink>}>
+          <Rows>
+            {t.opsOverdue.map((o) => (
+              <Row
+                key={o.jobId}
+                title={`${o.title}${prefixed(", IC ", o.icName)}`}
+                href={manageHref(o.jobNumber, "#ops-plan")}
+                meta={o.vendorName}
+                actions={<Chip tone="danger">Overdue, due {o.dueAt ? dateTime(o.dueAt) : "before the start"}</Chip>}
+              />
+            ))}
+            {t.opsWaiting.map((o) => (
+              <Row
+                key={o.jobId}
+                title={`${o.title}, version ${o.version}`}
+                href={manageHref(o.jobNumber, "#ops-plan")}
+                meta={o.vendorName}
+                actions={<Chip tone="warning">Waiting for the reviewer since {o.waitingSince ? dateTime(o.waitingSince) : ""}</Chip>}
+              />
+            ))}
+          </Rows>
+        </CountSection>
       ) : null}
 
       {t.accessReview ? <AccessReviewSection review={t.accessReview} /> : null}
@@ -553,31 +578,6 @@ export default async function TodoPage() {
                     </ButtonLink>
                   </>
                 }
-              />
-            ))}
-          </Rows>
-        </CountSection>
-      ) : null}
-
-      {t.opsOverdue.length || t.opsWaiting.length ? (
-        <CountSection title="Ops plans" count={t.opsOverdue.length + t.opsWaiting.length} action={<ActionLink href="/coordinate/ops-plans">Ops plans and library</ActionLink>}>
-          <Rows>
-            {t.opsOverdue.map((o) => (
-              <Row
-                key={o.jobId}
-                title={`${o.title}${prefixed(", IC ", o.icName)}`}
-                href={manageHref(o.jobNumber, "#ops-plan")}
-                meta={o.vendorName}
-                actions={<Chip tone="danger">Overdue, due {o.dueAt ? dateTime(o.dueAt) : "before the start"}</Chip>}
-              />
-            ))}
-            {t.opsWaiting.map((o) => (
-              <Row
-                key={o.jobId}
-                title={`${o.title}, version ${o.version}`}
-                href={manageHref(o.jobNumber, "#ops-plan")}
-                meta={o.vendorName}
-                actions={<Chip tone="warning">Waiting for the reviewer since {o.waitingSince ? dateTime(o.waitingSince) : ""}</Chip>}
               />
             ))}
           </Rows>

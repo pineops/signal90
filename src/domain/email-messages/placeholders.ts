@@ -39,6 +39,7 @@ export const PLACEHOLDERS = {
   "batch.count": { label: "Number of invoices", sample: "3 invoices" },
   "batch.paidNote": { label: "Already paid line (when any)", sample: "1 of them is already paid and marked Paid; nothing is due on it." },
   "batch.payWord": { label: "Invoices to pay", sample: "unpaid invoice" },
+  "invoice.alreadyPaidLine": { label: "Where to say it is already paid", sample: "If you have already paid, please let us know at billing@example.test." },
   "batch.onlineLine": { label: "Link to the invoices online", sample: "View them online: https://signal90.example.org/vendor/invoices", link: true },
   "batch.w9Lines": { label: "W-9 lines (when attached or on file)", sample: "W-9 for Jordan Example is attached." },
   "part.label": { label: "Which email of several", sample: "part 2 of 3" },

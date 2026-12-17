@@ -22,22 +22,27 @@ const text = (f: InvoiceEmailFields) => {
   return renderMessage(MESSAGES[key], values).text;
 };
 
-test.each([0, 2])("the invoice email (revision %i) links to the invoice's web page", (revision) => {
-  expect(text(fields({ revision }))).toContain("View it online: https://s90.example.test/vendor/invoices/ED-000004");
+// The online and format lines are no longer in the default (0.25.0), but an agency's saved message may still use them.
+const savedBody = "Invoice {{invoice.number}}.\n\n{{invoice.onlineLine}}\n\n{{invoice.w9Line}}\n\n{{invoice.formatLine}}";
+const saved = (f: InvoiceEmailFields) => renderMessage({ subject: "S", body: savedBody }, invoiceEmailValues(f).values);
+const savedText = (f: InvoiceEmailFields) => saved(f).text;
+
+test.each([0, 2])("a saved invoice email (revision %i) can still link to the invoice's web page", (revision) => {
+  expect(savedText(fields({ revision }))).toContain("View it online: https://s90.example.test/vendor/invoices/ED-000004");
 });
 
-test("the invoice email offers another format and names the contact", () => {
-  expect(text(fields())).toContain(
+test("a saved invoice email can still offer another format and name the contact", () => {
+  expect(savedText(fields())).toContain(
     "Need this invoice in another format, such as large print or an accessible document? Reply to this email or contact access@agency.test.",
   );
 });
 
 test("with no contact set anywhere, the offer asks only for a reply", () => {
-  expect(text(fields({ contact: "" }))).toContain("Need this invoice in another format, such as large print or an accessible document? Reply to this email.");
+  expect(savedText(fields({ contact: "" }))).toContain("Need this invoice in another format, such as large print or an accessible document? Reply to this email.");
 });
 
 test("with no app address, the email leaves out the web page line", () => {
-  expect(text(fields({ onlineUrl: null }))).not.toContain("View it online");
+  expect(savedText(fields({ onlineUrl: null }))).not.toContain("View it online");
 });
 
 test("the W-9 line appears only when the W-9 goes with the email", () => {
@@ -62,8 +67,7 @@ test("the on-file line is escaped in the HTML email", () => {
 });
 
 test("in the HTML email the invoice's web address is a link, and its label stays plain text", () => {
-  const { key, values } = invoiceEmailValues(fields());
-  const { html } = renderMessage(MESSAGES[key], values);
+  const { html } = saved(fields());
   const url = "https://s90.example.test/vendor/invoices/ED-000004";
   expect(html).toContain(`View it online: <a href="${url}">${url}</a>`);
 });

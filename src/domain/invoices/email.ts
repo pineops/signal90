@@ -177,7 +177,8 @@ export async function buildInvoiceMessage(
     agencyName: data.agency.name,
     vendorName: data.vendor.name,
     payeeName: data.payee.name,
-    total: formatMoney(data.totalCents),
+    // A paid copy has nothing due, as its PDF says; the amount placeholder is required, so edited messages agree too.
+    total: data.paid ? `${formatMoney(0)} (paid)` : formatMoney(data.totalCents),
     withW9,
     w9Separate,
     w9OnFileEmail,

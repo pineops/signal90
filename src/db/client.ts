@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { APP_POOL_MAX } from "./pool-sizes";
 import * as schema from "./schema";
 
 /** How long a new connection may take before the attempt fails (a down database answers fast instead of hanging). */
@@ -16,7 +17,7 @@ const CONNECT_TIMEOUT_MS = 10_000;
 const APP_LIMITS = { lock_timeout: 10_000, idle_in_transaction_session_timeout: 120_000 } as const;
 
 export function createDb(url: string, opts: { appLimits?: boolean } = {}) {
-  const pool = new Pool({ connectionString: url, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, ...(opts.appLimits ? APP_LIMITS : {}) });
+  const pool = new Pool({ connectionString: url, max: APP_POOL_MAX, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, ...(opts.appLimits ? APP_LIMITS : {}) });
   // An idle connection the server drops (a restart: 57P01) is re-emitted here; without a listener Node would exit.
   // The pool has already discarded that connection and opens a new one on the next query. Only the code and the
   // message are logged: the error object carries the client, connection settings and password included.

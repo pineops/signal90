@@ -10,7 +10,7 @@ One `docker compose up` starts these containers on one machine:
 | Container | What it does |
 | --------- | ------------ |
 | `caddy` | The front door on ports 80 and 443. With a domain name it gets an HTTPS certificate automatically. |
-| `web` | The Signal 90 web app. Exactly one. |
+| `web` | The Signal 90 web app. One, or two with `WEB_PROCESSES=2` (see "Two web processes"). |
 | `worker` | Sends email and alerts and runs the scheduled jobs (reminders, nightly training reset). |
 | `postgres` | The database: a live database and a training database. |
 | `migrate` | Runs once at each start (database updates), then stops. |
@@ -21,8 +21,8 @@ worker needs it too, because it attaches W-9s and invoice PDFs to email. W-9s ar
 are written. To keep the files in a folder of your choice on the machine instead of a Docker volume, set
 `FILES_PATH` in `.env` (see below). A cloud install can use S3 storage instead ("S3 storage" in section 2).
 
-Run one web container only. The limit on API key requests (600 a minute per key) is counted inside the web
-container, so a second copy would double it.
+One web container serves the site, or two on a larger server ("Two web processes"). The sign-in limits and the limit
+on API key requests (600 a minute per key) are counted in the database, so they are the same with one or two.
 
 The web and worker containers get only what they need: the app's settings (`app.env`), a database role that can read
 and write rows but not change tables, and the files folder. The database owner password stays in `.env`, which only
@@ -366,7 +366,7 @@ and break the build. Then it restarts the app on the new version, in one of two 
 - It also pulls the Postgres and Caddy images the Compose file names (those the install runs, with
   `docker compose pull postgres caddy`), before any file changes, so their patch releases arrive with the update (a
   failed pull changes nothing). Their containers are recreated only at the final `docker compose up`, after the
-  backup, and only when the pulled image is new. The Postgres version stays at 17: a new Postgres major needs a dump
+  backup, and only when the pulled image is new or their settings changed (the release that raised Postgres to 200 connections recreates it once, and a revert to the earlier release recreates it again). The Postgres version stays at 17: a new Postgres major needs a dump
   and restore, so it is never taken by an update. The shared Caddy in "Several apps on one server" is not part of
   this install: pull its image yourself (an install whose own Caddy is in the `own-caddy` profile pulls only
   Postgres).
@@ -888,6 +888,45 @@ Uploaded files stay on the instance's disk (an EBS volume) and are in each backu
 
 **Several sites on one instance.** See the next section.
 
+## Two web processes
+
+One web container serves the site by default. On a server with 4 or more CPUs, a second one lets heavy requests (a
+PDF, an export, a long report) from different people run at the same time instead of one waiting for the other. With
+2 CPUs it does not help; keep one. Each web process also needs its own memory: its heap alone may reach 768 MB
+(`NODE_OPTIONS`).
+
+To turn it on, set `WEB_PROCESSES=2` in `.env` (change the line if it is there, or add it), then:
+
+    docker compose up -d
+    docker compose ps
+
+`docker compose ps` lists two web containers, `extra-duty-web-1` and `extra-duty-web-2` (the install's
+`COMPOSE_PROJECT_NAME`, then `-web-1` and `-web-2`); wait until both are `healthy`. Caddy finds both by itself, sends
+each request to the one with fewer requests in progress, and skips one that is restarting. To turn it off, set
+`WEB_PROCESSES=1` (or remove the line) and run `docker compose up -d` again: Compose stops the second container.
+Turning two processes on or off also restarts the existing web container (its settings change), so the site is
+unavailable for a few seconds. `WEB_PROCESSES=0` stops the site; use 1 or 2.
+Updates keep the setting, since `scripts/update.sh` never changes `.env`.
+
+The supported values are 1 and 2. The two processes share address lookups: each spaces its own lookups twice as far
+apart as one process would, and allows each person half their lookup limit. On average the pace stays within the
+provider's limit, but now and then two lookups, one from each process, can start close together. With 6 or more
+processes each one's share would be slower than a lookup may wait, and address checks would answer that the lookup is
+unavailable.
+
+What stays the same with two: sign-in limits, lockouts, blocked addresses, the API key limit and sessions are kept in
+the database, so both processes see the same ones. Postgres allows 200 connections (`docker-compose.yml`), enough for
+both processes, the worker and an update at once. One thing differs: when Google refuses the server key for address
+checks, the warning for staff shows only on pages served by the process that saw the refusal, until that process's
+next accepted lookup.
+
+For the checks in "Troubleshooting" and "After installing: checklist", `docker compose exec web ...` runs in the
+first web container; add `--index 2` to run it in the second, such as `docker compose exec --index 2 web env`.
+`docker compose logs web` shows both, each line marked `web-1` or `web-2`.
+
+Behind the shared Caddy of "Several apps on one server", keep one web process: its `Caddyfile` names the first web
+container only.
+
 ## Several apps on one server
 
 Each install has its own folder, its own `.env` and `app.env`, and its own database and files. Only one program can
@@ -1002,7 +1041,7 @@ the shared Caddy (`docker compose restart` in its folder); the install's own Cad
 | No email arrives | Management, System, Email: send a test. Then `docker compose logs worker`. |
 | "Too many attempts" or "Too many failed sign-ins from this network" for everyone | `TRUSTED_PROXY` must be where Caddy reaches web from: the edge network, `EDGE_SUBNET` (the default, `172.30.27.0/29`, when `TRUSTED_PROXY` is unset), or the shared Caddy's address. Behind Cloudflare, `CADDY_TRUSTED_PROXIES` must list it (see "The visitor's address behind Cloudflare"); Management, System, Blocked addresses shows the address Signal 90 sees for you. After fixing it, an admin lifts any block in Management, System, Blocked addresses. If no admin can sign in, lift every block from the server: `docker compose run --rm -e ROLE=lift-ip-blocks migrate` (add an address at the end to lift only that one). It prints each address it lifted, and each lift is recorded in the audit log. |
 | A container stops with "Cannot start: loading secrets" | The message names the source and the setting or secret that is missing or refused. See "Where secrets come from". |
-| Health | `curl -fsS https://<your domain>/api/health`, or on the server `docker compose exec web node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>r.text()).then(console.log)"`: `"status":"ok"`. |
+| Health | `curl -fsS https://<your domain>/api/health`, or on the server `docker compose exec web node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>r.text()).then(console.log)"`: `"status":"ok"`. With two web processes, `exec web` checks the first; `exec --index 2 web` checks the second. |
 
 ## After installing: checklist
 

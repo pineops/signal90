@@ -139,7 +139,7 @@ An invoice that does not wait for review still follows the vendor's settings:
 
 For an invoice that is reviewed, the coordinator decides: **Approve and send** or **Approve, don't send**. The vendor's **Email approved invoices to this vendor** switch only decides which of the two is offered first. If the vendor is batched, **Approve and send** becomes **Approve for the next send**, and the invoice waits for the batch. See [Reviewing invoices](18-invoice-review.md) and [Batches and the Send invoices page](19-sending-invoices.md).
 
-**Agency profile**, **Accessibility contact** is the email address shown on the Accessibility page and in invoice emails, for people who need help or a document in another format. Leave it blank to use the agency's **Email**, or the billing reply-to address when that is blank too.
+**Agency profile**, **Accessibility contact** is the email address shown on the Accessibility page, where people report a barrier or ask for help. Leave it blank to use the agency's **Email**, or the billing reply-to address when that is blank too.
 
 The agency time zone, under **Agency profile**, is for admins only. See [The agency logo](27-agency-logo.md).
 

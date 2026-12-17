@@ -16,7 +16,7 @@ Every email the app sends starts with a built-in message. Coordinators and admin
 6. Choose **Save message**. It is used from the next email on. The page shows who changed it and when, and every change is kept in the audit log with the wording before and after.
 7. **Reset to default** puts back the built-in message.
 
-When a release adds a line to a built-in message and your edited message does not have it, the editor says so above the message, for example "The default message now includes: Link to the invoice online." Your edited text is never changed for you: add it with its **Insert placeholder** button, or choose **Reset to default**. A line you removed on purpose is not named.
+When a release adds a line to a built-in message and your edited message does not have it, the editor says so above the message, for example "The default message now includes: Where to say it is already paid." Your edited text is never changed for you: add it with its **Insert placeholder** button, or choose **Reset to default**. A line you removed on purpose is not named.
 
 ## Rules that keep email safe
 
@@ -38,9 +38,9 @@ Each alert email has its own built-in wording, with the facts that matter for it
 
 Each message's **Insert placeholder** buttons offer only the facts that message has, and **Preview** uses a sample of that message's own kind. `{{alert.body}}` is the alert's own words, such as what changed. Links in every email open the detail or invoice by its number (/jobs/1042, /invoices/ED-000004).
 
-**Invoice to the vendor** and **Revised invoice to the vendor** end with two lines for people who cannot read the PDF: **Link to the invoice online** (`{{invoice.onlineLine}}`, "View it online:" and the invoice's page in the vendor's account) and **Offer of another format** (`{{invoice.formatLine}}`, which names the accessibility contact from **Agency profile**). A message the agency edited before these lines existed does not get them: open it, put the cursor where each goes and choose its placeholder button, or choose **Reset to default**.
+The default **Invoice to the vendor**, **Revised invoice to the vendor** and **Invoice batch cover email** have no link to the invoice online, no "reply to this message" line and no offer of another format: vendors do not use the website, and the agency has no other format to send. The placeholders **Link to the invoice online** (`{{invoice.onlineLine}}`), **Offer of another format** (`{{invoice.formatLine}}`) and **Link to the invoices online** (`{{batch.onlineLine}}`) are still there for a message you edit, and an edited message that uses them keeps working. The editor does not ask you to add them back.
 
-The **Invoice batch cover email** has a **Link to the invoices online** line (`{{batch.onlineLine}}`, "View them online:" and the vendor's invoices page), so a vendor who cannot read the PDFs can read each invoice in their account. The line is left out when the app's web address is not set. A batch message the agency edited before this line existed does not get it: add it with its placeholder button, or choose **Reset to default**.
+The default **Payment reminder to the vendor** ends with **Where to say it is already paid** (`{{invoice.alreadyPaidLine}}`): "If you have already paid, please let us know at" the billing reply-to address from **Agency profile**, or the agency's **Email** when that is blank. The line is left out when neither is set. A reminder you edited earlier keeps its own words, which may still say to mark the invoice paid in the vendor portal: add the line with its placeholder button, or choose **Reset to default**.
 
 The default **Invoice batch cover email** says "The summary and every invoice are in the attached PDF." A batch message the agency edited earlier keeps its own words, which may still say each invoice is a separate PDF: change that line, or choose **Reset to default**. **W-9s sent in a later email** is the email that carries W-9s that did not fit in the invoice email. Its **Which email of several** placeholder (`{{part.label}}`, for example "part 2 of 3") and its W-9 lines must stay.
 

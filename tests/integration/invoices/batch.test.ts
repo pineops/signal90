@@ -185,6 +185,23 @@ describe("batched invoice sending", () => {
     expect(todo.sendInvoices[0].due).toBe(true);
   });
 
+  test("listInvoiceBatches returns each vendor's billing emails", async () => {
+    const { db } = get();
+    const p = await person("Frankie Emailed");
+    const d = await detail([p]);
+    await bill(p, d.rows[0].id, d.job);
+    await db.update(vendors).set({ billingEmails: ["a@example.test", "b@example.test"] }).where(eq(vendors.id, fx.vendorId));
+    try {
+      const batches = await db.transaction((tx) => listInvoiceBatches(fx.coord, tx, WEDNESDAY));
+      expect(batches.find((b) => b.vendorId === fx.vendorId)?.billingEmails).toEqual(["a@example.test", "b@example.test"]);
+      await db.update(vendors).set({ billingEmails: [] }).where(eq(vendors.id, fx.vendorId));
+      const none = await db.transaction((tx) => listInvoiceBatches(fx.coord, tx, WEDNESDAY));
+      expect(none.find((b) => b.vendorId === fx.vendorId)?.billingEmails).toEqual([]);
+    } finally {
+      await db.update(vendors).set({ billingEmails: ["ap@vendor.example"] }).where(eq(vendors.id, fx.vendorId));
+    }
+  });
+
   test("an assistant coordinator sending a batch holds their own invoice with the reason and sends the rest", async () => {
     const { db } = get();
     const asst = (await makeUser(db, "assistant_coordinator", "bat-asst@example.test", { rankId: fx.rank["Deputy Sheriff"], mailingAddress: "2 Main St, Town, TX 75001" }, { w9: false })).actor;

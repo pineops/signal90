@@ -121,7 +121,10 @@ describe("message center", () => {
     const deputy = await person();
     const on = await person();
     const off = await person();
-    await get().db.insert(notificationPrefs).values({ userId: on.userId, type: "message.received", email: true, push: false });
+    await get().db.insert(notificationPrefs).values([
+      { userId: on.userId, type: "message.received", email: true, push: false },
+      { userId: off.userId, type: "message.received", email: false, push: true },
+    ]);
     await send(deputy, [{ kind: "users", userIds: [on.userId, off.userId] }], { body: "Bring your radio." });
     await drain();
     expect(mail.sent).toHaveLength(1);

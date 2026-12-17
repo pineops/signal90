@@ -1,6 +1,6 @@
 import { agencyTurnedOff } from "@/domain/notifications/agency";
 import { personalAlertTypes, type PersonalAlertType } from "@/domain/notifications/personal";
-import type { NotificationType } from "@/domain/notifications/types";
+import { defaultChannels, NOTIFICATION_TYPES, type NotificationType } from "@/domain/notifications/types";
 import { and, asc, desc, eq, exists, gt, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import {
@@ -738,6 +738,8 @@ export type AlertSettings = {
   quietHours: { enabled: boolean; start: string; end: string };
   /** Channels the agency turned off for the person's group, per type (true = off). Types with nothing off are absent. */
   agencyOff: Partial<Record<NotificationType, { email: boolean; push: boolean }>>;
+  /** The channels each type uses for the person's role when they have not chosen: what emit sends. */
+  defaults: Record<NotificationType, { email: boolean; push: boolean }>;
 };
 
 /** The person's own alert choices (a type without a row uses its delivery defaults) and quiet hours. */
@@ -751,6 +753,7 @@ export async function alertSettings(actor: Actor, tx: Tx): Promise<AlertSettings
     prefs: Object.fromEntries(rows.map((r) => [r.type, { email: r.email, push: r.push }])),
     quietHours: { enabled: q?.enabled ?? false, start: q?.startTime ?? "22:00", end: q?.endTime ?? "07:00" },
     agencyOff: await agencyTurnedOff(tx, actor.role),
+    defaults: Object.fromEntries(NOTIFICATION_TYPES.map((t) => [t, defaultChannels(t, actor.role)])) as AlertSettings["defaults"],
   };
 }
 

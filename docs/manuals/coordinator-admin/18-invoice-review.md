@@ -22,13 +22,13 @@ Which invoices come to a coordinator depends on the **Invoice review** setting (
    - **Edit**: it stays paid, and the vendor gets the corrected copy with the next send.
    - **Send back**: the payment recorded on the spot is cleared. The deputy fixes the hours, bills again on the same number and records the payment again.
 
-   A paid invoice a coordinator closed, rather than one paid on the spot, has only **Take out of the send**.
+   A paid invoice a coordinator closed, rather than one paid on the spot, has only **Take out of the send**. Its PDF prints PAID with the date you closed it, and no payment method or reference.
 
    Taking an invoice out goes on its timeline as **Taken out of the send**, which the vendor does not see, and in the audit log.
 
 5. Later, on a sent invoice:
    - **Send now** sends an approved invoice that was kept back (**Send now, with the next batch** when the vendor is batched).
-   - **Send paid invoice** sends an invoice paid on the spot, marked Paid with $0.00 due (**Send paid invoice with the next batch** when batched).
+   - **Send paid invoice** sends an invoice paid on the spot, or one you closed as paid, marked Paid with $0.00 due (**Send paid invoice with the next batch** when batched).
    - **Resend invoice** sends it again. **Also send to** adds one extra email address for this resend only. The W-9 never goes to that extra address.
    - **View PDF** shows the invoice in the page, with its text readable by a screen reader. **Download PDF** saves a copy. On **Payments**, each invoice has **View** and **PDF** too.
 

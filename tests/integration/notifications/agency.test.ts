@@ -16,7 +16,7 @@ import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { agencyNotificationSettings, agencyTurnedOff, saveAgencyNotifications } from "@/domain/notifications/agency";
 import type { AgencyChannels } from "@/domain/notifications/catalog";
 import { decodeNotifyJob, emit, retryUndeliveredAlerts, type NotifyJob } from "@/domain/notifications/notify";
-import { DEFAULT_CHANNELS, NOTIFICATION_TYPES } from "@/domain/notifications/types";
+import { defaultChannels, NOTIFICATION_TYPES } from "@/domain/notifications/types";
 import { alertSettings } from "@/domain/personnel/views";
 import { setPreference } from "@/domain/notifications/prefs";
 import { suspendUser } from "@/domain/users/suspension";
@@ -282,15 +282,15 @@ describe("agency notification settings", () => {
       await clearQueue();
       await run(ev(type, [vendor.row.id, deputy.row.id, staff.row.id]));
       const q = await queued();
-      const d = DEFAULT_CHANNELS[type];
-      // Today's rule: email per the default choice for everyone; push per the default, never to vendors.
-      const want = (role: string) => {
+      // Today's rule: email per the role's default choice; push per the default, never to vendors.
+      const want = (role: "vendor" | "personnel" | "coordinator") => {
+        const d = defaultChannels(type, role);
         const r = { email: d.email ? 1 : 0, push: role !== "vendor" && d.push ? 1 : 0 };
         return r.email || r.push ? r : undefined;
       };
       expect(q.get(vendor.row.id), `${type} vendor`).toEqual(want("vendor"));
       expect(q.get(deputy.row.id), `${type} personnel`).toEqual(want("personnel"));
-      expect(q.get(staff.row.id), `${type} staff`).toEqual(want("staff"));
+      expect(q.get(staff.row.id), `${type} staff`).toEqual(want("coordinator"));
     }
   });
 
@@ -436,6 +436,16 @@ describe("agency notification settings", () => {
     expect(s.agencyOff["job.canceled"]).toBeUndefined();
     const off = await get().db.transaction((tx) => agencyTurnedOff(tx, "coordinator"));
     expect(off["job.changed"]).toEqual({ email: true, push: false });
+  });
+
+  test("the personal alert settings carry the defaults for the person's role, as emit uses them", async () => {
+    const deputy = await person("personnel");
+    const boss = await person("admin");
+    const mine = await get().db.transaction((tx) => alertSettings(deputy.actor, tx));
+    const admins = await get().db.transaction((tx) => alertSettings(boss.actor, tx));
+    expect(mine.defaults["message.received"]).toEqual({ email: true, push: true });
+    expect(admins.defaults["message.received"]).toEqual({ email: false, push: true });
+    for (const type of NOTIFICATION_TYPES) expect(admins.defaults[type], type).toEqual(defaultChannels(type, "admin"));
   });
 
   test("a vendor manager's own Alerts list has the vendor request alerts, under the Coordinators switches, and their choice applies", async () => {

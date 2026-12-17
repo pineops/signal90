@@ -1,4 +1,5 @@
-import { DESKTOP, PHONE, agencyAt, expect, one, test } from "../fixtures";
+import type { Page } from "@playwright/test";
+import { DESKTOP, PHONE, agencyAt, agencyDay, expect, one, test } from "../fixtures";
 
 /**
  * Giving a spot away (owner decision 2026-11-27): Carmen offers her spot and stays on it, the panel shows one state
@@ -73,5 +74,43 @@ test("Carmen gives her spot away and Jordan takes it over", async ({ agency, ses
     await expect(history.getByText("Gave away")).toBeVisible();
     await expect(history.getByText(new RegExp(`Offered by Carmen Caldwell ${agency.tag} on .+: Family event`))).toBeVisible();
     await expect(history.getByText(`Taken over by Jordan Example ${agency.tag}`, { exact: true })).toBeVisible();
+  });
+});
+
+test("a detail whose only spot is being given away shows as Open on the calendar to deputies and coordinators", async ({ agency, session }) => {
+  const title = `Harbor fireworks ${agency.tag}`;
+  const job = await agency.detail({ title, startAt: agencyAt(4, 18) });
+  const carmen = await agency.addDeputy(`Carmen Caldwell ${agency.tag}`);
+  await agency.signUp(job, carmen);
+  const deputy = await session(agency.deputy, { viewport: PHONE });
+  const coordinator = await session(agency.coordinator, { viewport: DESKTOP });
+  // The day view lists the detail with its status in words and its stripe color.
+  const day = `/calendar?view=day&date=${agencyDay(job.startAt)}&f=1`;
+  const entry = (page: Page) => page.getByRole("main").getByRole("link").filter({ hasText: `#${job.number} ${title}` });
+
+  await test.step("with Carmen on its one spot, the detail is Filled", async () => {
+    for (const page of [deputy, coordinator]) {
+      await page.goto(day);
+      await expect(entry(page).getByText("Filled", { exact: true })).toBeVisible();
+      await expect(entry(page).locator(".bg-cal-filled")).toHaveCount(1);
+    }
+  });
+
+  await test.step("Carmen offers her spot", async () => {
+    const page = await session(carmen, { viewport: PHONE });
+    await page.goto(`/jobs/${job.id}`);
+    await page.getByRole("button", { name: "Give away this spot" }).click();
+    await page.getByLabel("Reason").fill("Out of town that weekend");
+    await page.getByRole("button", { name: "Give away this spot" }).click();
+    await expect(page.getByTestId("sign-up-state")).toHaveText(/Offered: waiting for someone to take over\./);
+  });
+
+  await test.step("while the offer is open, the detail is Open (green) for another deputy and the coordinator", async () => {
+    for (const page of [deputy, coordinator]) {
+      await page.goto(day);
+      await expect(entry(page).getByText("Open", { exact: true })).toBeVisible();
+      await expect(entry(page).getByText("Filled", { exact: true })).toHaveCount(0);
+      await expect(entry(page).locator(".bg-cal-open")).toHaveCount(1);
+    }
   });
 });

@@ -1,6 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { PgBoss, type Db as IDatabase } from "pg-boss";
 import { currentMode, databaseUrl, type DataMode, type Tx } from "@/db/client";
+import { QUEUE_POOL_MAX } from "@/db/pool-sizes";
 import { decryptSecret, encryptSecret } from "@/lib/crypto/secrets";
 import type { OutgoingEmail } from "@/lib/email/types";
 import { errorForLog } from "@/lib/log-error";
@@ -36,6 +37,8 @@ export type InvoiceBatchJob = { batchId: string };
 function createBoss(connectionString: string, opts: { worker: boolean; schedule?: boolean; migrate?: boolean }): PgBoss {
   const boss = new PgBoss({
     connectionString,
+    // Web's pool stays small, so two web processes fit in the database's connections (src/db/pool-sizes.ts).
+    max: opts.worker ? QUEUE_POOL_MAX.worker : QUEUE_POOL_MAX.producer,
     supervise: opts.worker,
     schedule: opts.schedule ?? opts.worker,
     migrate: opts.migrate ?? false,

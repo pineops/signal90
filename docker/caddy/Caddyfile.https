@@ -3,6 +3,8 @@
 # and the address that connected to Caddy is the visitor's. From a trusted proxy the visitor's address is
 # CF-Connecting-IP, else X-Forwarded-For read from the right past the trusted proxies.
 {
+	# Nothing uses Caddy's admin API (an update restarts Caddy to read a changed file), so it is not served at all.
+	admin off
 	servers {
 		trusted_proxies static {$CADDY_TRUSTED_PROXIES}
 		trusted_proxies_strict
@@ -39,14 +41,33 @@
 	}
 	respond @staticWrite 405
 
-	reverse_proxy web:3000 {
+	reverse_proxy {
+		# Every web container (one, or two with WEB_PROCESSES=2 in .env), by its name in Docker's DNS, looked up again
+		# every 5 seconds so one that starts or stops is picked up or dropped. The next request goes to the one with the
+		# fewest requests in progress.
+		dynamic a web 3000 {
+			refresh 5s
+		}
+		lb_policy least_conn
+		# A container that cannot be reached (restarting, or not listening yet) is skipped for 3 seconds and the request
+		# goes to another. With none to take it, Caddy keeps trying for 5 seconds, longer than a container is skipped, so
+		# a lone container is always tried again before Caddy answers with an error. Only a request that gets no answer
+		# counts: an error page from the app is its answer. A request that reached the app is tried again only if it is
+		# a GET.
+		fail_duration 3s
+		lb_try_duration 5s
+		# Node closes a connection left idle for 5 seconds. Caddy drops its own idle ones sooner, so it never sends a
+		# request on one Node is closing: that would count as a failure and skip a lone container for 3 seconds.
+		transport http {
+			keepalive 4s
+		}
 		# The one client address the app believes (web trusts this header only from Caddy's network): the visitor's,
 		# as settled above.
 		header_up X-Forwarded-For {client_ip}
 	}
 
-	# When the app cannot answer (a 502 while web restarts), Caddy writes the error itself and the header above is not
-	# applied: the error response carries the HTTPS-only header too, and keeps its status.
+	# When the app cannot answer (a 502 or 503 while web restarts), Caddy writes the error itself and the header above
+	# is not applied: the error response carries the HTTPS-only header too, and keeps its status.
 	handle_errors {
 		header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		respond "{err.status_code} {err.status_text}" {err.status_code}

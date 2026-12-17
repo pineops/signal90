@@ -3,7 +3,8 @@ import { DESKTOP, PHONE, agencyAt, expect, one, pdf, pdfText, type Person, test 
 
 /**
  * Coordinator choices on a held invoice: "Approve, don't send" and later "Send now"; a paid-on-the-spot invoice
- * approved and sent as a paid invoice; and a resend to an extra address, which never gets the W-9.
+ * approved and sent as a paid invoice; and a resend to an extra address, which never gets the W-9. Also a coordinator
+ * billing for a deputy who was paid at the detail.
  */
 test("approve without sending then Send now, a paid invoice sent as paid, and a resend whose extra address gets no W-9", async ({ agency, session, mail, clock }) => {
   const title = `Food truck rally ${agency.tag}`;
@@ -99,5 +100,58 @@ test("approve without sending then Send now, a paid invoice sent as paid, and a 
     expect(toVendor.attachments).toContain(`W-9 ${agency.deputy.name}.pdf`);
     expect(toExtra.attachments.some((a) => a.startsWith("W-9"))).toBe(false);
     expect(toExtra.attachments).toHaveLength(1);
+  });
+});
+
+test("a coordinator bills for a deputy who was paid at the detail: no review, closed as paid, and the vendor's copy reads PAID", async ({ agency, session, mail, clock }) => {
+  const title = `Harvest market ${agency.tag}`;
+  const job = await agency.detail({ title, startAt: agencyAt(1, 9) });
+  const ash = await agency.addDeputy(`Ash Morrow ${agency.tag}`);
+  const assignment = await agency.signUp(job, ash);
+  await clock.advanceTo(job.id, "end", 60);
+  const coordinator = await session(agency.coordinator, { viewport: DESKTOP });
+
+  await test.step("billing for Ash with changed hours, the bill would go to review", async () => {
+    await coordinator.goto(`/billing/bill/${assignment}?from=job`);
+    await expect(coordinator.getByRole("heading", { level: 1, name: `Bill for ${ash.name}` })).toBeVisible();
+    const end = coordinator.getByLabel("End", { exact: true });
+    await end.fill(laterLocalInput(await end.inputValue(), 15));
+    await coordinator.getByRole("button", { name: "Vendor asked me to stay" }).click();
+    await expect(coordinator.getByText("Changed hours go to a coordinator for review before the invoice is sent.")).toBeVisible();
+    await expect(coordinator.getByRole("button", { name: "Submit for review" })).toBeVisible();
+  });
+
+  await test.step("with Ash was paid at the detail ticked, the coordinator is the reviewer: it is sent, closed as paid", async () => {
+    const paid = coordinator.getByLabel(`${ash.name} was paid at the detail`);
+    await expect(paid).not.toBeChecked();
+    await paid.check();
+    await coordinator.getByLabel("Method").selectOption({ label: "Cash" });
+    await coordinator.getByLabel("Check or reference number").fill("Receipt 2207");
+    await expect(coordinator.getByText("Changed hours go to a coordinator for review before the invoice is sent.")).toHaveCount(0);
+    await coordinator.getByRole("button", { name: "Send invoice" }).click();
+    await expect(coordinator.getByRole("status").filter({ hasText: "Invoice billed and closed as paid. The vendor gets it marked Paid." })).toBeVisible();
+    await expect(coordinator.getByRole("link", { name: `Back to #${job.number}` }).first()).toBeVisible();
+    const inv = await one<{ id: string; status: string; paid: boolean; deputy_reference: string }>(
+      "select id, status, deputy_paid_at is not null as paid, deputy_reference from invoices where assignment_id = $1",
+      [assignment],
+    );
+    expect(inv).toMatchObject({ status: "paid", paid: true, deputy_reference: "Receipt 2207" });
+    // Staff and Ash see who billed it and that the payment was recorded; the vendor does not.
+    expect(await one("select note, vendor_visible from invoice_events where invoice_id = $1 and event = 'billed_for'", [inv.id])).toEqual({
+      note: `${agency.coordinator.name} for ${ash.name}, recorded as paid at the detail`,
+      vendor_visible: false,
+    });
+    expect((await one<{ body: string }>("select body from notifications where user_id = $1 and type = 'invoice.billed_for_you'", [ash.id])).body).toBe(
+      `A coordinator billed #${job.number} for you and recorded that you were paid at the detail.`,
+    );
+  });
+
+  await test.step("the vendor gets the invoice marked PAID", async () => {
+    const since = mail.mark();
+    await clock.deliver();
+    const sent = await mail.waitFor({ to: agency.vendor.billingEmail, since });
+    const file = sent.files.find((f) => !f.filename.startsWith("W-9"));
+    expect(file, "the invoice PDF").toBeTruthy();
+    expect(await pdfText(file!.content)).toContain("PAID");
   });
 });

@@ -12,6 +12,8 @@ export const GEOCODE_ANSWER_WITHIN_MS = 7000;
 const MAX_TURN_WAIT_MS = 5000;
 /** Lookups one person may send to Nominatim per minute (cached answers do not count). */
 export const GEOCODE_PER_USER_PER_MINUTE = 20;
+/** Most web processes the pace is scaled for. */
+const MAX_WEB_PROCESSES = 8;
 const MATCH_TTL_MS = 24 * 3_600_000;
 const MISS_TTL_MS = 3_600_000;
 const DEFAULT_ENDPOINT = "https://nominatim.openstreetmap.org/search";
@@ -25,14 +27,32 @@ export type GeocodeProvider = { kind: "osm" } | { kind: "google"; key: string };
 type GeocodeMatch = LatLng & { label: string };
 export type Lookup = { status: "match"; match: GeocodeMatch } | { status: "none" } | { status: "unavailable" };
 
-// One process-wide cache and queue, shared by every request this server handles.
+/**
+ * How many web processes share the provider's pace, from the WEB_PROCESSES install setting: a whole number from 1 to 8;
+ * anything else (empty, 0, text, a fraction, negative) means 1, and a larger number is held at 8.
+ */
+export function parseWebProcesses(raw: string | undefined): number {
+  const text = (raw ?? "").trim();
+  if (!/^\d+$/.test(text)) return 1;
+  const n = Number(text);
+  return n < 1 ? 1 : Math.min(n, MAX_WEB_PROCESSES);
+}
+
+// One process-wide cache and queue, shared by every request this process handles. Each web process has its own, so with
+// N processes the spacing is stretched N times and each person's per-minute allowance is split N ways: together they
+// start at most one lookup per GEOCODE_MIN_INTERVAL_MS and never exceed the person's limit. (Read once, at load.)
+let processes = parseWebProcesses(process.env.WEB_PROCESSES);
 const cache = new Map<string, { at: number; value: Lookup }>();
-let intervalMs = GEOCODE_MIN_INTERVAL_MS;
+let intervalMs = GEOCODE_MIN_INTERVAL_MS * processes;
 let lastStart = 0;
 let waiting = 0;
 let queue: Promise<void> = Promise.resolve();
 const perUser = new Map<string, number[]>();
-/** The last time Google refused the server key, for the staff warning; cleared by an answer it accepts. */
+/**
+ * The last time Google refused the server key, for the staff warning; cleared by an answer it accepts. Kept per process:
+ * with two web processes the warning may show only on requests served by the process that saw the refusal, until that
+ * process's next accepted lookup.
+ */
 let keyProblem: { at: Date; message: string } | null = null;
 
 /** Why Google refused the key on the last lookup, or null. Never holds the key. */
@@ -40,11 +60,20 @@ export function googleKeyProblem(): { at: Date; message: string } | null {
   return keyProblem;
 }
 
-/** Test hook: clears the cache and rate-limit state, optionally shortening the spacing. */
-export function resetGeocoder(opts: { intervalMs?: number } = {}): void {
+/** Lookups one person may send per minute from this process (their total limit split across the web processes). */
+function perUserLimit(): number {
+  return Math.max(1, Math.floor(GEOCODE_PER_USER_PER_MINUTE / processes));
+}
+
+/**
+ * Test hook: clears the cache and rate-limit state. `intervalMs` is the provider's base spacing (shortened for tests)
+ * and `processes` the web process count; this process's spacing is the base times the count.
+ */
+export function resetGeocoder(opts: { intervalMs?: number; processes?: number } = {}): void {
   cache.clear();
   keyProblem = null;
-  intervalMs = opts.intervalMs ?? GEOCODE_MIN_INTERVAL_MS;
+  processes = opts.processes !== undefined ? parseWebProcesses(String(opts.processes)) : parseWebProcesses(process.env.WEB_PROCESSES);
+  intervalMs = (opts.intervalMs ?? GEOCODE_MIN_INTERVAL_MS) * processes;
   lastStart = 0;
   waiting = 0;
   queue = Promise.resolve();
@@ -60,7 +89,7 @@ function turnWait(): number {
 function takeUserLookup(user: string): boolean {
   const now = Date.now();
   const recent = (perUser.get(user) ?? []).filter((t) => t > now - 60_000);
-  const ok = recent.length < GEOCODE_PER_USER_PER_MINUTE;
+  const ok = recent.length < perUserLimit();
   if (ok) recent.push(now);
   perUser.set(user, recent);
   return ok;

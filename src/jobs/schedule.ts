@@ -2,6 +2,7 @@ import type { PgBoss } from "pg-boss";
 import { liveDb, runInMode, trainingConfigured, withTx, type DataMode } from "@/db/client";
 import { pruneThrottle } from "@/domain/auth/sign-in-policy";
 import { pruneIpBlocks } from "@/domain/auth/ip-block";
+import { pruneRateLimits } from "@/domain/auth/rate-limits";
 import { confirmPendingShortTick } from "@/domain/assignments/signup";
 import { giveawayRemindersTick } from "@/domain/assignments/giveaway";
 import { detailRemindersTick } from "@/domain/jobs/reminders";
@@ -41,6 +42,7 @@ function tickModes(t: Pick<ScheduledTick, "modes">): DataMode[] {
 }
 
 const EVERY_MINUTE = "* * * * *";
+const EVERY_5_MINUTES = "*/5 * * * *";
 /** Every 15 minutes. */
 const EVERY_15_MINUTES = "*/15 * * * *";
 /**
@@ -95,6 +97,9 @@ export const SCHEDULE: readonly ScheduledTick[] = [
   agencyTick({ name: "giveaway-reminders", cron: EVERY_MINUTE, run: (now) => giveawayRemindersTick(now) }),
   agencyTick({ name: "detail-reminders", cron: EVERY_MINUTE, run: (now) => detailRemindersTick(now) }),
   agencyTick({ name: "billing-ready", cron: EVERY_MINUTE, run: (now) => billingReadyTick(now) }),
+  // Request counts past their window, live only (sign-in and API keys use only the live database). Often, so requests
+  // to made-up /api/auth paths never pile up.
+  agencyTick({ name: "rate-limits-prune", cron: EVERY_5_MINUTES, run: (now) => pruneRateLimits(liveDb, now), modes: ["live"] }),
   agencyTick({ name: "signup-requests", cron: EVERY_15_MINUTES, run: (now) => withTx((tx) => sweepSignupRequests(tx, now)) }),
   agencyTick({ name: "storage-removals", cron: EVERY_15_MINUTES, run: (now) => sweepStorageRemovals(now) }),
   agencyTick({ name: "response-deadlines", cron: DAILY_7_10, run: (now) => responseDeadlinesTick(now) }),

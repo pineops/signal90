@@ -201,12 +201,8 @@ function openForThem(job: typeof jobs.$inferSelect, needed: number, on: Array<{ 
   return needed - taken > 0;
 }
 
-/**
- * Signed-up spots their deputies offer on details not started yet: open to everyone else (job card rule). Read only
- * for the Open spots filter.
- */
-async function offeredSpots(tx: Tx, openOnly: boolean, people: Array<{ id: string; jobId: string; status: string }>, rows: Array<typeof jobs.$inferSelect>, now: Date): Promise<Set<string>> {
-  if (!openOnly) return new Set();
+/** Signed-up spots their deputies offer on details not started yet: open to everyone else (job card rule). */
+async function offeredSpots(tx: Tx, people: Array<{ id: string; jobId: string; status: string }>, rows: Array<typeof jobs.$inferSelect>, now: Date): Promise<Set<string>> {
   const startById = new Map(rows.map((j) => [j.id, j.startAt.getTime()]));
   const ids = people.filter((a) => a.status === "signed_up" && (startById.get(a.jobId) ?? 0) > now.getTime()).map((a) => a.id);
   return new Set((await openOffersOf(tx, ids)).keys());
@@ -261,7 +257,7 @@ export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, 
   const q = f.q.trim().toLowerCase();
   const out: CalEntry[] = [];
   const opening = await ownOpening(actor, tx);
-  const offered = await offeredSpots(tx, f.openOnly, people, rows, now);
+  const offered = await offeredSpots(tx, people, rows, now);
   const picked = pickable(actor, f);
   const peopleByJob = new Map<string, typeof people>();
   for (const p of people) (peopleByJob.get(p.jobId) ?? peopleByJob.set(p.jobId, []).get(p.jobId)!).push(p);
@@ -276,7 +272,8 @@ export async function calendarEntries(actor: Actor, tx: Tx, range: DetailRange, 
     const mine = !!own;
     const positions = positionsByJob.get(job.id) ?? [];
     const needed = positions.reduce((n, p) => n + p.count, 0);
-    const filled = on.filter((p) => FILLING.has(p.status)).length;
+    // An offered spot is not filled while the offer is open and the detail has not started (job card rule).
+    const filled = on.filter((p) => FILLING.has(p.status) && !offered.has(p.id)).length;
     const status = calStatus({ ...job, releaseAt: viewerReleaseAt(job.releaseAt, opening, settings) }, needed, filled, now);
 
     const facts = { vendorTypeId: vendor?.typeId, positionTypeIds: positions.map((p) => p.typeId), vendorName: vendor?.name ?? "", locationName, on, mine, status };
