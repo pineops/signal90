@@ -17,7 +17,7 @@ export function seriesEditTimes(scope: "one" | "series", started: boolean, d: Pi
 export type NewContactWire = { name: string; phone: string; email: string };
 
 /** "Add a new location" on a detail form: saved to the vendor, then used as the detail's location. Pin as pinWire sends it. */
-export type NewLocationWire = { name: string; address: string; pin?: PinWire };
+export type NewLocationWire = { name: string; address: string; pin?: Exclude<PinWire, undefined> };
 
 /** The detail form as the browser sends it: agency dates (YYYY-MM-DD), clock times (HH:MM) and dollars as typed. */
 export type DetailWire = {

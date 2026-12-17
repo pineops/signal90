@@ -134,7 +134,7 @@ describe("sign-in request limits shared through the database", () => {
     ]);
     await tick.run(new Date(now));
     const left = await db.select({ key: rateLimits.key }).from(rateLimits).where(inArray(rateLimits.key, [...gone, ...kept]));
-    expect(left.map((r) => r.key).sort()).toEqual([...kept].sort());
+    expect(left.map((r) => r.key).sort((a, b) => a.localeCompare(b))).toEqual([...kept].sort((a, b) => a.localeCompare(b)));
   });
 
   test("the limits table holds only key, count and last request", async () => {

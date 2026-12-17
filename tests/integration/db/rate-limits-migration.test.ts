@@ -15,7 +15,7 @@ async function shape(db: Db): Promise<string[]> {
     select conrelid::regclass::text || ' constraint ' || conname || ' ' || pg_get_constraintdef(oid) as line
     from pg_constraint where connamespace = 'public'::regnamespace and contype <> 'n'`);
   const idx = await db.execute<{ line: string }>(sql`select tablename || ' index ' || indexdef as line from pg_indexes where schemaname = 'public'`);
-  return [...cols.rows, ...cons.rows, ...idx.rows].map((r) => r.line).sort();
+  return [...cols.rows, ...cons.rows, ...idx.rows].map((r) => r.line).sort((a, b) => a.localeCompare(b));
 }
 
 describe("migration 0072", () => {
