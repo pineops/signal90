@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
+import { agencyDateParts } from "@/domain/time/agency-time";
 import { COORD } from "./coordinator-fixtures";
 import { E2E } from "./env";
 import { signInAs } from "./session";
@@ -203,4 +204,62 @@ test("a Did you mean must be answered before saving; kept as entered, it waits o
   await expect(page.getByRole("status").filter({ hasText: "Address approved." })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("region", { name: /^Addresses to review/ }).getByText("Pine Harbor annex")).toHaveCount(0);
+});
+
+test("Add a new location on New detail and Edit detail saves it to the vendor, with its pin when the address is found", async ({ page, context }) => {
+  const tag = Date.now().toString(36);
+  const title = `Gym doors, new location ${tag}`;
+  const [vendor] = await rows<{ id: string }>("select id from vendors where name = $1", [COORD.vendor]);
+  // The coming December, so the detail never lands in the past.
+  const today = agencyDateParts(new Date());
+  const year = today.month === 12 ? today.year + 1 : today.year;
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(DESKTOP);
+
+  // New detail: the Location list ends with Add a new location, which asks for a name and the address with its pin.
+  await page.goto("/jobs/new");
+  await page.getByLabel("Vendor", { exact: true }).selectOption({ label: COORD.vendor });
+  const picker = page.getByLabel("Location", { exact: true });
+  await expect(picker.locator("option").last()).toHaveText("Add a new location");
+  await picker.selectOption({ label: "Add a new location" });
+  await page.getByLabel("Location name").fill(`Field house ${tag}`);
+  await page.getByLabel("Address", { exact: true }).fill(PINE_HARBOR);
+  // Leaving the address field looks it up.
+  await page.getByLabel("Title", { exact: true }).fill(title);
+  await expect(page.getByText("Found on the map.")).toBeVisible();
+  await expect(page.getByTestId("pin-map")).toBeVisible();
+  await expect(page.getByText("Saved to the vendor's locations for future details.")).toBeVisible();
+  await expectNoSeriousA11yIssues(page);
+  await page.screenshot({ path: `${E2E.screenshotDir}/new-detail-new-location-desktop.png`, fullPage: true });
+  await page.getByLabel("Start time").fill("07:00");
+  await page.getByLabel("End time").fill("11:00");
+  await page.getByRole("tab", { name: "Range" }).click();
+  await page.getByLabel("From", { exact: true }).fill(`${year}-12-08`);
+  await page.getByLabel("To", { exact: true }).fill(`${year}-12-08`);
+  await page.getByRole("button", { name: "Create detail" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  const placed = await rows<{ name: string; vendor_id: string; address: string; lat: number; lng: number; geocode_source: string }>(
+    "select l.name, l.vendor_id, l.address, l.lat, l.lng, l.geocode_source from jobs j join vendor_locations l on l.id = j.location_id where j.title = $1",
+    [title],
+  );
+  expect(placed).toEqual([{ name: `Field house ${tag}`, vendor_id: vendor.id, address: PINE_HARBOR, lat: 29.4987, lng: -82.1361, geocode_source: "auto" }]);
+
+  // Edit detail: the same choice. An address with no match saves as typed, with no pin.
+  await page.getByRole("button", { name: "Edit detail" }).click();
+  const edit = page.getByRole("form", { name: "Edit detail" });
+  await expect(edit.getByLabel("Location", { exact: true }).locator("option:checked")).toContainText(`Field house ${tag}`);
+  await edit.getByLabel("Location", { exact: true }).selectOption({ label: "Add a new location" });
+  await edit.getByLabel("Location name").fill(`Snack bar ${tag}`);
+  await edit.getByLabel("Address", { exact: true }).fill("1 Nowhere Lane, Pine Harbor");
+  await edit.getByLabel("Location name").click();
+  await expect(edit.getByText("Not verified")).toBeVisible();
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  const moved = await rows<{ name: string; vendor_id: string; address: string; lat: number | null }>(
+    "select l.name, l.vendor_id, l.address, l.lat from jobs j join vendor_locations l on l.id = j.location_id where j.title = $1",
+    [title],
+  );
+  expect(moved).toEqual([{ name: `Snack bar ${tag}`, vendor_id: vendor.id, address: "1 Nowhere Lane, Pine Harbor", lat: null }]);
+  // The first new location stays on the vendor for future details.
+  expect(await rows("select active from vendor_locations where vendor_id = $1 and name = $2", [vendor.id, `Field house ${tag}`])).toEqual([{ active: true }]);
 });
