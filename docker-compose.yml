@@ -52,6 +52,8 @@ services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    # An update or a revert recreates Postgres; Docker's default 10 seconds can kill it mid shutdown checkpoint.
+    stop_grace_period: 60s
     # Room for every connection pool of two web processes, the worker and the release step at once, with a margin
     # (src/db/pool-sizes.ts). Postgres's default is 100.
     command: ["postgres", "-c", "max_connections=200"]

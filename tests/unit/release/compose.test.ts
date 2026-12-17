@@ -16,6 +16,7 @@ type Service = {
   volumes?: string[];
   logging?: { driver?: string; options?: Record<string, string> };
   networks?: Record<string, { gw_priority?: number }>;
+  stop_grace_period?: string;
 };
 type Compose = {
   name: string;
@@ -114,6 +115,13 @@ describe("docker-compose.yml log limits and networks", () => {
   test("web sends its own traffic out through backend, so the metadata block on edge touches only Caddy", () => {
     expect(compose.services.web.networks?.backend.gw_priority).toBe(1);
     expect(Object.keys(compose.services.web.networks ?? {}).sort((a, b) => a.localeCompare(b))).toEqual(["backend", "edge"]);
+  });
+});
+
+/** An update or a revert recreates Postgres: it must have time to finish its shutdown checkpoint. */
+describe("docker-compose.yml Postgres shutdown", () => {
+  test("Postgres gets 60 seconds to stop before Docker kills it, not Docker's default 10", () => {
+    expect(compose.services.postgres.stop_grace_period).toBe("60s");
   });
 });
 
