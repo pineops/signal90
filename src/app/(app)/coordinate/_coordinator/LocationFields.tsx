@@ -46,12 +46,11 @@ export function LocationFields({ vendorId, locations, value, onChange }: Readonl
       {n ? (
         <div className="col-span-full flex flex-col gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Location name">
+            <FormField label="Location name" hint="Saved to the vendor's locations for future details.">
               <Input value={n.name} onChange={(e) => onChange({ locationId: "", newLocation: { ...n, name: e.target.value } })} required maxLength={200} autoComplete="off" />
             </FormField>
           </div>
           <AddressField label="Address" hint="Optional. Street, city and ZIP. Used for the map pin." value={address} onChange={changeAddress} pin />
-          <p className="m-0 text-xs text-muted">Saved to the vendor&apos;s locations for future details.</p>
         </div>
       ) : null}
     </>

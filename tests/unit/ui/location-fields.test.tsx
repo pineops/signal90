@@ -50,6 +50,14 @@ describe("Location on the detail forms", () => {
     expect(address?.props).toMatchObject({ label: "Address", pin: true });
   });
 
+  test("the note that a new location is saved to the vendor is the Location name's hint, so the input names it", () => {
+    const { els } = draw({ locationId: "", newLocation: { name: "", address: "" } });
+    const field = els.find((e) => typeName(e) === "FormField" && e.props.label === "Location name")!;
+    // FormField links its hint to the control with aria-describedby.
+    expect(field.props.hint).toBe("Saved to the vendor's locations for future details.");
+    expect(els.filter((e) => e.type === "p" && textOf(e as unknown as ReactNode).includes("Saved to the vendor"))).toEqual([]);
+  });
+
   test("typing the name keeps the rest of the new location", () => {
     const { els, onChange } = draw({ locationId: "", newLocation: { name: "", address: "5 Example Rd", pin: null } });
     (control(els, "Location name")!.props.onChange as (e: unknown) => void)({ target: { value: "Back Lot" } });
