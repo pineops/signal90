@@ -8,13 +8,15 @@ import { Card } from "@/ui/components/Card";
 import { Icon } from "@/ui/icons";
 import { loadShell } from "@/ui/shell/load-shell";
 import { withTx } from "@/ui/shell/request";
+import { NoteSections } from "./NoteSections";
 
 export const metadata: Metadata = { title: "What's new" };
 
 /**
  * What's new (owner decisions 2026-12-02): every update, newest first, each with its version and date. Updates newer
  * than the one the person last saw are marked; opening the page records this version as seen, so links to it never
- * prefetch. Vendors never see it, deputies only while the agency switch is on, and nobody in training.
+ * prefetch. Vendors never see it, deputies only while the agency switch is on, and nobody in training. Since 0.25.0
+ * an update's notes may be split into role sections (owner decision 2026-12-16); everyone here sees every section.
  */
 export default async function WhatsNewPage() {
   const shell = await loadShell();
@@ -54,11 +56,7 @@ export default async function WhatsNewPage() {
                   <span className="text-sm text-muted">{dateText(n.date)}</span>
                   {fresh ? <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-link">New since your last visit</span> : null}
                 </div>
-                <ul className="m-0 flex max-w-[70ch] list-disc flex-col gap-1.5 pl-5">
-                  {n.bullets.map((b) => (
-                    <li key={b}>{b}</li>
-                  ))}
-                </ul>
+                <NoteSections sections={n.sections} />
               </Card>
             </li>
           );

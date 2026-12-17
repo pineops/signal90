@@ -2,7 +2,7 @@
 
 After Signal 90 is updated, a bar at the top of the app says **Signal 90 was updated. See what's new.** Choose **See what's new** to read what changed, or **Dismiss** to close the bar. What's new is also under **Help**.
 
-What's new lists every update, newest first, with its version number and date. Updates you have not seen yet are marked **New since your last visit**. The version you are on is shown at the bottom of Help.
+What's new lists every update, newest first, with its version number and date. Updates you have not seen yet are marked **New since your last visit**. The version you are on is shown at the bottom of Help. Newer updates group their changes by role, under **Everyone**, **Personnel**, **Coordinators** and **Admins**, each change with a short bold summary first. Everyone who can open What's new sees every group.
 
 ## Who sees it
 

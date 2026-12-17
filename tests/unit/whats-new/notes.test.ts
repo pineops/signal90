@@ -4,6 +4,20 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { APP_VERSION, compareVersions, dateText, loadNotes, notesRoot, parseNotes } from "@/domain/whats-new/notes";
 
+const SECTIONED = [
+  "# 0.6.0, 2026-12-01",
+  "",
+  "## Everyone",
+  "- Pages load faster.",
+  "",
+  "## Personnel",
+  "- **Open spots.** Given-away spots show as open.",
+  "- **To-do.**",
+  "",
+  "## Admins",
+  "- **Sign-in limits.** They hold across restarts.",
+  "",
+].join("\n");
 const NOTE = "# 0.6.0, 2026-12-01\n\n- Backup turns get shorter as the detail gets closer.\n- Coordinators get alerts for details they work.\n";
 
 describe("What's new notes", () => {
@@ -11,8 +25,45 @@ describe("What's new notes", () => {
     expect(parseNotes("0.6.0.md", NOTE)).toEqual({
       version: "0.6.0",
       date: "2026-12-01",
-      bullets: ["Backup turns get shorter as the detail gets closer.", "Coordinators get alerts for details they work."],
+      sections: [{ bullets: [{ text: "Backup turns get shorter as the detail gets closer." }, { text: "Coordinators get alerts for details they work." }] }],
     });
+  });
+
+  test("a sectioned file gives each role's section in order, with bold leads", () => {
+    expect(parseNotes("0.6.0.md", SECTIONED)).toEqual({
+      version: "0.6.0",
+      date: "2026-12-01",
+      sections: [
+        { title: "Everyone", bullets: [{ text: "Pages load faster." }] },
+        { title: "Personnel", bullets: [{ lead: "Open spots.", text: "Given-away spots show as open." }, { lead: "To-do.", text: "" }] },
+        { title: "Admins", bullets: [{ lead: "Sign-in limits.", text: "They hold across restarts." }] },
+      ],
+    });
+  });
+
+  test("a flat file can use bold leads too", () => {
+    expect(parseNotes("0.6.0.md", "# 0.6.0, 2026-12-01\n- **Lead.** Rest.\n").sections).toEqual([{ bullets: [{ lead: "Lead.", text: "Rest." }] }]);
+  });
+
+  test("a sectioned file is refused when its sections or bold leads are wrong", () => {
+    const head = "# 0.6.0, 2026-12-01\n\n";
+    const bad: [string, RegExp][] = [
+      ["## Vendors\n- A bullet.\n", /unknown section "Vendors"/],
+      ["## Personnel\n- A.\n## Personnel\n- B.\n", /"Personnel" is repeated or out of order/],
+      ["## Admins\n- A.\n## Coordinators\n- B.\n", /"Coordinators" is repeated or out of order/],
+      ["## Personnel\n## Admins\n- A.\n", /"Personnel" has no bullets/],
+      ["## Personnel\n- A.\n## Admins\n", /"Admins" has no bullets/],
+      ["- A loose bullet.\n## Personnel\n- A.\n", /before the first section/],
+      ["## Personnel\n- **Lead without an end. Rest.\n", /unclosed "\*\*"/],
+      ["## Personnel\n- Text with **bold** inside.\n", /bold lead/],
+      ["## Personnel\n- **Lead.** Rest with **more.\n", /bold lead/],
+      ["## Personnel\n- **** Empty lead.\n", /bold lead/],
+      ["### Personnel\n- A.\n", /bullet or a section/],
+    ];
+    for (const [body, why] of bad) {
+      expect(() => parseNotes("0.6.0.md", head + body), body).toThrow(/^0\.6\.0\.md: /);
+      expect(() => parseNotes("0.6.0.md", head + body), body).toThrow(why);
+    }
   });
 
   test("a notes file is refused when it breaks the format", () => {
@@ -64,5 +115,13 @@ describe("What's new notes", () => {
     expect(notes[0].version).toBe(APP_VERSION);
     const dates = notes.map((n) => n.date);
     expect([...dates].sort((a, b) => b.localeCompare(a))).toEqual(dates);
+  });
+
+  test("the draft for the next release (next.md) is well formed, so it cannot ship broken", () => {
+    const draft = readFileSync(join(notesRoot(), "next.md"), "utf8");
+    // next.md has no header until release; a stand-in one lets the same parser check the rest.
+    expect(() => parseNotes("0.0.0.md", `# 0.0.0, 2000-01-01\n\n${draft}`)).not.toThrow();
+    expect(draft).not.toMatch(/^# /m);
+    expect(draft).not.toMatch(/—|\p{Extended_Pictographic}/u);
   });
 });
