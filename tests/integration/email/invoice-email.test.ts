@@ -216,6 +216,17 @@ describe("invoice email delivery", () => {
     expect(text).toMatch(/PAID [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4}/);
     expect(text).toMatch(/Amount due\s*\$0\.00/);
     expect((await get().db.select().from(invoices).where(eq(invoices.id, inv.id)))[0].status).toBe("paid");
+    // The email agrees with the PDF: nothing is due on a paid copy.
+    expect(mail.sent[0].text).toContain("Amount due: $0.00 (paid). The invoice is attached as a PDF.");
+    expect(mail.sent[0].text).not.toContain("$280.00");
+  });
+
+  test("an unpaid invoice email shows the full amount due", async () => {
+    const { inv } = await mkInvoice(false);
+    await get().db.transaction((tx) => queueInvoiceEmail(tx, inv.id));
+    await drain();
+    expect(mail.sent[0].text).toContain("Amount due: $280.00. The invoice is attached as a PDF.");
+    expect(mail.sent[0].text).not.toContain("(paid)");
   });
 
   test("uploaded mode attaches the approved W-9 and has no on-file line", async () => {

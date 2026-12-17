@@ -102,6 +102,7 @@ describe("resend an invoice", () => {
     await db.transaction((tx) => resendInvoice(admin, tx, inv.id, {}, LATER));
     await drain();
     expect(mail.sent.map((m) => m.to)).toEqual([["ap@vendor.example", "books@vendor.example"]]);
+    expect(mail.sent[0].text).toContain("Amount due: $0.00 (paid).");
     expect((await row(inv.id)).status).toBe("paid");
   });
 

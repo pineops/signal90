@@ -45,14 +45,15 @@ const GOOD_EMAIL = { provider: "smtp" as const, from: "Sheriff <no-reply@sheriff
 
 describe("staff bill a detail for an active deputy", () => {
   const get = useTestDb();
-  useEmailQueue(get);
+  const { drain } = useEmailQueue(get);
+  const mail = createMemorySender();
   let fx: Awaited<ReturnType<typeof setupFixture>>;
   let admin: Actor;
   let vendor: Actor;
 
   beforeAll(async () => {
     const { db } = get();
-    setEmailSender(createMemorySender());
+    setEmailSender(mail);
     fx = await setupFixture(db, "billfor");
     admin = (await makeUser(db, "admin", "billfor-admin@example.test")).actor;
     vendor = { ...(await makeUser(db, "vendor", "billfor-vendor@example.test")).actor, vendorId: fx.vendorId };
@@ -172,6 +173,20 @@ describe("staff bill a detail for an active deputy", () => {
     // The close as paid is audited as the coordinator's.
     const closed = await get().db.select().from(auditLog).where(and(eq(auditLog.entityId, r.invoice.id), eq(auditLog.action, "invoice.close")));
     expect(closed.map((e) => e.actorUserId)).toEqual([fx.coord.userId]);
+  });
+
+  test("the vendor's email for a paid-at-the-detail bill shows nothing due", async () => {
+    await setMode("all");
+    const method = await cash();
+    const { a, job } = await worked();
+    // Earlier tests leave their invoice emails queued.
+    await drain();
+    mail.clear();
+    await bill(fx.coord, a.id, input(job, { paidOnSpot: { methodId: method.id, reference: "receipt 8" } }));
+    await drain();
+    const toVendor = mail.sent.filter((m) => m.to.includes("ap@vendor.example"));
+    expect(toVendor).toHaveLength(1);
+    expect(toVendor[0].text).toContain("Amount due: $0.00 (paid). The invoice is attached as a PDF.");
   });
 
   test("hours past the allowance still hold a coordinator's paid-at-the-detail bill", async () => {
