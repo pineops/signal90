@@ -5,7 +5,7 @@ import { errorForLog } from "@/lib/log-error";
 import { mapsUrls, type MapsApp } from "@/lib/maps";
 import type { PlaceholderValues } from "../email-messages/placeholders";
 import { emit } from "../notifications/notify";
-import { scheduledPayCents } from "../planning/recommend";
+import { scheduledPayCents } from "../planning/goal";
 import { getSettings, type AgencySettings } from "../settings/settings";
 import { agencyFormatter } from "../time/agency-time";
 import type { Cents } from "../types";

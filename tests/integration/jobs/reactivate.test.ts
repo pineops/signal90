@@ -6,8 +6,6 @@ import { assignments, auditLog, invoices, jobSeries, jobs, notifications, vendor
 import type { Actor } from "@/domain/actor";
 import { offerSpot } from "@/domain/assignments/giveaway";
 import { joinBackup, signUp } from "@/domain/assignments/signup";
-import { recommendationsFor } from "@/domain/planning/recommend";
-import { setEarningsGoal } from "@/domain/planning/preferences";
 import { loadUnbilled } from "@/domain/billing/lock";
 import { ForbiddenError, NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
 import { cancelJob, getJob, listJobs, reactivateJob, reactivationPreview } from "@/domain/jobs/jobs";
@@ -220,19 +218,6 @@ describe("reactivate a canceled detail", () => {
     expect(await seen(s.f.coord)).toEqual(shown);
     const admin = (await makeUser(get().db, "admin", "ra14-admin@example.test")).actor;
     expect(await seen(admin)).toEqual(shown);
-  });
-
-  test("recommendations never carry the cancel fields of a reactivated detail", async () => {
-    const s = await canceledDetail("ra15");
-    await s.f.run((tx) => reactivateJob(s.f.coord, tx, s.job.id, WHY, s.now));
-    const fresh = await s.f.person();
-    await s.f.run((tx) => setEarningsGoal(fresh, tx, 1_000_000));
-    const recs = await s.f.run((tx) => recommendationsFor(fresh, tx, s.now));
-    // Earlier tests reactivated details at the same times, so the pick may be any of them: each was canceled with a reason.
-    const reactivated = (await get().db.select({ id: jobs.id, cancelReason: jobs.cancelReason }).from(jobs)).filter((j) => j.cancelReason && recs.some((r) => r.id === j.id));
-    expect(reactivated.length).toBeGreaterThan(0);
-    for (const rec of recs) expect({ cancelReason: rec.cancelReason, canceledAt: rec.canceledAt, canceledByVendor: rec.canceledByVendor }).toEqual({ cancelReason: null, canceledAt: null, canceledByVendor: false });
-    expect(JSON.stringify(recs)).not.toContain(REASON);
   });
 
   /** A released detail with three deputies, canceled late by the vendor: everyone signed up is owed late-cancel pay. */

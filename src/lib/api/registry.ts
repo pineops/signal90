@@ -447,7 +447,6 @@ export const routes = define({
   "GET /me/hidden-vendors": { tag: "Planning", summary: "Hidden vendors", response: list("A hidden vendor.") },
   "POST /me/hidden-vendors": { tag: "Planning", summary: "Hide a vendor", body: z.object({ vendorId: text }), response: ok, status: 201 },
   "DELETE /me/hidden-vendors/{vendorId}": { tag: "Planning", summary: "Show a hidden vendor again", response: ok },
-  "GET /me/recommendations": { tag: "Planning", summary: "Recommended details", response: anything("Recommendations.") },
   "GET /me/schedule-exceptions": { tag: "Planning", summary: "Work schedule exceptions", response: list("An exception.") },
   "POST /me/schedule-exceptions": {
     tag: "Planning",

@@ -1,5 +1,5 @@
 import { setEarningsGoal } from "@/domain/planning/preferences";
-import { goalProgress } from "@/domain/planning/recommend";
+import { goalProgress } from "@/domain/planning/goal";
 import { apiHandler } from "@/lib/api/handler";
 import { routes } from "@/lib/api/registry";
 

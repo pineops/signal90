@@ -48,7 +48,7 @@ import { billedInvoicesOf, listInvoicesForReview, sendableLater, type ReviewRow 
 import { effectiveSchedule, scheduleText, sendDayLabel, type SendSchedule } from "../invoices/send-schedule";
 import { upcomingMissingContract } from "../jobs/contract-status";
 import { mayReview, opsPlanDueAt } from "../ops-plans/ops-plans";
-import { scheduledPayCents } from "../planning/recommend";
+import { scheduledPayCents } from "../planning/goal";
 import { getSettings, type AgencySettings as AgencySettingsLike } from "../settings/settings";
 import { w9Mode } from "../w9/in-use";
 import { approvedW9s, attachableFrom, attachableW9, currentYearNotice, pendingW9Reviews, type PendingW9 } from "../w9/w9";

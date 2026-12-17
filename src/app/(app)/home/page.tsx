@@ -12,8 +12,8 @@ import { ackBannerText } from "@/domain/messages/ack-text";
 import { ActionBanner } from "@/ui/components/ActionBanner";
 import { loadBillingBanner } from "@/domain/billing/banner";
 import { unreadAlertCount } from "@/domain/notifications/inbox";
-import { capSummary, loadJobCards, myDetails, myInvoices, toBill, upNextAndBackup, type CapUse } from "@/domain/personnel/views";
-import { goalProgress, recommendationsFor } from "@/domain/planning/recommend";
+import { capSummary, myDetails, myInvoices, toBill, upNextAndBackup, type CapUse } from "@/domain/personnel/views";
+import { goalProgress } from "@/domain/planning/goal";
 import { ButtonLink } from "@/ui/components/Button";
 import { Card, CardTitle } from "@/ui/components/Card";
 import { Chip } from "@/ui/components/Chip";
@@ -53,33 +53,6 @@ function capTile(label: string, use: CapUse) {
   if (use.limitMinutes === null) return <StatTile label={label} value={wholeHours(use.usedMinutes)} unit="h" />;
   const close = use.usedMinutes >= use.limitMinutes * 0.8;
   return <StatTile label={label} value={wholeHours(use.usedMinutes)} unit={`/ ${wholeHours(use.limitMinutes)} h`} tone={close ? "warning" : "default"} />;
-}
-
-/** Open details that fit the person's schedule and caps, or why there are none while the goal is not met. */
-function Recommendations({ recs, remainingCents }: Readonly<{ recs: Awaited<ReturnType<typeof loadJobCards>>; remainingCents: number }>) {
-  if (recs.length === 0) return remainingCents > 0 ? <p className="m-0 text-sm text-muted">No open details fit your schedule and caps right now.</p> : null;
-  return (
-    <div className="flex flex-col gap-2 border-t border-divider pt-3">
-      <h3 className="m-0 text-sm font-semibold">Recommended for you</h3>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {recs.map((r) => (
-          <li key={r.id} className="flex items-center justify-between gap-3">
-            <span className="flex min-w-0 flex-col">
-              <Link href={`/jobs/${r.number}`} className="font-medium">
-                {r.vendorName}
-              </Link>
-              <span className="text-sm text-muted">
-                {dayLabel(r.startAt)}, {timeRange(r.startAt, r.endAt)}. <PayLabel variant="plain" totalCents={r.totalCents} rateCents={r.rateCents} />
-              </span>
-            </span>
-            <ButtonLink href={`/jobs/${r.number}#sign-up`} size="sm" aria-label={`Sign up for ${r.vendorName} on ${dayLabel(r.startAt)}`}>
-              Sign up
-            </ButtonLink>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
 }
 
 /**
@@ -164,7 +137,6 @@ export default async function HomePage() {
     const todo = staff ? await coordinatorTodo(actor, tx, now) : null;
     // One transaction holds one connection, so these run one after another.
     const goal = await goalProgress(actor, tx, now);
-    const recs = await recommendationsFor(actor, tx, now);
     const caps = await capSummary(actor, tx, now);
     const bill = await toBill(actor, tx, now);
     const mine = await myDetails(actor, tx, now, { from: new Date(now.getTime() - DAY_MS) });
@@ -173,12 +145,11 @@ export default async function HomePage() {
     const alerts = await unreadAlertCount(actor, tx);
     // Same window and query as the Details list with Open on, so "See all N" matches it.
     const open = (await filteredJobs(actor, tx, { ...parseFilters({}), open: true }, now)).cards;
-    const recCards = await loadJobCards(actor, tx, recs, now);
     const acks = await pendingAcknowledgements(actor, tx);
     // Everyone who bills gets it, coordinators and admins included (same screens for everyone).
     const billing = await loadBillingBanner(actor, tx, now);
     const shift = await shiftNotice(actor, tx);
-    return { acks, billing, shift, todo, goal, recs: recCards, caps, bill, mine, invoices, unread, alerts, open };
+    return { acks, billing, shift, todo, goal, caps, bill, mine, invoices, unread, alerts, open };
   });
 
   // Only what the person still works; canceled and removed sign-ups are history, kept on Details and in alerts.
@@ -276,12 +247,11 @@ export default async function HomePage() {
                   <b className="text-ink">{dollars(goal.remainingCents)}</b> to go
                 </span>
               </p>
-              <Recommendations recs={data.recs} remainingCents={goal.remainingCents} />
             </Card>
           ) : (
             <Card>
               <CardTitle>Monthly goal</CardTitle>
-              <p className="m-0 text-muted">Set a monthly earnings goal in Profile to get recommended details that fit your schedule.</p>
+              <p className="m-0 text-muted">Set a monthly earnings goal in Profile to see your progress here.</p>
               <Link href="/profile#goal" className="text-sm font-semibold">
                 Set a goal
               </Link>
