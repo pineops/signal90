@@ -73,7 +73,8 @@ for (const [role, viewport] of [
 
     await test.step("Home shows the goal without suggested details", async () => {
       await page.goto("/home");
-      await expect(page.getByText(/ to go$/)).toBeVisible();
+      // An unmet goal (some amount left to go), the case where the suggestions used to show.
+      await expect(page.getByText(/^\$[1-9][\d,]*(\.\d{2})? to go$/)).toBeVisible();
       await expect(page.getByText("Recommended for you")).toHaveCount(0);
       await expect(page.getByText("No open details fit your schedule and caps right now.")).toHaveCount(0);
     });
