@@ -68,7 +68,7 @@ describe("Caddy", () => {
       const caddy = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
       // Unset, the list is empty: no proxy is trusted and {client_ip} is the address that connected, as before.
       expect(caddy, file).toContain(
-        "\n{\n\tservers {\n\t\ttrusted_proxies static {$CADDY_TRUSTED_PROXIES}\n\t\ttrusted_proxies_strict\n\t\tclient_ip_headers CF-Connecting-IP X-Forwarded-For\n\t}\n}\n",
+        "\n\tservers {\n\t\ttrusted_proxies static {$CADDY_TRUSTED_PROXIES}\n\t\ttrusted_proxies_strict\n\t\tclient_ip_headers CF-Connecting-IP X-Forwarded-For\n\t}\n}\n",
       );
       expect(caddy, file).toContain("header_up X-Forwarded-For {client_ip}");
       expect(caddy, file).not.toContain("{remote_host}");

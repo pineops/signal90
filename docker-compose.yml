@@ -1,4 +1,4 @@
-# Signal 90 on one Linux machine: Caddy (HTTPS) in front of one web container, the worker and PostgreSQL. Files
+# Signal 90 on one Linux machine: Caddy (HTTPS) in front of the web app, the worker and PostgreSQL. Files
 # (W-9s, contracts, ops plans, logos) are kept on disk in the files volume, shared by web, the worker and migrate.
 # Settings: .env holds Compose's own secrets (copy .env.example); app.env holds the app's settings (copy
 # app.env.example). Guide: docs/self-hosting.md.
@@ -6,8 +6,8 @@
 #   docker compose up -d --build
 #
 # The migrate service runs the release step once (migrations, queue schema, built-in seed, demo data for training)
-# and exits; web and the worker start only after it succeeded. Compose runs one web instance on purpose: the API key
-# rate limit is kept per process.
+# and exits; web and the worker start only after it succeeded. One web container, or two with WEB_PROCESSES=2 in .env
+# (docs/self-hosting.md, "Two web processes"); Caddy sends requests to each. Run one worker.
 #
 # Several installs on one server: give each its own folder and, in its .env, its own COMPOSE_PROJECT_NAME and EDGE_SUBNET
 # (and EXTRA_DUTY_IMAGE if they run different versions), plus one shared Caddy and its TRUSTED_PROXY (docs/self-hosting.md).
@@ -26,7 +26,7 @@ x-app: &app
   build: .
   # The app's own settings. Later files win: docker/storage.env sets disk storage under /data, and app.env may
   # override any of it (STORAGE_DRIVER=s3 and the S3_* settings for S3 storage). Compose reads .env (database
-  # passwords) for interpolation only; it never reaches web or the worker.
+  # passwords) for interpolation only; it never reaches web or the worker as a file (web gets WEB_PROCESSES, below).
   env_file:
     - docker/storage.env
     - app.env
@@ -52,6 +52,9 @@ services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    # Room for every connection pool of two web processes, the worker and the release step at once, with a margin
+    # (src/db/pool-sizes.ts). Postgres's default is 100.
+    command: ["postgres", "-c", "max_connections=200"]
     environment:
       POSTGRES_USER: extra_duty_owner
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -87,10 +90,15 @@ services:
 
   web:
     <<: *app
+    # How many web containers: WEB_PROCESSES in .env, 1 or 2 (unset: 1). Each is told the number, so together they
+    # keep to the address lookup provider's pace.
+    deploy:
+      replicas: ${WEB_PROCESSES:-1}
     environment:
       <<: *app-env
       ROLE: web
       PORT: "3000"
+      WEB_PROCESSES: ${WEB_PROCESSES:-1}
       # Only Caddy's network may set the client address (sign-in throttling keys on it): the edge network below, or
       # the shared Caddy's network (docs/self-hosting.md). Unset, it follows EDGE_SUBNET.
       TRUSTED_PROXY: ${TRUSTED_PROXY:-${EDGE_SUBNET:-172.30.27.0/29}}
@@ -149,8 +157,9 @@ services:
 
 networks:
   backend: {}
-  # Caddy and web only. If its range clashes with your network or another install, set EDGE_SUBNET in .env to a new
-  # range; TRUSTED_PROXY above follows it unless set on its own.
+  # Caddy and web only (a /29 has room for five containers: Caddy and two web is three). If its range clashes with
+  # your network or another install, set EDGE_SUBNET in .env to a new range; TRUSTED_PROXY above follows it unless set
+  # on its own.
   edge:
     ipam:
       config:

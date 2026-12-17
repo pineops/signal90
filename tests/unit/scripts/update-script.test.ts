@@ -347,6 +347,22 @@ describe("scripts/update.sh", () => {
     expect(read("store/live/w9.bin")).toBe("kept\n");
   });
 
+  test("with two web processes, keeps WEB_PROCESSES in .env and reads the files folder and image from web as before", () => {
+    makeInstall();
+    const env = `FILES_PATH=${join(install, "uploads")}\nWEB_PROCESSES=2\n`;
+    writeFileSync(join(install, ".env"), env);
+    // Compose prints a service's settings by name: deploy and environment come before image and volumes.
+    const web = `  web:\n    deploy:\n      replicas: 2\n    environment:\n      WEB_PROCESSES: "2"\n    image: extra-duty:latest\n    volumes:\n`;
+    const mount = `      - type: bind\n        source: ${join(install, "uploads")}\n        target: /data\n        bind:\n          create_host_path: true\n`;
+    writeFileSync(composeConfig, `name: extra-duty\nservices:\n${web}${mount}`);
+    const r = run(["--yes", "--source", makeTarball()]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain("uploads/");
+    expect(read("uploads/live/contract.bin")).toBe("kept\n");
+    expect(read(".env")).toBe(env);
+    expect(dockerCalls()).toEqual(["compose pull postgres caddy", "compose up -d --build"]);
+  });
+
   test("stops and changes nothing when Compose cannot resolve the files folder", () => {
     makeInstall();
     rmSync(composeConfig);
