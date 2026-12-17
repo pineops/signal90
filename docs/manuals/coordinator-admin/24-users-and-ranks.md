@@ -41,7 +41,7 @@ Staff can bill a worked detail for a deputy who cannot get to Signal 90, such as
 2. The form reads **Bill for** and the person's name. Enter the hours they worked. Changed hours need a reason, as for a deputy, and the person needs a mailing address on file. If the vendor paid them at the detail, tick **(name) was paid at the detail** and enter the **Method** and any **Check or reference number**. The invoice is created paid and closed, and the paid copy goes to the vendor as the vendor's schedule says. Your agency's review setting does not hold it, since you entered it; times past the schedule, times that overlap another detail and a re-bill still go to review. Your own detail is not billed this way: bill it from **Billing** like any deputy.
 3. Choose **Send invoice** (or **Submit for review**). The link under the result takes you back where you came from, such as **Back to payments**.
 
-The person gets an alert, "A coordinator billed #(detail number) for you", with a link to the invoice. When you recorded the payment, the alert also says "A coordinator billed #(detail number) for you and recorded that you were paid at the detail." The invoice's timeline shows **Billed by a coordinator** with your name and theirs, and notes when you recorded the payment; vendors do not see that line.
+The person gets an alert, "A coordinator billed #(detail number) for you", with a link to the invoice. It says who billed the invoice and its amount. When you recorded the payment, it says instead "A coordinator billed #(detail number) for you and recorded that you were paid at the detail." The invoice's timeline shows **Billed by a coordinator** with your name and theirs, and notes when you recorded the payment; vendors do not see that line.
 
 ## Date of hire
 
