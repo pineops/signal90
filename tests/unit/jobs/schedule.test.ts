@@ -15,6 +15,11 @@ describe("job schedule", () => {
     expect(names("*/15 * * * *")).toEqual(["signup-requests", "storage-removals"]);
   });
 
+  test("every 5 minutes, live only: removing request counts past their window", () => {
+    expect(names("*/5 * * * *")).toEqual(["rate-limits-prune"]);
+    expect(SCHEDULE.find((t) => t.name === "rate-limits-prune")!.modes).toEqual(["live"]);
+  });
+
   test("daily at 3:20 AM: calendar feeds", () => {
     expect(names("20 3 * * *")).toEqual(["calendar-feeds"]);
   });
@@ -58,7 +63,7 @@ describe("job schedule", () => {
   test("every entry runs in agency time and names are unique", () => {
     expect(SCHEDULE.every((t) => t.tz === "America/Chicago")).toBe(true);
     expect(new Set(SCHEDULE.map((t) => t.name)).size).toBe(SCHEDULE.length);
-    expect(SCHEDULE).toHaveLength(22);
+    expect(SCHEDULE).toHaveLength(23);
   });
 
   test("a failing tick is logged and does not throw, so the others still run", async () => {

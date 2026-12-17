@@ -42,6 +42,7 @@ function tickModes(t: Pick<ScheduledTick, "modes">): DataMode[] {
 }
 
 const EVERY_MINUTE = "* * * * *";
+const EVERY_5_MINUTES = "*/5 * * * *";
 /** Every 15 minutes. */
 const EVERY_15_MINUTES = "*/15 * * * *";
 /**
@@ -96,6 +97,9 @@ export const SCHEDULE: readonly ScheduledTick[] = [
   agencyTick({ name: "giveaway-reminders", cron: EVERY_MINUTE, run: (now) => giveawayRemindersTick(now) }),
   agencyTick({ name: "detail-reminders", cron: EVERY_MINUTE, run: (now) => detailRemindersTick(now) }),
   agencyTick({ name: "billing-ready", cron: EVERY_MINUTE, run: (now) => billingReadyTick(now) }),
+  // Request counts past their window, live only (sign-in and API keys use only the live database). Often, so requests
+  // to made-up /api/auth paths never pile up.
+  agencyTick({ name: "rate-limits-prune", cron: EVERY_5_MINUTES, run: (now) => pruneRateLimits(liveDb, now), modes: ["live"] }),
   agencyTick({ name: "signup-requests", cron: EVERY_15_MINUTES, run: (now) => withTx((tx) => sweepSignupRequests(tx, now)) }),
   agencyTick({ name: "storage-removals", cron: EVERY_15_MINUTES, run: (now) => sweepStorageRemovals(now) }),
   agencyTick({ name: "response-deadlines", cron: DAILY_7_10, run: (now) => responseDeadlinesTick(now) }),
@@ -110,14 +114,13 @@ export const SCHEDULE: readonly ScheduledTick[] = [
   agencyTick({ name: "contract-expiry", cron: DAILY_3_10, run: (now) => withTx((tx) => contractExpiryTick(tx, now)) }),
   agencyTick({ name: "calendar-feeds", cron: DAILY_3_20, run: (now) => calendarFeedsTick(now) }),
   agencyTick({ name: "access-review", cron: DAILY_3_10, run: accessReviewDaily }),
-  // Sign-in attempts, blocked addresses and the shared request counts are kept only in the live database.
+  // Sign-in attempts and blocked addresses are kept only in the live database.
   agencyTick({
     name: "auth-throttle-prune",
     cron: DAILY_3_10,
     run: async (now) => {
       await pruneThrottle(liveDb, now);
       await pruneIpBlocks(liveDb, now);
-      await pruneRateLimits(liveDb, now);
     },
     modes: ["live"],
   }),

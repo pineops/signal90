@@ -1,10 +1,40 @@
+import { createHash } from "node:crypto";
 import { lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { rateLimits } from "@/db/schema";
-
-const DAY_MS = 86_400_000;
+import { RESET_REQUEST_LIMIT } from "./sign-in-policy";
 
 export type RateLimitRule = { window: number; max: number };
+
+/** Better Auth's ceiling for every other /api/auth path (its own default, set here so the prune below knows it). */
+export const IP_RATE_LIMIT_DEFAULT: RateLimitRule = { window: 10, max: 100 };
+
+/**
+ * Per-IP ceilings, as abuse protection only: the real limits are per account (sign-in-policy.ts), so deputies who
+ * share an office IP never lock each other out. They replace Better Auth's defaults of three per 10 seconds (sign-in,
+ * two-factor) and three per minute (password reset requests).
+ */
+export const IP_RATE_LIMITS = {
+  "/sign-in/*": { window: 60, max: 60 },
+  "/two-factor/*": { window: 60, max: 120 },
+  "/request-password-reset": RESET_REQUEST_LIMIT,
+} as const;
+
+/** The API key allowance's window, in seconds (api-keys.ts). */
+export const API_KEY_WINDOW_S = 60;
+
+/**
+ * The longest window any count in rate_limits runs for. Better Auth's own built-in rules (10 and 60 seconds in
+ * 1.7.30, for paths the rules above do not name) are shorter than the reset request ceiling, so they are covered.
+ */
+export const LONGEST_RATE_LIMIT_WINDOW_MS =
+  Math.max(IP_RATE_LIMIT_DEFAULT.window, ...Object.values(IP_RATE_LIMITS).map((r) => r.window), API_KEY_WINDOW_S) * 1000;
+
+/**
+ * How a per-IP ceiling's key (`<address>|<path>`, any path under /api/auth, a reset link's token included) is kept:
+ * its SHA-256, so no path or token is stored and every key fits the index.
+ */
+export const storedIpKey = (key: string): string => createHash("sha256").update(key).digest("hex");
 
 /**
  * When a key's window ends. `sinceLast` is Better Auth's own rule (its memory store's, kept as is): the window runs
@@ -47,7 +77,10 @@ export async function consumeRateLimit(
   return { allowed: false, retryAfter: Math.max(1, Math.ceil((last + windowMs - nowMs) / 1000)) };
 }
 
-/** Removes counts untouched for a day: every window is far shorter, so none of them still counts. */
+/**
+ * Removes counts whose window has ended under every rule: a removed count and an ended one both start again at 1, so
+ * this changes no answer. The worker runs it every 5 minutes, which keeps the table to the last quarter hour's keys.
+ */
 export async function pruneRateLimits(db: Db, now = new Date()): Promise<void> {
-  await db.delete(rateLimits).where(lt(rateLimits.lastRequest, now.getTime() - DAY_MS));
+  await db.delete(rateLimits).where(lt(rateLimits.lastRequest, now.getTime() - LONGEST_RATE_LIMIT_WINDOW_MS));
 }

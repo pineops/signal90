@@ -1,16 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { eq, like, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { eq, inArray, sql } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { closeDb, createDb, type Db } from "@/db/client";
 import { rateLimits } from "@/db/schema";
 import { MAX_EMAIL_LENGTH } from "@/domain/auth/sign-in-policy";
+import { LONGEST_RATE_LIMIT_WINDOW_MS } from "@/domain/auth/rate-limits";
 import { DEFAULT_SETTINGS } from "@/domain/settings/defaults";
 import { createAuth, type Auth } from "@/lib/auth";
 import { SCHEDULE } from "@/jobs/schedule";
 import { createMemorySender } from "@/lib/email/types";
 
 const BASE = process.env.BETTER_AUTH_URL!;
-const DAY = 86_400_000;
+/** How a sign-in limit key is stored: its SHA-256, so no path or token is kept and every key is the same width. */
+const stored = (key: string) => createHash("sha256").update(key).digest("hex");
 
 describe("sign-in request limits shared through the database", () => {
   const get = useTestDb();
@@ -42,7 +45,16 @@ describe("sign-in request limits shared through the database", () => {
         body: JSON.stringify(flood(i)),
       }),
     );
-  const rowFor = async (ip: string) => (await get().db.select().from(rateLimits).where(eq(rateLimits.key, `${ip}|/sign-in/email`)))[0];
+  const rowFor = async (ip: string) => (await get().db.select().from(rateLimits).where(eq(rateLimits.key, stored(`${ip}|/sign-in/email`))))[0];
+  const send = (auth: Auth, path: string, ip: string, method = "POST") =>
+    auth.handler(
+      new Request(`${BASE}/api/auth${path}`, {
+        method,
+        headers: { "content-type": "application/json", origin: BASE, "x-forwarded-for": ip },
+        ...(method === "POST" ? { body: "{}" } : {}),
+      }),
+    );
+  const allKeys = async () => (await get().db.select({ key: rateLimits.key }).from(rateLimits)).map((r) => r.key);
 
   test("the sign-in request limit trips at the same count across two app instances", async () => {
     const ip = "10.20.0.1";
@@ -62,11 +74,11 @@ describe("sign-in request limits shared through the database", () => {
   test("a request another process already counted to the limit is refused here, and allowed once the minute passes", async () => {
     const ip = "10.20.1.1";
     const now = Date.now();
-    await get().db.insert(rateLimits).values({ key: `${ip}|/sign-in/email`, count: 60, lastRequest: now - 1_000 });
+    await get().db.insert(rateLimits).values({ key: stored(`${ip}|/sign-in/email`), count: 60, lastRequest: now - 1_000 });
     const refused = await signIn(a, 1, ip);
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get("x-retry-after"))).toBe(59);
-    await get().db.update(rateLimits).set({ lastRequest: now - 60_000 }).where(eq(rateLimits.key, `${ip}|/sign-in/email`));
+    await get().db.update(rateLimits).set({ lastRequest: now - 60_000 }).where(eq(rateLimits.key, stored(`${ip}|/sign-in/email`)));
     expect((await signIn(b, 2, ip)).status).toBe(400);
     expect((await rowFor(ip)).count).toBe(1);
   });
@@ -80,16 +92,49 @@ describe("sign-in request limits shared through the database", () => {
     expect((await rowFor(ip)).count).toBe(60);
   });
 
-  test("the daily auth-throttle-prune tick removes rows untouched for a day; newer ones stay", async () => {
+  test("a 3 KB path under /api/auth is answered, not a server error, and stores a fixed-width key", async () => {
+    const ip = "10.20.3.1";
+    // Random, so Postgres cannot compress it under the index entry limit.
+    const path = `/${randomBytes(1500).toString("hex")}`;
+    const res = await send(a, path, ip);
+    expect(res.status).not.toBe(500);
+    expect((await get().db.select().from(rateLimits).where(eq(rateLimits.key, stored(`${ip}|${path}`))))[0]?.count).toBe(1);
+    const keys = await allKeys();
+    expect(keys.every((k) => /^[0-9a-f]{64}$/.test(k))).toBe(true);
+  });
+
+  test("a reset link's token is never kept in the request counts", async () => {
+    const ip = "10.20.4.1";
+    const token = `tok${randomBytes(12).toString("hex")}`;
+    const before = (await allKeys()).length;
+    await send(b, `/reset-password/${token}?callbackURL=%2Freset-password`, ip, "GET");
+    const keys = await allKeys();
+    expect(keys).toHaveLength(before + 1);
+    expect(keys.filter((k) => k.includes(token))).toEqual([]);
+    const raw = await get().db.execute(sql`select 1 from rate_limits where position(${token} in key) > 0`);
+    expect(raw.rows).toEqual([]);
+  });
+
+  test("every five minutes, live only, counts past the longest window are removed and live ones stay", async () => {
     const { db } = get();
+    const tick = SCHEDULE.find((t) => t.name === "rate-limits-prune")!;
+    expect(tick.cron).toBe("*/5 * * * *");
+    expect(tick.modes).toEqual(["live"]);
+    // The longest window is the reset request ceiling: 10 minutes.
+    expect(LONGEST_RATE_LIMIT_WINDOW_MS).toBe(600_000);
     const now = Date.now();
+    const gone = [stored("10.20.5.1|/request-password-reset"), "apikey:pruned"];
+    const kept = [stored("10.20.5.2|/request-password-reset"), stored("10.20.5.3|/sign-in/email"), "apikey:kept"];
     await db.insert(rateLimits).values([
-      { key: "10.20.3.1|/sign-in/email", count: 3, lastRequest: now - DAY - 1 },
-      { key: "10.20.3.2|/sign-in/email", count: 3, lastRequest: now - DAY + 60_000 },
+      { key: gone[0], count: 20, lastRequest: now - LONGEST_RATE_LIMIT_WINDOW_MS - 1_000 },
+      { key: gone[1], count: 600, lastRequest: now - LONGEST_RATE_LIMIT_WINDOW_MS - 1_000 },
+      { key: kept[0], count: 20, lastRequest: now - LONGEST_RATE_LIMIT_WINDOW_MS + 30_000 },
+      { key: kept[1], count: 1, lastRequest: now },
+      { key: kept[2], count: 5, lastRequest: now - 30_000 },
     ]);
-    await SCHEDULE.find((t) => t.name === "auth-throttle-prune")!.run(new Date(now));
-    const left = await db.select({ key: rateLimits.key }).from(rateLimits).where(like(rateLimits.key, "10.20.3.%"));
-    expect(left.map((r) => r.key)).toEqual(["10.20.3.2|/sign-in/email"]);
+    await tick.run(new Date(now));
+    const left = await db.select({ key: rateLimits.key }).from(rateLimits).where(inArray(rateLimits.key, [...gone, ...kept]));
+    expect(left.map((r) => r.key).sort()).toEqual([...kept].sort());
   });
 
   test("the limits table holds only key, count and last request", async () => {

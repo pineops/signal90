@@ -5,7 +5,7 @@ import { apiKeys, rateLimits } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
-import { consumeRateLimit } from "../auth/rate-limits";
+import { API_KEY_WINDOW_S, consumeRateLimit } from "../auth/rate-limits";
 import { loadActiveActor } from "../auth/sign-in-policy";
 import { NotFoundError, UnauthenticatedError, ValidationError } from "../errors";
 
@@ -107,7 +107,7 @@ export async function resetApiKeyLimits(db: Db | Tx): Promise<void> {
  * process shares it.
  */
 export async function takeApiKeyRequest(tx: Db | Tx, keyId: string, nowMs = Date.now()): Promise<boolean> {
-  const { allowed } = await consumeRateLimit(tx, limitKey(keyId), { window: 60, max: API_KEY_RATE_PER_MINUTE }, nowMs, "sinceFirst");
+  const { allowed } = await consumeRateLimit(tx, limitKey(keyId), { window: API_KEY_WINDOW_S, max: API_KEY_RATE_PER_MINUTE }, nowMs, "sinceFirst");
   return allowed;
 }
 

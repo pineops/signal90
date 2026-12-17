@@ -13,7 +13,6 @@ import {
   SESSION_BLOCK_MESSAGES,
   checkSessionAllowed,
   clearAttempts,
-  RESET_REQUEST_LIMIT,
   RESET_TOKEN_SECONDS,
   completePasswordReset,
   allowResetEmail,
@@ -32,7 +31,7 @@ import {
 } from "@/domain/auth/sign-in-policy";
 import { waitText } from "@/domain/auth/wait-text";
 import { activeIpBlock, UNKNOWN_ADDRESS } from "@/domain/auth/ip-block";
-import { consumeRateLimit } from "@/domain/auth/rate-limits";
+import { consumeRateLimit, IP_RATE_LIMIT_DEFAULT, IP_RATE_LIMITS, storedIpKey } from "@/domain/auth/rate-limits";
 import { getSettings, type AgencySettings } from "@/domain/settings/settings";
 import { buildEmail } from "@/domain/email-messages/store";
 import { ensureEmailSender } from "@/bootstrap/email";
@@ -100,17 +99,6 @@ function ipBlockedError(retryAfterMs: number, path: string): APIError {
   const then = path.startsWith("/two-factor/") ? "sign in again" : "try again";
   return new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_FAILED_SIGN_INS_FROM_NETWORK", message: `Too many failed sign-ins from this network. Wait ${wait} and ${then}.` });
 }
-
-/**
- * Per-IP ceilings, as abuse protection only: the real limits are per account (sign-in-policy.ts), so deputies who
- * share an office IP never lock each other out. They replace Better Auth's defaults of three per 10 seconds (sign-in,
- * two-factor) and three per minute (password reset requests).
- */
-const IP_RATE_LIMITS = {
-  "/sign-in/*": { window: 60, max: 60 },
-  "/two-factor/*": { window: 60, max: 120 },
-  "/request-password-reset": RESET_REQUEST_LIMIT,
-} as const;
 
 const THROTTLED_PATHS = new Set(["/sign-in/email", "/two-factor/send-otp", "/two-factor/verify-otp"]);
 
@@ -284,8 +272,9 @@ export function createAuth(o: CreateAuthOptions) {
     // Counted in Postgres, so every web process enforces the same ceilings: one statement per limited request.
     rateLimit: {
       ...(o.ipRateLimit === undefined ? {} : { enabled: o.ipRateLimit }),
+      ...IP_RATE_LIMIT_DEFAULT,
       customRules: { ...IP_RATE_LIMITS },
-      customStorage: { consume: (key, rule) => consumeRateLimit(db, key, rule) },
+      customStorage: { consume: (key, rule) => consumeRateLimit(db, storedIpKey(key), rule) },
     },
     emailAndPassword: {
       enabled: true,

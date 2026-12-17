@@ -118,9 +118,10 @@ export const ipBlocks = pgTable(
 );
 
 /**
- * Request counts every web process shares: Better Auth's per-IP ceilings (key `<address>|<path>`) and the API key
- * per-minute limit (key `apikey:<id>`). `lastRequest` is epoch milliseconds: the last counted request for the per-IP
- * ceilings, the start of the minute for an API key. Rows untouched for a day are pruned (auth-throttle-prune).
+ * Request counts every web process shares: Better Auth's per-IP ceilings (key: the SHA-256 of `<address>|<path>`) and
+ * the API key per-minute limit (key `apikey:<id>`). `lastRequest` is epoch milliseconds: the last counted request for
+ * the per-IP ceilings, the start of the minute for an API key. Rows past the longest window are pruned every 5 minutes
+ * (rate-limits-prune).
  */
 export const rateLimits = pgTable("rate_limits", {
   key: text("key").primaryKey(),
