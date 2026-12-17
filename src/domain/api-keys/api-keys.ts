@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, desc, eq, gt, isNull, or } from "drizzle-orm";
-import type { Tx } from "@/db/client";
-import { apiKeys } from "@/db/schema";
+import { and, asc, desc, eq, gt, isNull, like, or } from "drizzle-orm";
+import type { Db, Tx } from "@/db/client";
+import { apiKeys, rateLimits } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
+import { consumeRateLimit } from "../auth/rate-limits";
 import { loadActiveActor } from "../auth/sign-in-policy";
 import { NotFoundError, UnauthenticatedError, ValidationError } from "../errors";
 
@@ -92,24 +93,22 @@ export async function activeApiKeysOf(actor: Actor, tx: Tx, userId: string, now 
   return rows;
 }
 
-// One window per key in this process: at most API_KEY_RATE_PER_MINUTE requests in any 60 seconds.
-const windows = new Map<string, number[]>();
+/** Where a key's count lives in rate_limits, shared by every web process. */
+const limitKey = (keyId: string) => `apikey:${keyId}`;
 
-/** Test hook. */
-export function resetApiKeyLimits(): void {
-  windows.clear();
+/** Test hook: clears every API key's count (the sign-in ceilings' rows stay). */
+export async function resetApiKeyLimits(db: Db | Tx): Promise<void> {
+  await db.delete(rateLimits).where(like(rateLimits.key, "apikey:%"));
 }
 
-/** Takes one request from the key's allowance; false when the key has used its 600 in the last minute. */
-export function takeApiKeyRequest(keyId: string, now = Date.now()): boolean {
-  const recent = (windows.get(keyId) ?? []).filter((t) => t > now - 60_000);
-  if (recent.length >= API_KEY_RATE_PER_MINUTE) {
-    windows.set(keyId, recent);
-    return false;
-  }
-  recent.push(now);
-  windows.set(keyId, recent);
-  return true;
+/**
+ * Takes one request from the key's allowance; false when the key has used its 600 this minute. The minute starts at
+ * the key's first request after the last one ended, and is counted in the database in one statement, so every web
+ * process shares it.
+ */
+export async function takeApiKeyRequest(tx: Db | Tx, keyId: string, nowMs = Date.now()): Promise<boolean> {
+  const { allowed } = await consumeRateLimit(tx, limitKey(keyId), { window: 60, max: API_KEY_RATE_PER_MINUTE }, nowMs, "sinceFirst");
+  return allowed;
 }
 
 export type AuthenticatedKey = { key: { id: string; name: string; prefix: string; scopes: ApiKeyScope[] }; actor: Actor };
@@ -131,7 +130,7 @@ export async function authenticateApiKey(tx: Tx, raw: string, request: { method:
   }
   const actor = await loadActiveActor(tx, row.createdBy);
   if (actor?.role !== "admin") throw new UnauthenticatedError("The admin who made this API key is no longer active.");
-  if (!takeApiKeyRequest(row.id, now.getTime())) throw new RateLimitedError();
+  if (!(await takeApiKeyRequest(tx, row.id, now.getTime()))) throw new RateLimitedError();
   await tx.update(apiKeys).set({ lastUsedAt: now }).where(eq(apiKeys.id, row.id));
   await recordAudit(tx, {
     actor,

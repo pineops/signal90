@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { useApiDb, bearer, call } from "./helpers";
 import { makeUser } from "../users/helpers";
-import { apiKeys, auditLog, vendors } from "@/db/schema";
+import { apiKeys, auditLog, rateLimits, vendors } from "@/db/schema";
+import { closeDb, createDb } from "@/db/client";
 import { seed } from "@/db/seed";
 import type { Actor } from "@/domain/actor";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
@@ -158,14 +159,57 @@ describe("API keys", () => {
     expect((await call(userW9, `/api/v1/users/${personnelId}/w9`, { headers: bearer(w9.key), params: { id: personnelId } })).status).toBe(404);
   });
 
-  test("a key is limited to 600 requests a minute", () => {
-    resetApiKeyLimits();
+  test("a key is limited to 600 requests a minute", async () => {
+    const { db } = get();
+    await resetApiKeyLimits(db);
     const t = Date.UTC(2026, 0, 1);
-    for (let i = 0; i < API_KEY_RATE_PER_MINUTE; i++) expect(takeApiKeyRequest("k1", t + i)).toBe(true);
-    expect(takeApiKeyRequest("k1", t + 1000)).toBe(false);
-    expect(takeApiKeyRequest("k2", t + 1000)).toBe(true);
-    expect(takeApiKeyRequest("k1", t + 60_001)).toBe(true);
+    for (let i = 0; i < API_KEY_RATE_PER_MINUTE; i++) expect(await takeApiKeyRequest(db, "k1", t + i)).toBe(true);
+    expect(await takeApiKeyRequest(db, "k1", t + 1000)).toBe(false);
+    expect(await takeApiKeyRequest(db, "k2", t + 1000)).toBe(true);
+    expect(await takeApiKeyRequest(db, "k1", t + 60_001)).toBe(true);
     expect(API_KEY_RATE_PER_MINUTE).toBe(600);
+  });
+
+  test("the API key limit is shared across connections", async () => {
+    const { db, url } = get();
+    await resetApiKeyLimits(db);
+    const one = createDb(url);
+    const two = createDb(url);
+    try {
+      const t = Date.UTC(2026, 0, 2);
+      for (let i = 0; i < API_KEY_RATE_PER_MINUTE; i++) {
+        expect(await (i % 2 ? one : two).transaction((tx) => takeApiKeyRequest(tx, "shared", t + i)), `request ${i + 1}`).toBe(true);
+      }
+      expect(await one.transaction((tx) => takeApiKeyRequest(tx, "shared", t + 1000))).toBe(false);
+      expect(await two.transaction((tx) => takeApiKeyRequest(tx, "shared", t + 1000))).toBe(false);
+      expect(await two.transaction((tx) => takeApiKeyRequest(tx, "shared", t + 60_000))).toBe(true);
+
+      // At the same moment through both connections: exactly 600 get through.
+      const t2 = Date.UTC(2026, 0, 3);
+      const results = await Promise.all(Array.from({ length: 650 }, (_, i) => (i % 2 ? one : two).transaction((tx) => takeApiKeyRequest(tx, "burst", t2))));
+      expect(results.filter(Boolean)).toHaveLength(API_KEY_RATE_PER_MINUTE);
+    } finally {
+      await closeDb(one);
+      await closeDb(two);
+    }
+  });
+
+  test("the 601st request in a minute through the API answers 429, and the reset hook clears only API key counts", async () => {
+    const { db } = get();
+    await resetApiKeyLimits(db);
+    const k = await make(["read"], { name: "Busy sync" });
+    const now = Date.now();
+    await db.insert(rateLimits).values([
+      { key: `apikey:${k.id}`, count: API_KEY_RATE_PER_MINUTE, lastRequest: now - 1_000 },
+      { key: "10.30.0.1|/sign-in/email", count: 5, lastRequest: now },
+    ]);
+    const res = await call(dataGet, "/api/v1/data/vendors", { headers: bearer(k.key), params: { entity: "vendors" } });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("rate_limited");
+    await resetApiKeyLimits(db);
+    expect((await db.select({ key: rateLimits.key }).from(rateLimits)).map((r) => r.key)).toEqual(["10.30.0.1|/sign-in/email"]);
+    expect((await call(dataGet, "/api/v1/data/vendors", { headers: bearer(k.key), params: { entity: "vendors" } })).status).toBe(200);
   });
 
   test("API keys always read and write live data, never training mode", async () => {

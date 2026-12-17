@@ -32,6 +32,7 @@ import {
 } from "@/domain/auth/sign-in-policy";
 import { waitText } from "@/domain/auth/wait-text";
 import { activeIpBlock, UNKNOWN_ADDRESS } from "@/domain/auth/ip-block";
+import { consumeRateLimit } from "@/domain/auth/rate-limits";
 import { getSettings, type AgencySettings } from "@/domain/settings/settings";
 import { buildEmail } from "@/domain/email-messages/store";
 import { ensureEmailSender } from "@/bootstrap/email";
@@ -280,7 +281,12 @@ export function createAuth(o: CreateAuthOptions) {
     }),
     advanced: { database: { generateId: () => uuidv7() } },
     disabledPaths: DISABLED_PATHS,
-    rateLimit: { ...(o.ipRateLimit === undefined ? {} : { enabled: o.ipRateLimit }), customRules: { ...IP_RATE_LIMITS } },
+    // Counted in Postgres, so every web process enforces the same ceilings: one statement per limited request.
+    rateLimit: {
+      ...(o.ipRateLimit === undefined ? {} : { enabled: o.ipRateLimit }),
+      customRules: { ...IP_RATE_LIMITS },
+      customStorage: { consume: (key, rule) => consumeRateLimit(db, key, rule) },
+    },
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,

@@ -2,6 +2,7 @@ import type { PgBoss } from "pg-boss";
 import { liveDb, runInMode, trainingConfigured, withTx, type DataMode } from "@/db/client";
 import { pruneThrottle } from "@/domain/auth/sign-in-policy";
 import { pruneIpBlocks } from "@/domain/auth/ip-block";
+import { pruneRateLimits } from "@/domain/auth/rate-limits";
 import { confirmPendingShortTick } from "@/domain/assignments/signup";
 import { giveawayRemindersTick } from "@/domain/assignments/giveaway";
 import { detailRemindersTick } from "@/domain/jobs/reminders";
@@ -109,13 +110,14 @@ export const SCHEDULE: readonly ScheduledTick[] = [
   agencyTick({ name: "contract-expiry", cron: DAILY_3_10, run: (now) => withTx((tx) => contractExpiryTick(tx, now)) }),
   agencyTick({ name: "calendar-feeds", cron: DAILY_3_20, run: (now) => calendarFeedsTick(now) }),
   agencyTick({ name: "access-review", cron: DAILY_3_10, run: accessReviewDaily }),
-  // Sign-in attempts and blocked addresses are kept only in the live database.
+  // Sign-in attempts, blocked addresses and the shared request counts are kept only in the live database.
   agencyTick({
     name: "auth-throttle-prune",
     cron: DAILY_3_10,
     run: async (now) => {
       await pruneThrottle(liveDb, now);
       await pruneIpBlocks(liveDb, now);
+      await pruneRateLimits(liveDb, now);
     },
     modes: ["live"],
   }),
