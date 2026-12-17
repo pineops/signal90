@@ -81,7 +81,7 @@ export async function vendorAudience(tx: Tx, vendorId: string): Promise<string[]
 }
 
 /**
- * Drops people who hid the vendor. Hidden vendors affect discovery only (lists, recommendations, watch and
+ * Drops people who hid the vendor. Hidden vendors affect discovery only (lists, watch and
  * release alerts); never use this for alerts about a person's own assignments.
  */
 export async function withoutHiddenVendor(tx: Tx, userIds: string[], vendorId: string): Promise<string[]> {

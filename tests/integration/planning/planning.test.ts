@@ -13,7 +13,7 @@ import { createJob, listJobs, updateJob, type JobInput } from "@/domain/jobs/job
 import { CalendarFetchError, setCalendarFetchDeps, type HopResponse } from "@/domain/planning/calendar-fetch";
 import { getCalendarFeedStatus, listCalendarBusy, saveCalendarLink, setCalendarFeed, syncCalendarNow } from "@/domain/planning/calendar";
 import { getEarningsGoal, hideVendor, listHiddenVendors, setEarningsGoal, unhideVendor } from "@/domain/planning/preferences";
-import { goalProgress, recommendationsFor } from "@/domain/planning/recommend";
+import { goalProgress } from "@/domain/planning/goal";
 import { addScheduleException, getWorkSchedule, listScheduleExceptions, removeScheduleException, setWorkSchedule, type WorkScheduleInput } from "@/domain/planning/schedule";
 import { createSeason } from "@/domain/caps/seasons";
 import { updateSettings } from "@/domain/settings/settings";
@@ -209,67 +209,32 @@ describe("personal planning", () => {
     });
   });
 
-  describe("earnings goal and recommendations", () => {
-    test("goal progress counts signed-up pay at billable minutes; recommendations are soonest first, with no hidden or restricted vendors", async () => {
+  describe("earnings goal", () => {
+    test("goal progress counts signed-up pay at billable minutes, for the person alone", async () => {
       const me = await f.person();
       const other = await f.person();
       const day1 = await mk({ title: "Nov 25", startAt: at(11, 25, 8), endAt: at(11, 25, 14) });
-      await mk({ title: "Nov 26", startAt: at(11, 26, 8), endAt: at(11, 26, 14) });
-      await mk({ title: "Nov 27", startAt: at(11, 27, 8), endAt: at(11, 27, 14) });
-      await mk({ title: "Hidden", vendorId: hiddenVendorId, startAt: at(11, 24, 8), endAt: at(11, 24, 14) });
-      await mk({ title: "Restricted", vendorId: restrictedVendorId, startAt: at(11, 24, 15), endAt: at(11, 24, 21) });
-      await mk({ title: "Next year", startAt: agencyInstant(2027, 3, 1, 8, 0), endAt: agencyInstant(2027, 3, 1, 14, 0) });
-      await mk({ title: "Held", held: true, startAt: at(11, 28, 8), endAt: at(11, 28, 14) });
-      await run((tx) => hideVendor(me, tx, hiddenVendorId));
-      await run((tx) => restrictFromVendor(f.coord, tx, me.userId, restrictedVendorId, { reason: "Test", removeFromFutureDetails: false }));
 
       expect(await run((tx) => goalProgress(me, tx, NOW))).toEqual({ goalCents: null, earnedCents: 0, signedUpCents: 0, remainingCents: 0 });
-      expect(await run((tx) => recommendationsFor(me, tx, NOW))).toEqual([]);
 
       await run((tx) => setEarningsGoal(me, tx, 50_000));
       expect(await run((tx) => getEarningsGoal(me, tx, me.userId))).toBe(50_000);
-      const recs = await run((tx) => recommendationsFor(me, tx, NOW));
-      // 6 h at $70 = $420 each: two reach the $500 goal.
-      expect(recs.map((r) => [r.title, r.totalCents])).toEqual([["Nov 25", 42_000], ["Nov 26", 42_000]]);
+      expect(await run((tx) => goalProgress(me, tx, NOW))).toEqual({ goalCents: 50_000, earnedCents: 0, signedUpCents: 0, remainingCents: 50_000 });
 
-      // Signing up counts at billable minutes (a 6 h detail is $420) and leaves $80 to go.
+      // Signing up counts at billable minutes (6 h at $70 is $420) and leaves $80 to go.
       await run((tx) => assignPerson(f.coord, tx, day1.positionId, me.userId, { notify: false, now: NOW }));
       expect(await run((tx) => goalProgress(me, tx, NOW))).toEqual({ goalCents: 50_000, earnedCents: 0, signedUpCents: 42_000, remainingCents: 8_000 });
-      const next = await run((tx) => recommendationsFor(me, tx, NOW));
-      expect(next.map((r) => r.title)).toEqual(["Nov 26"]);
 
-      // Another deputy's recommendations are theirs alone.
-      expect(await run((tx) => recommendationsFor(other, tx, NOW))).toEqual([]);
+      // Another person's goal and sign-ups are theirs alone.
+      expect(await run((tx) => goalProgress(other, tx, NOW))).toEqual({ goalCents: null, earnedCents: 0, signedUpCents: 0, remainingCents: 0 });
     });
 
-    test("a short detail below the minimum is paid at the minimum", async () => {
+    test("a short detail below the minimum counts at the minimum", async () => {
       const me = await f.person();
-      await mk({ title: "Two hours", startAt: at(12, 1, 8), endAt: at(12, 1, 10) });
+      const short = await mk({ title: "Two hours", startAt: at(11, 29, 8), endAt: at(11, 29, 10) });
       await run((tx) => setEarningsGoal(me, tx, 3_000_000));
-      const recs = await run((tx) => recommendationsFor(me, tx, NOW));
-      expect(recs.find((r) => r.title === "Two hours")?.totalCents).toBe(28_000);
-    });
-
-    test("recommendations skip details that overlap the deputy's duty time", async () => {
-      const me = await f.person();
-      await run((tx) => setWorkSchedule(me, tx, weeklyInput({ shiftStart: "00:00", shiftEnd: "23:59", weekdays: [3] })));
-      await run((tx) => setEarningsGoal(me, tx, 3_000_000));
-      const titles = (await run((tx) => recommendationsFor(me, tx, NOW))).map((r) => r.title);
-      expect(titles).toContain("Nov 26");
-      expect(titles).not.toContain("Nov 25");
-    });
-
-    test("a flexible detail is recommended at times that clear the deputy's duty", async () => {
-      const me = await f.person();
-      await run((tx) => setWorkSchedule(me, tx, weeklyInput({ shiftStart: "06:00", shiftEnd: "09:00", weekdays: [1], bufferMinutes: 0 })));
-      const flex = { earliestStartAt: at(11, 30, 6), latestEndAt: at(11, 30, 20), allowShorter: false };
-      await mk({ title: "Flex Monday", startAt: at(11, 30, 8), endAt: at(11, 30, 14), flex });
-      await mk({ title: "Fixed Monday", startAt: at(11, 30, 8), endAt: at(11, 30, 14) });
-      await run((tx) => setEarningsGoal(me, tx, 3_000_000));
-      const recs = await run((tx) => recommendationsFor(me, tx, NOW));
-      expect(recs.map((r) => r.title)).not.toContain("Fixed Monday");
-      const pick = recs.find((r) => r.title === "Flex Monday");
-      expect(pick?.placement).toEqual({ startAt: at(11, 30, 9), endAt: at(11, 30, 15) });
+      await run((tx) => assignPerson(f.coord, tx, short.positionId, me.userId, { notify: false, now: NOW }));
+      expect((await run((tx) => goalProgress(me, tx, NOW))).signedUpCents).toBe(28_000);
     });
 
     test("goal validation", async () => {

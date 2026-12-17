@@ -36,7 +36,7 @@ import { ForbiddenError, NotFoundError } from "../errors";
 import { maySeeDetail } from "../jobs/visibility";
 import { formatInvoiceNumber } from "../invoices/invoices";
 import { JOBS_PAGE_SIZE, listJobsUpTo, type Job, type JobFilter } from "../jobs/jobs";
-import { scheduledPayCents } from "../planning/recommend";
+import { scheduledPayCents } from "../planning/goal";
 import { scheduleShiftsForCaps } from "../planning/schedule";
 import { positionRateCents } from "../jobs/rate";
 import { isReleased } from "../release/release";

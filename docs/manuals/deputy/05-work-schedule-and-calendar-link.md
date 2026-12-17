@@ -1,6 +1,6 @@
 # Your work schedule and calendar link
 
-Tell Signal 90 when you are on duty. It then shows which details you can work and recommends details that fit. Your schedule is private to you.
+Tell Signal 90 when you are on duty. It then shows which details you can work. Your schedule is private to you.
 
 ## Your agency shift
 

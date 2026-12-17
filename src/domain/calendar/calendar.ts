@@ -10,7 +10,7 @@ import { ForbiddenError } from "../errors";
 import { assertWorkableRange, scheduleFit, startWindow, type JobSort } from "../jobs/jobs";
 import { listAllJobs, loadJobCards, myDetails, type JobCard, type MyDetail } from "../personnel/views";
 import { agencyDateOnly, agencyDateParts, agencyDayKey, agencyInstant, agencyWeekKey } from "../time/agency-time";
-import { scheduledPayCents } from "../planning/recommend";
+import { scheduledPayCents } from "../planning/goal";
 import { isReleased } from "../release/release";
 import { hireDateOf, viewerReleaseAt } from "../release/seniority";
 import { getSettings } from "../settings/settings";
