@@ -12,4 +12,4 @@ Hide a vendor to take its details off your lists and the map. You can bring it b
 
 ## Monthly earnings goal
 
-On the same card, type a **Monthly earnings goal** in dollars and choose **Save goal**. Home then shows your progress and recommends details that fit your schedule. Leave it blank for no goal.
+On the same card, type a **Monthly earnings goal** in dollars and choose **Save goal**. Home then shows your progress. Leave it blank for no goal.

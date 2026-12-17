@@ -71,6 +71,13 @@ for (const [role, viewport] of [
       await expect.poll(async () => (await one<{ a: string | null }>("select preferred_maps_app as a from users where id = $1", [me.id])).a).toBe("apple");
     });
 
+    await test.step("Home shows the goal without suggested details", async () => {
+      await page.goto("/home");
+      await expect(page.getByText(/ to go$/)).toBeVisible();
+      await expect(page.getByText("Recommended for you")).toHaveCount(0);
+      await expect(page.getByText("No open details fit your schedule and caps right now.")).toHaveCount(0);
+    });
+
     await test.step("the personal calendar link", async () => {
       await page.goto("/profile");
       await page.getByRole("button", { name: /^Make (calendar link|a new link)$/ }).click();

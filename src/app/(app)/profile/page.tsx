@@ -415,7 +415,7 @@ export default async function ProfilePage() {
               <Card id="schedule">
                 <CardTitle>My schedule</CardTitle>
                 <ShiftSection data={data.shift} required={shiftRequired} deputy={actsAsDeputyOnOwnRecord(actor.role)} today={today} userId={actor.userId} />
-                <p className="m-0 text-sm text-muted">Private to you. Used to show only details you can work and to recommend details.</p>
+                <p className="m-0 text-sm text-muted">Private to you. Used to show only details you can work.</p>
                 <ScheduleEditor
                   initial={{
                     kind: sch?.kind ?? "rotation",
