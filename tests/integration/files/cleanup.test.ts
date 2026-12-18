@@ -211,7 +211,7 @@ describe("stored files: list and delete (owner decision 2026-12-06)", () => {
     const now = new Date();
     expect(await removeStoredObjects(done.removals, offline, now)).toEqual({ freed: PDF.length, pending: 1 });
     const failed = await removalOf(keyOf(b.fileId));
-    expect(failed).toMatchObject({ attempts: 1, lastError: "offline" });
+    expect(failed).toMatchObject({ attempts: 1, lastError: "Error: offline" });
     expect(failed.notBefore.getTime()).toBeGreaterThan(now.getTime());
     // Not due yet: the sweep leaves it.
     expect((await sweepStorageRemovals(now, offline)).failed).toBe(0);

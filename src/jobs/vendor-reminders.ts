@@ -9,6 +9,7 @@ import { vendorEmail } from "@/domain/payment-issues/issues";
 import { getSettings } from "@/domain/settings/settings";
 import { byText } from "@/lib/sort";
 import { invoiceHrefById } from "@/domain/link-lookup";
+import { errorForLog } from "@/lib/log-error";
 
 /** The timeline note for each outcome of the vendor reminder email. */
 const REMINDER_NOTE = {
@@ -71,7 +72,7 @@ export async function responseDeadlinesTick(now: Date): Promise<number> {
         return 1;
       });
     } catch (err) {
-      console.error(`Failed overdue check for invoice ${id}:`, err);
+      console.error(`Failed overdue check for invoice ${id}:`, errorForLog(err));
     }
   }
   return written;

@@ -12,6 +12,7 @@ import { shiftClashesFor, type ShiftClash } from "../shifts/clashes";
 import { currentShiftText, currentShiftTexts, setUserShift, shiftChoiceText } from "../shifts/manage";
 import { sendStaffPasswordReset } from "./staff-access";
 import { ASSISTANT_ACCOUNTS, lockForRoleChange, mayTouchRole, ROLE_GIVERS, updateUser, type User } from "./users";
+import { errorForLog } from "@/lib/log-error";
 
 /**
  * Bulk changes on Management, Users (owner request 2026-11-28): one action for many people. Each person is changed in
@@ -263,7 +264,7 @@ async function runOne(actor: Actor, runTx: <T>(fn: (tx: Tx) => Promise<T>) => Pr
   } catch (e) {
     // Anything unexpected skips this person only; the people already changed stay changed.
     const known = e instanceof Skip || e instanceof DomainError;
-    if (!known) console.error("bulk user change failed:", e instanceof Error ? e.message : String(e));
+    if (!known) console.error("bulk user change failed:", errorForLog(e));
     result.skipped.push({ ...who, reason: known ? (e as Error).message : "This could not be changed. Try again." });
   }
 }

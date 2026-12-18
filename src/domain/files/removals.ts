@@ -6,6 +6,7 @@ import { OUTSIDE_POOL_MAX } from "@/db/pool-sizes";
 import { files, storageRemovals } from "@/db/schema";
 import { storageAt, storageTarget } from "@/lib/storage";
 import type { Storage } from "@/lib/storage/storage";
+import { errorForLog } from "@/lib/log-error";
 
 /**
  * Stored objects to remove, kept in storage_removals until removal succeeds: a sweep every 15 minutes tries each one
@@ -36,7 +37,7 @@ export function outsidePool(mode: DataMode): Pool {
   if (cur?.url === url && !cur.pool.ended) return cur.pool;
   if (cur && !cur.pool.ended) cur.pool.end().catch(() => {});
   const pool = new Pool({ connectionString: url, max: OUTSIDE_POOL_MAX, connectionTimeoutMillis: 10_000 });
-  pool.on("error", (err) => console.error(`storage removal connection error: ${err.message}`));
+  pool.on("error", (err) => console.error("storage removal connection error:", errorForLog(err)));
   outsidePools[mode] = { url, pool };
   return pool;
 }
@@ -100,7 +101,7 @@ async function settle(key: string, storage: Pick<Storage, "remove"> | undefined,
       // The storage the row names, unless the caller (a test) passes one.
       await (storage ?? storageAt(row.target)).remove(key);
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = errorForLog(e);
       console.error("A stored object was not removed; it is tried again later:", key, message);
       await tx
         .update(storageRemovals)

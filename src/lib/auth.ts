@@ -37,6 +37,7 @@ import { buildEmail } from "@/domain/email-messages/store";
 import { ensureEmailSender } from "@/bootstrap/email";
 import { getEmailSender } from "./email/sender";
 import type { EmailSender } from "./email/types";
+import { errorForLog } from "@/lib/log-error";
 
 
 export type CreateAuthOptions = {
@@ -299,7 +300,7 @@ export function createAuth(o: CreateAuthOptions) {
               await o.emailSender.send(await resetEmail(db, user.email, url));
             })
             .catch((err: unknown) => {
-              console.error("password reset email failed:", err instanceof Error ? err.message : String(err));
+              console.error("password reset email failed:", errorForLog(err));
             });
           resolve();
         }),

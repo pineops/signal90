@@ -12,6 +12,7 @@ import {
   seasons,
   users,
 } from "./schema";
+import { errorForLog } from "../lib/log-error";
 
 const RANKS = [
   { name: "Posse", sortOrder: 1, inLadder: true },
@@ -147,6 +148,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!process.env.SEED_ADMIN_EMAIL) console.warn("db:seed: SEED_ADMIN_EMAIL not set; no admin created");
     await seed(db, { adminEmail: process.env.SEED_ADMIN_EMAIL });
     console.log("db:seed: done");
+  } catch (err) {
+    console.error("db:seed failed:", errorForLog(err));
+    process.exitCode = 1;
   } finally {
     await db.$client.end();
   }

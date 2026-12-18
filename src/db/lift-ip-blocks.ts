@@ -12,6 +12,7 @@ import { createDb, type Db } from "./client";
 import { ipBlocks } from "./schema";
 import { recordIpBlockLift, type IpBlock } from "../domain/auth/ip-block";
 import { ipBanKey } from "../domain/auth/ip-key";
+import { errorForLog } from "../lib/log-error";
 
 /** Lifts the blocks in force (only `address`'s when given), audited as the system. Returns the blocks lifted. */
 export function liftIpBlocks(db: Db, address?: string, now = new Date()): Promise<IpBlock[]> {
@@ -41,7 +42,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!lifted.length) console.log(address ? `lift-ip-blocks: no block is in force for ${address}.` : "lift-ip-blocks: no block is in force.");
     for (const b of lifted) console.log(`lift-ip-blocks: lifted the block on ${b.address}.`);
   } catch (err) {
-    console.error("lift-ip-blocks failed:", err instanceof Error ? err.message : err);
+    console.error("lift-ip-blocks failed:", errorForLog(err));
     process.exitCode = 1;
   } finally {
     await db.$client.end();

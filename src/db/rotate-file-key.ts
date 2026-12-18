@@ -12,6 +12,7 @@ import { dbFor, runInMode, trainingConfigured, type Db, type DataMode } from "./
 import { files } from "./schema";
 import { rewrapFile } from "../lib/crypto/envelope";
 import { storageFor, type Storage } from "../lib/storage";
+import { errorForLog } from "../lib/log-error";
 
 export type RotationResult = { rotated: number; alreadyNew: number; failed: Array<{ fileId: string; error: string }> };
 
@@ -35,7 +36,7 @@ export async function rotateFileKey(db: Db, storage: Storage, oldKey: Buffer, ne
       await storage.put(row.storageKey, moved, "application/octet-stream");
       result.rotated++;
     } catch (err) {
-      result.failed.push({ fileId: row.id, error: err instanceof Error ? err.message : String(err) });
+      result.failed.push({ fileId: row.id, error: errorForLog(err) });
     }
   }
   return result;
@@ -68,7 +69,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     await run();
   } catch (err) {
-    console.error("rotate-file-key failed:", err instanceof Error ? err.message : err);
+    console.error("rotate-file-key failed:", errorForLog(err));
     process.exit(1);
   }
   process.exit(0);

@@ -6,6 +6,7 @@ import { registerEmailHandlers } from "./email-worker";
 import { registerNotificationHandlers } from "./notification-worker";
 import { registerSchedule } from "./schedule";
 import { loadAgencyTimeZone } from "@/domain/settings/time-zone";
+import { errorForLog } from "@/lib/log-error";
 
 async function main(): Promise<void> {
   installEmailSender();
@@ -28,7 +29,7 @@ async function main(): Promise<void> {
     stopBoss().then(
       () => process.exit(0),
       (err) => {
-        console.error("Worker shutdown failed:", err);
+        console.error("Worker shutdown failed:", errorForLog(err));
         process.exit(1);
       },
     );
@@ -40,6 +41,6 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (err) {
-  console.error("Worker failed to start:", err);
+  console.error("Worker failed to start:", errorForLog(err));
   process.exit(1);
 }

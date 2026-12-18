@@ -274,7 +274,7 @@ describe("stored W-9 files when kept outside", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await expect(zip(coord, broken)).rejects.toThrow("Access denied");
-      expect(log).toHaveBeenCalledWith(`Download all W-9s stopped: the file of W-9 ${a.id} could not be read.`, "Access denied");
+      expect(log).toHaveBeenCalledWith(`Download all W-9s stopped: the file of W-9 ${a.id} could not be read.`, "Error: Access denied");
     } finally {
       log.mockRestore();
     }

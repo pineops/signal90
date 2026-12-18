@@ -12,6 +12,7 @@ import { decryptFile, masterKeyFromEnv } from "@/lib/crypto/envelope";
 import { getStorage, type Storage } from "@/lib/storage";
 import type { ZipEntry } from "@/lib/zip";
 import { w9Mode } from "./in-use";
+import { errorForLog } from "@/lib/log-error";
 
 /**
  * Owner decision (2026-12-07): once W-9s are kept outside Signal 90, staff download every stored W-9 file as one zip,
@@ -100,7 +101,7 @@ export function w9FilesZip(actor: Actor, run: TxRunner, storage?: Storage): W9Fi
       // Any other failure (storage refused, or a file the key in use cannot decrypt) stops the download, so the delete
       // stays refused; the log names the W-9 for the administrator.
       const unreadable = (e: unknown) => {
-        console.error(`Download all W-9s stopped: the file of W-9 ${r.w9Id} could not be read.`, e instanceof Error ? e.message : String(e));
+        console.error(`Download all W-9s stopped: the file of W-9 ${r.w9Id} could not be read.`, errorForLog(e));
         return e;
       };
       const stored = await store.get(r.storageKey).catch(async (e: unknown) => { // NOSONAR
