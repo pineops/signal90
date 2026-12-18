@@ -392,9 +392,9 @@ export async function noShowAction(input: { assignmentId: string; note: string }
 }
 
 /** Staff undo a no-show: the person is signed up again and told. */
-export async function undoNoShowAction(input: { assignmentId: string; reason: string }): Promise<ActionResult> {
+export async function undoNoShowAction(input: { assignmentId: string; reason: string; overrideReason: string }): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    await undoNoShow(actor, tx, input.assignmentId, input.reason);
+    await undoNoShow(actor, tx, input.assignmentId, input.reason, undefined, input.overrideReason);
     return { ok: true, message: "No-show undone. They are signed up again and were told." };
   });
 }

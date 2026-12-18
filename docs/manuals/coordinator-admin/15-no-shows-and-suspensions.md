@@ -16,7 +16,9 @@ A deputy who did not work a detail can also report it themselves, from the detai
 
    ![Staffing with Undo no-show on a no-show row](../images/coordinator-admin/15-no-shows-and-suspensions-3-desktop.webp)
 
-Assistant coordinators, coordinators and admins can undo a no-show. An assistant coordinator cannot undo a no-show on themselves; a coordinator, an admin or another assistant coordinator does it. The undo is refused when the position is full, when the person is on another detail at the same time, when they are restricted from the vendor, or when the detail is canceled.
+Assistant coordinators, coordinators and admins can undo a no-show. An assistant coordinator cannot undo a no-show on themselves; a coordinator, an admin or another assistant coordinator does it. The undo is refused when the position is full, when the person is on another detail at the same time, when they are restricted from the vendor, or when the detail is canceled. No reason goes past those.
+
+Undo also checks the other sign-up rules as they stand now, such as an hour cap, a suspension, a required shift, a billing lock or a missing W-9. If one is broken, nothing is saved and the form lists the rules. To go ahead, tick **Undo anyway: I confirm overriding these rules**, enter an **Override reason** and choose **Undo no-show** again. The reason is kept in the audit log with the rules it overrides. That the detail has already started never counts as a broken rule.
 
 ## If someone else worked it
 

@@ -612,12 +612,18 @@ export function RosterRowActions({ assignmentId, jobId, userId, name, status, st
   );
 }
 
-/** Undo no-show on a no-show row: why, then the person is signed up again and told. */
+/**
+ * Undo no-show on a no-show row: why, then the person is signed up again and told. When that breaks sign-up rules, the
+ * rules are listed and an override reason is asked for, as in AssignForm.
+ */
 export function UndoNoShow({ assignmentId, name }: Readonly<{ assignmentId: string; name: string }>) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const { run, busy } = useCoordAction();
+  const [confirmed, setConfirmed] = useState(false);
+  const [override, setOverride] = useState("");
+  const { run, busy, error } = useCoordAction();
   const { panelRef, triggerRef } = usePanelFocus<HTMLFormElement>(open);
+  const checks = error && !error.ok ? (error.checks ?? []) : [];
   if (!open)
     return (
       <Button ref={triggerRef} size="sm" variant="secondary" onClick={() => setOpen(true)} aria-label={`Undo no-show, ${name}`}>
@@ -631,12 +637,32 @@ export function UndoNoShow({ assignmentId, name }: Readonly<{ assignmentId: stri
       className="flex min-w-60 flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => undoNoShowAction({ assignmentId, reason: text }));
+        run(() => undoNoShowAction({ assignmentId, reason: text, overrideReason: confirmed ? override : "" }));
       }}
     >
       <FormField label={`Why undo the no-show for ${name}`}>
         <Input value={text} onChange={(e) => setText(e.target.value)} required maxLength={500} />
       </FormField>
+      {checks.length ? (
+        <>
+          <Notice tone="danger" as="div" role="alert">
+            <strong className="font-semibold">Signing {name} up again breaks these rules:</strong>
+            <ul className="m-0 mt-1 list-disc pl-5">
+              {checks.map((c) => (
+                <li key={`${c.check}-${c.message}`}>{c.message}</li>
+              ))}
+            </ul>
+          </Notice>
+          <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
+            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className={check} />Undo anyway: I confirm overriding these rules
+          </label>
+          {confirmed ? (
+            <FormField label="Override reason" hint="Required. Kept in the audit log with the rules it overrides.">
+              <Input value={override} onChange={(e) => setOverride(e.target.value)} maxLength={500} required />
+            </FormField>
+          ) : null}
+        </>
+      ) : null}
       <div className="flex gap-2">
         <Button type="submit" size="sm" busy={busy}>
           Undo no-show
@@ -756,6 +782,7 @@ export function CancelDetail({
   started = false,
   startedPay = false,
   canRecordVendor = true,
+  asRequest = false,
   ownSignup = false,
   billed = [],
 }: Readonly<{
@@ -765,6 +792,8 @@ export function CancelDetail({
   started?: boolean;
   startedPay?: boolean;
   canRecordVendor?: boolean;
+  /** A vendor manager whose cancel goes to the coordinators as a request. */
+  asRequest?: boolean;
   /**
    * An assistant coordinator signed up on the detail: they cannot pay themselves late cancellation pay (owner
    * decision 2026-12-11), so the pay choices are left out and a cancel that pays anyway is someone else's.
@@ -829,7 +858,8 @@ export function CancelDetail({
         });
       }}
     >
-      <FormField label="Reason" hint="Everyone on the detail is told.">
+      {asRequest ? <Notice tone="warning">This goes to the coordinators as a cancellation request. The detail stays on until they approve it.</Notice> : null}
+      <FormField label="Reason" hint={asRequest ? "The coordinators see it." : "Everyone on the detail is told."}>
         <Input value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
       </FormField>
       {payChoice()}
