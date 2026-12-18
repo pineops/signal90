@@ -386,6 +386,7 @@ export const routes = define({
   "GET /billing/history/export": {
     tag: "Billing",
     summary: "Billing history as CSV",
+    ownPages: true,
     query: z.object({ from: agencyDate("start").optional(), to: agencyDate("end").optional(), vendorId: text.optional(), payeeUserId: text.optional() }).loose(),
     response: file("text/csv", "The list."),
   },

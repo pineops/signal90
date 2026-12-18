@@ -3,6 +3,7 @@ import type { Tx } from "@/db/client";
 import { assignments, invoices, jobs, users, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { isStaff } from "@/domain/auth/roles";
+import { recordAudit } from "@/domain/audit/audit";
 import { ForbiddenError } from "@/domain/errors";
 import { formatInvoiceNumber } from "@/domain/invoices/invoices";
 import { getSettings } from "@/domain/settings/settings";
@@ -108,8 +109,24 @@ export async function billingHistory(actor: Actor, tx: Tx, filter: HistoryFilter
 
 const HEADER = ["Invoice", "Job", "Vendor", "Job date", "Minutes", "Rate", "Total", "Status", "Deputy paid", "Vendor paid", "Reference"];
 
+/** The billing history as CSV: a person's own, or for staff everyone's or one payee's. Audited. */
 export async function exportBillingCsv(actor: Actor, tx: Tx, filter: HistoryFilter = {}): Promise<string> {
   const rows = await loadRows(actor, tx, filter);
+  await recordAudit(tx, {
+    actor,
+    action: "report.export",
+    entityType: "report",
+    entityId: "billing_history",
+    after: {
+      name: "Billing history",
+      format: "csv",
+      from: filter.from ?? null,
+      to: filter.to ?? null,
+      vendorId: filter.vendorId ?? null,
+      payeeUserId: isStaff(actor.role) ? (filter.payeeUserId ?? null) : actor.userId,
+      rows: rows.length,
+    },
+  });
   const { invoiceNumberPrefix } = await getSettings(tx);
   const lines = rows.map((r) => [
     formatInvoiceNumber(invoiceNumberPrefix, r.number),
