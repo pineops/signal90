@@ -11,7 +11,7 @@ import { lockUsers } from "../assignments/signup";
 import { appUrl } from "../auth/invites";
 import { assertCan } from "../auth/policy";
 import { actsAsDeputyOnOwnRecord, assertNotOwnRecord } from "../auth/roles";
-import { RESET_REQUEST_LIMIT, RESET_TOKEN_PREFIX, RESET_TOKEN_SECONDS, revokeResetTokens } from "../auth/sign-in-policy";
+import { endTwoFactorChallenges, forgetTrustedDevices, RESET_REQUEST_LIMIT, RESET_TOKEN_PREFIX, RESET_TOKEN_SECONDS, revokeResetTokens } from "../auth/sign-in-policy";
 import { buildEmail } from "../email-messages/store";
 import { NotFoundError, ValidationError } from "../errors";
 import { getSettings, getSettingsLocked } from "../settings/settings";
@@ -71,7 +71,8 @@ export async function sendStaffPasswordReset(actor: Actor, tx: Tx, userId: strin
 
 /**
  * Ends every open sign-in session of the account (it signs in again with its password) and removes its push
- * subscriptions, so a lost device stops showing its alerts. Not for one's own account.
+ * subscriptions, so a lost device stops showing its alerts. No device stays trusted and no emailed code already sent
+ * works (owner decision 2026-12-18), so the next sign-in needs a new code. Not for one's own account.
  * The person's lock comes first, as in deactivation and an email change, so neither runs halfway through this.
  */
 export async function signOutEverywhere(actor: Actor, tx: Tx, userId: string, now: Date = new Date()): Promise<number> {
@@ -84,6 +85,8 @@ export async function signOutEverywhere(actor: Actor, tx: Tx, userId: string, no
     .where(and(eq(sessions.userId, userId), gt(sessions.expiresAt, now)))
     .returning({ id: sessions.id });
   await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
+  await forgetTrustedDevices(tx, userId);
+  await endTwoFactorChallenges(tx, userId);
   await recordAudit(tx, { actor, action: "user.sign_out_everywhere", entityType: "user", entityId: userId, after: { sessionsEnded: ended.length } });
   return ended.length;
 }

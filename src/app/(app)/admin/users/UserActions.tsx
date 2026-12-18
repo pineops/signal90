@@ -529,7 +529,7 @@ function StaffSignInActions({ userId, name }: Readonly<{ userId: string; name: s
         <p className="m-0 text-sm">
           {confirm === "reset"
             ? `Email ${name} a link to choose a new password? The link works for one hour. Their current password keeps working until they change it.`
-            : `Sign ${name} out on every device? They sign in again with their password.`}
+            : `Sign ${name} out on every device? They sign in again with their password and a new emailed code.`}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" busy={busy} onClick={() => run(() => (confirm === "reset" ? sendPasswordResetAction(userId) : signOutEverywhereAction(userId)), () => setConfirm(null))}>
