@@ -1219,7 +1219,8 @@ export type JobDetail = Job & {
 /**
  * A vendor actor gets NotFound for anyone else's job. Contract attachments are
  * visible to coordinators, admins and that vendor only. Deputy notes and flags
- * (later tasks) must stay out of the vendor view.
+ * (later tasks) must stay out of the vendor view, and so do officer safety notes, the vendor's own included (owner
+ * decision 2026-12-18).
  */
 export async function getJob(actor: Actor, tx: Tx, id: string): Promise<JobDetail> {
   const job = await getRow(tx, id);
@@ -1239,7 +1240,7 @@ export async function getJob(actor: Actor, tx: Tx, id: string): Promise<JobDetai
     ...jobFieldsFor(actor, job, { assigned }),
     positions,
     personnelTotal: positions.reduce((n, p) => n + p.count, 0),
-    safety: await loadSafety(tx, id),
+    safety: actor.role === "vendor" ? null : await loadSafety(tx, id),
     attachments: seesContracts ? attachments : attachments.filter((a) => !a.isContract),
     contractStatus: staff ? await jobContractStatus(tx, id) : null,
   };

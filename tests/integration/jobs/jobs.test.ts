@@ -296,10 +296,13 @@ describe("jobs", () => {
       expect(await auditActions(job.id)).toContain("job.safety_changed");
     });
 
-    test("a vendor sees safety only on their own job", async () => {
-      const job = await make({ safety: { notes: "visible to owner", addresses: [] } });
+    // Owner decision 2026-12-18: everyone who may open the detail reads them, except vendor logins.
+    test("a vendor login never gets the safety notes, their own detail's included; the vendor's manager does", async () => {
+      const job = await make({ safety: { notes: "For deputies", addresses: [] } });
       const own = await run((tx) => getJob(vendorUser, tx, job.id));
-      expect(own.safety!.notes).toBe("visible to owner");
+      expect(own.safety).toBeNull();
+      const manager = { ...(await makeUser(get().db, "personnel", "jobs-safety-manager@example.test")).actor, managedVendorIds: [job.vendorId] };
+      expect((await run((tx) => getJob(manager, tx, job.id))).safety!.notes).toBe("For deputies");
       await expect(run((tx) => getJob(otherVendorUser, tx, job.id))).rejects.toBeInstanceOf(NotFoundError);
     });
   });
