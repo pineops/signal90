@@ -870,21 +870,37 @@ export async function latePayIfCanceled(actor: Actor, tx: Tx, job: Job, now: Dat
   return { agency: await keepsLateCancelPay(actor, tx, job, {}, settings, now), vendor: await keepsLateCancelPay(actor, tx, job, { byVendor: true }, settings, now) };
 }
 
+/**
+ * Whether a vendor manager's cancel of `job` now goes to the coordinators as a request instead: inside the vendor
+ * cutoff (owner decision 2026-11-30), or when they are signed up on it and the cancel would pay them late
+ * cancellation pay (owner decision 2026-12-18). Never for staff or a vendor login.
+ */
+export async function managerCancelIsRequest(actor: Actor, tx: Tx, job: Job, now: Date): Promise<boolean> {
+  if (actor.role !== "personnel") return false;
+  const settings = await getSettings(tx);
+  if (job.startAt.getTime() - now.getTime() < settings.vendorCancelUntilHours * 3_600_000) return true;
+  return (await isSignedUp(tx, job.id, actor.userId)) && keepsLateCancelPay(actor, tx, job, { byVendor: true }, settings, now);
+}
+
+async function isSignedUp(tx: Tx, jobId: string, userId: string): Promise<boolean> {
+  const [mine] = await tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(and(eq(assignments.jobId, jobId), eq(assignments.userId, userId), eq(assignments.status, "signed_up")));
+  return !!mine;
+}
+
 /** The refusal when an assistant coordinator's cancel would pay them late cancellation pay (owner decision 2026-12-11). */
 export const OWN_LATE_PAY = "A coordinator or another assistant coordinator cancels a detail you are on when it pays late cancellation.";
 
 /**
  * An assistant coordinator cannot pay themselves: a cancel that keeps late cancellation pay is refused while they are
  * signed up on the detail, however the pay comes about (their choice on a held detail, a vendor cancellation they
- * record, or a detail that has started). A deputy who manages the vendor keeps the vendor's own cancel rules.
+ * record, or a detail that has started). A deputy who manages the vendor sends a request (managerCancelIsRequest).
  */
 async function assertNotPayingThemselves(actor: Actor, tx: Tx, jobId: string): Promise<void> {
   if (actor.role !== "assistant_coordinator") return;
-  const [mine] = await tx
-    .select({ id: assignments.id })
-    .from(assignments)
-    .where(and(eq(assignments.jobId, jobId), eq(assignments.userId, actor.userId), eq(assignments.status, "signed_up")));
-  if (mine) throw new ForbiddenError(OWN_LATE_PAY);
+  if (await isSignedUp(tx, jobId, actor.userId)) throw new ForbiddenError(OWN_LATE_PAY);
 }
 
 /**

@@ -6,7 +6,7 @@ import { detailFormOptions, jobAdmin, rateOverrideOf, staffDirectory } from "@/d
 import { deputyNotesForJob } from "@/domain/deputy-notes/deputy-notes";
 import { NotFoundError } from "@/domain/errors";
 import { loadJobStatus } from "@/domain/jobs/status";
-import { openJob, reactivationPreview } from "@/domain/jobs/jobs";
+import { managerCancelIsRequest, openJob, reactivationPreview } from "@/domain/jobs/jobs";
 import { confidentialViews, seesAllConfidential } from "@/domain/jobs/confidential";
 import { getJobOpsPlan, mayReview, opsPlanUploads } from "@/domain/ops-plans/ops-plans";
 import { jobActivity } from "@/domain/personnel/views";
@@ -49,6 +49,8 @@ export async function loadDetail(actor: Actor, id: string, now: Date) {
       agencyWait: settings.waitForAllDeputies,
       // Include W-9s on a quote shows only when W-9 files are uploaded in the app (none exist while kept outside).
       w9FilesInUse: w9Mode(settings) === "uploaded",
+      // A vendor manager's cancel that goes to the coordinators as a request; the form says so first.
+      cancelIsRequest: await managerCancelIsRequest(actor, tx, job, now),
       // A canceled detail can come back until it ends.
       reactivation: job.state === "canceled" && now.getTime() < job.endAt.getTime() ? await reactivationPreview(actor, tx, id) : null,
       status: await loadJobStatus(tx, id, now),

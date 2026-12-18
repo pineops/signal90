@@ -17,7 +17,8 @@ For the vendors they manage, and only those, a vendor manager:
 
 - Creates and edits details: positions, times, the rate inside the agency range, the description and the contract, and copies and repeats them. Choosing **School Resource Deputy** as a position means only people with that flag can sign up; **Deputy Sheriff** is open to everyone eligible.
 - Holds, releases and uses **Release now**.
-- Cancels and reactivates details, with the same reason rules.
+- Cancels and reactivates details, with the same reason rules. Inside the vendor cutoff, or when they are signed up on the detail and canceling it would pay late cancellation, the cancel comes to you as a request (see [Canceling and reactivating a detail](11-canceling-and-reactivating.md)).
+- Overrides a schedule conflict on a time edit, with a reason, but never on their own sign-up: a coordinator, an assistant coordinator or another manager of the vendor does that.
 - Assigns and removes people. They can assign only people who pass every sign-up rule, themselves included; only a coordinator or admin can assign someone past a rule with an override reason.
 - Sees the roster and sign-up history, decides the vendor's requests and changes, and keeps the vendor's locations and site contacts.
 

@@ -129,6 +129,27 @@ describe("a vendor-manager deputy's cancel inside the cutoff", () => {
     expect(await status()).toBe("late_canceled");
   });
 
+  // Owner decision 2026-12-18: a cancel that would pay the manager needs a coordinator.
+  test("a manager signed up on the detail sends a request when the cancel would pay them, though the cutoff has not come", async () => {
+    await f.run((tx) => updateSettings(admin, tx, { lateVendorCancelHours: 48 }));
+    const { job, positionId } = await f.mkJob();
+    const a = await f.run((tx) => signUp(manager, tx, positionId, { warningVersion: 1, now: before(job, 72) }));
+    const r = await f.run((tx) => cancelOrRequest(manager, tx, job.id, "Game moved", { now: before(job, 36) }));
+    expect("requested" in r).toBe(true);
+    expect(await state(job.id)).not.toBe("canceled");
+    await expect(f.run((tx) => cancelOrRequest(manager, tx, job.id, "Again", { now: before(job, 36) }))).rejects.toThrow("A cancellation is already waiting for the coordinators.");
+    const [req] = await pending(job.id);
+    await f.run((tx) => approveJobChange(f.coord, tx, req.id, before(job, 30)));
+    expect(await state(job.id)).toBe("canceled");
+    expect((await get().db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, a.id)))[0].s).toBe("late_canceled");
+  });
+
+  test("a manager signed up on it cancels at once when the cancel pays nobody", async () => {
+    const { job, positionId } = await f.mkJob();
+    await f.run((tx) => signUp(manager, tx, positionId, { warningVersion: 1, now: before(job, 72) }));
+    expect("canceled" in (await f.run((tx) => cancelOrRequest(manager, tx, job.id, "Game moved", { now: before(job, 36) })))).toBe(true);
+  });
+
   test("approving a request still waiting after people billed can cancel their invoices too", async () => {
     const { db } = get();
     const { job, positionId } = await f.mkJob();
