@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
+import { outcomeWhileLocked } from "../../setup/lock-wait";
 import { assignments, auditLog, jobs, notifications, spotGiveaways, spotOffers, users, vendorUsers } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { claimSpot } from "@/domain/assignments/backups";
@@ -265,6 +266,24 @@ describe("giving a spot away keeps the deputy responsible until someone takes it
     await f.run((tx) => giveawayRemindersTick(new Date(s.job.startAt.getTime() + MIN), tx));
     expect((await row(s.mine.id)).status).toBe("signed_up");
     expect((await giveaway(s.mine.id)).status).toBe("ended");
+  });
+
+  test("an offer taken as its detail starts stays taken: the start tick does not mark it ended", async () => {
+    const s = await held();
+    await offer(s.carmen, s.mine.id, s.at);
+    const taker = await f.person();
+    const started = new Date(s.job.startAt.getTime() + MIN);
+    // Offers of other tests that have started end first, so the count below is this one's alone.
+    await f.run((tx) => giveawayRemindersTick(new Date(s.job.startAt.getTime() - MIN), tx));
+    let ended: number | undefined;
+    const outcome = await outcomeWhileLocked(
+      get().db,
+      (tx) => signUp(taker, tx, s.positionId, { ...warn, now: s.at }),
+      async () => { ended = (await f.run((tx) => giveawayRemindersTick(started, tx))).ended; },
+    );
+    expect(outcome).toBe("waited");
+    expect(await giveaway(s.mine.id)).toMatchObject({ status: "taken" });
+    expect(ended).toBe(0);
   });
 
   test("a takeover eligibility check reads the offered spot as open for others", async () => {

@@ -157,9 +157,14 @@ async function remindDue(tx: Tx, now: Date): Promise<{ reminded: number; ended: 
     .innerJoin(assignments, eq(assignments.id, spotGiveaways.assignmentId))
     .innerJoin(jobs, eq(jobs.id, assignments.jobId))
     .where(and(eq(spotGiveaways.status, "open"), lte(jobs.startAt, now)));
-  if (started.length) {
-    await tx.update(spotGiveaways).set({ status: "ended", endedAt: now }).where(inArray(spotGiveaways.id, started.map((s) => s.id)));
-  }
+  // Still open once its row is locked: an offer taken over while this waited stays taken.
+  const ended = started.length
+    ? await tx
+        .update(spotGiveaways)
+        .set({ status: "ended", endedAt: now })
+        .where(and(eq(spotGiveaways.status, "open"), inArray(spotGiveaways.id, started.map((s) => s.id))))
+        .returning({ id: spotGiveaways.id })
+    : [];
   const due = (await openOffersAhead(tx, now, new Date(now.getTime() + settings.lateVendorCancelHours * HOUR_MS))).filter((r) => r.g.remindedAt === null);
   // Sequential: alert and mark writes in this transaction.
   for (const r of due) {
@@ -172,7 +177,7 @@ async function remindDue(tx: Tx, now: Date): Promise<{ reminded: number; ended: 
       link: jobHref(r.job),
     });
   }
-  return { reminded: due.length, ended: started.length };
+  return { reminded: due.length, ended: ended.length };
 }
 
 /** Worker tick: reminds deputies whose offered spot is still theirs inside the late window, once each. */
