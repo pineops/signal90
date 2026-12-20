@@ -1,0 +1,1 @@
+ALTER TABLE "invoices" ADD COLUMN "minimum_applied_minutes" integer;

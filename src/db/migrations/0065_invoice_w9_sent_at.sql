@@ -1,0 +1,1 @@
+ALTER TABLE "invoices" ADD COLUMN "w9_sent_at" timestamp with time zone;

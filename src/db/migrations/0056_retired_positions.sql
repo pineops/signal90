@@ -1,0 +1,1 @@
+ALTER TABLE "job_positions" ADD COLUMN "retired_at" timestamp with time zone;
