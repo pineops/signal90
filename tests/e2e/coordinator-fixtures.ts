@@ -88,6 +88,9 @@ export const COORD = {
   coveredJob: "Pier lot watch, covered",
   coveredNoShow: { email: "jesse.absent@e2e.test", name: "Jesse Absent" },
   coveredBy: { email: "remy.cover@e2e.test", name: "Remy Cover" },
+  /** A no-show on a detail that ended yesterday, by a deputy suspended since: undoing it needs an override (0.26.0). */
+  ruleNoShowJob: "Dock lot watch, suspended",
+  ruleNoShow: { email: "casey.halt@e2e.test", name: "Casey Halt" },
 } as const;
 
 const HOUR = 3_600_000;
@@ -275,6 +278,18 @@ export async function seedCoordinator(db: Db): Promise<void> {
     .values({ jobId: pier.job.id, jobPositionId: pier.positionId, userId: jesse.id, status: "no_show", plannedStartAt: pier.job.startAt, plannedEndAt: pier.job.endAt })
     .returning();
   await db.insert(auditLog).values({ actorUserId: coordinator.id, action: "assignment.no_show", entityType: "assignment", entityId: absent.id, after: absent, reason: "Did not arrive", at: at(-1, 15) });
+
+  // Undo no-show breaks a rule: Casey Halt was marked a no-show and is suspended now.
+  const [suspended] = await db
+    .insert(users)
+    .values({ ...COORD.ruleNoShow, emailVerified: true, role: "personnel", rankId: rank.id, mailingAddress: "9 Dock Road, Pine Harbor, FL 32401", suspensionReason: "Pending review" })
+    .returning();
+  const dock = await job({ vendorId: school.id, locationId: gym.id, title: COORD.ruleNoShowJob, startAt: at(-1, 6), endAt: at(-1, 10), rateCents: 6500 });
+  const [halted] = await db
+    .insert(assignments)
+    .values({ jobId: dock.job.id, jobPositionId: dock.positionId, userId: suspended.id, status: "no_show", plannedStartAt: dock.job.startAt, plannedEndAt: dock.job.endAt })
+    .returning();
+  await db.insert(auditLog).values({ actorUserId: coordinator.id, action: "assignment.no_show", entityType: "assignment", entityId: halted.id, after: halted, reason: "Did not arrive", at: at(-1, 7) });
 
   // A deputy note and a flag request to review.
   await db.insert(deputyNotes).values({ vendorId: school.id, body: COORD.note, status: "pending", submittedBy: riley.id, submittedFromJobId: issued.job.id, submittedAt: at(-1, 8) });
