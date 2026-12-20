@@ -303,7 +303,7 @@ reach it depends on `SECRETS_SOURCE`.
 
 Rotate it when someone who had it leaves, or if it may have been exposed. `SECRETS_KEY` protects the saved email
 password and provider key, the Google map keys, each person's calendar link, alerts kept for a retry, and emails and
-alerts queued but not yet sent. The rotation (`ROLE=rotate-secrets-key`) opens each of them with the old key and saves
+alerts queued but not yet sent (failed ones too, since they can be retried). The rotation (`ROLE=rotate-secrets-key`) opens each of them with the old key and saves
 it again under the new one. It needs the old key as `SECRETS_KEY_OLD` and the new one as `SECRETS_KEY`, and they reach
 it the same way as for `FILE_MASTER_KEY` above.
 
