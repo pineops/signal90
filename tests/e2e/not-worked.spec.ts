@@ -237,7 +237,7 @@ test("an undo that breaks a sign-up rule lists the rules and goes ahead only wit
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(path);
   await openRules(page);
-  await expect(page.getByRole("alert")).toContainText("Suspended until lifted");
+  await expect(page.getByTestId("manage-detail").getByRole("alert")).toContainText("Suspended until lifted");
   expect((await one<{ status: string }>("select a.status from assignments a join users u on u.id = a.user_id where u.email = $1", [COORD.ruleNoShow.email])).status).toBe("no_show");
 
   const confirm = page.getByLabel("Undo anyway: I confirm overriding these rules");
