@@ -21,7 +21,15 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
+# Every container starts with no Linux capabilities and can never gain any (setuid programs included). A service adds
+# back only what it uses: Postgres to prepare its data folder and switch to its own user, Caddy to listen on 80 and
+# 443, and migrate for the root steps of backup, revert and restore (docker compose run --user 0). No memory limits.
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 x-app: &app
+  <<: *hardening
   image: ${EXTRA_DUTY_IMAGE:-extra-duty}:${EXTRA_DUTY_TAG:-latest}
   build: .
   # The app's own settings. Later files win: docker/storage.env sets disk storage under /data, and app.env may
@@ -50,6 +58,8 @@ x-app-env: &app-env
 
 services:
   postgres:
+    <<: *hardening
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     image: postgres:17-alpine
     restart: unless-stopped
     # An update or a revert recreates Postgres; Docker's default 10 seconds can kill it mid shutdown checkpoint.
@@ -77,6 +87,7 @@ services:
   # The release step: exactly once per deploy, before web and the worker serve.
   migrate:
     <<: *app
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     restart: "no"
     logging: *logging
     depends_on:
@@ -128,6 +139,8 @@ services:
     networks: [backend]
 
   caddy:
+    <<: *hardening
+    cap_add: [NET_BIND_SERVICE]
     image: caddy:2.11-alpine
     restart: unless-stopped
     logging: *logging
