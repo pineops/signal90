@@ -512,6 +512,13 @@
       "when": 1797465650434,
       "tag": "0072_rate_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797795599473,
+      "tag": "0073_one_open_request_and_watch",
+      "breakpoints": true
     }
   ]
 }

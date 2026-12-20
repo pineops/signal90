@@ -4,7 +4,6 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { useTestDb } from "../../setup/test-db";
 import { foldersUpTo } from "../../setup/migrations";
 import { createDb, type Db } from "@/db/client";
-import { migrationsFolder } from "@/db/migrate";
 
 /** Every column, constraint and index in the public schema, one line each, sorted. */
 async function shape(db: Db): Promise<string[]> {
@@ -29,7 +28,7 @@ describe("migration 0072", () => {
       const release0240 = await foldersUpTo("0072_rate_limits");
       await migrate(db, { migrationsFolder: release0240 });
       const before = await shape(db);
-      await migrate(db, { migrationsFolder });
+      await migrate(db, { migrationsFolder: await foldersUpTo("0073_one_open_request_and_watch") });
       const after = await shape(db);
 
       expect(before.filter((l) => !after.includes(l))).toEqual([]);

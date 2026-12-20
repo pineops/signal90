@@ -629,28 +629,38 @@ export async function watchJob(actor: Actor, tx: Tx, jobId: string, now: Date = 
   if (job.state === "canceled" || job.state === "declined") throw new ValidationError("This detail is no longer available.");
   if (job.confidential) throw new ValidationError("A confidential detail is never released, so it cannot be watched.");
   if (job.startAt.getTime() <= now.getTime()) throw new ValidationError("This detail has already started.");
-  const [existing] = await tx
-    .select()
-    .from(jobWatches)
-    .where(and(eq(jobWatches.userId, actor.userId), eq(jobWatches.jobId, jobId), isNull(jobWatches.endedAt)));
-  if (existing) return existing;
-  // Started at `now`, the clock the release check compares with (the worker's, or a test's).
-  const [row] = await tx.insert(jobWatches).values({ userId: actor.userId, jobId, createdAt: now }).returning();
+  // Started at `now`, the clock the release check compares with (the worker's, or a test's). One open watch per
+  // person and detail (job_watches_open_uq): a second one saves nothing and returns the open one.
+  const [row] = await tx
+    .insert(jobWatches)
+    .values({ userId: actor.userId, jobId, createdAt: now })
+    .onConflictDoNothing({ target: [jobWatches.userId, jobWatches.jobId], where: isNull(jobWatches.endedAt) })
+    .returning();
+  if (!row) {
+    const [existing] = await tx
+      .select()
+      .from(jobWatches)
+      .where(and(eq(jobWatches.userId, actor.userId), eq(jobWatches.jobId, jobId), isNull(jobWatches.endedAt)));
+    if (!existing) throw new ValidationError("Your watch changed at the same time. Try again.");
+    return existing;
+  }
   await recordAudit(tx, { actor, action: "job.watch", entityType: "job_watch", entityId: row.id, before: null, after: row });
   return row;
 }
 
-/** Ends the person's open watch. Returns null when there was none. */
+/** Ends every open watch the person has on the detail. Returns null when there was none. */
 export async function unwatchJob(actor: Actor, tx: Tx, jobId: string, now: Date = new Date()): Promise<JobWatch | null> {
   assertCan(actor, "job.watch");
-  const [existing] = await tx
-    .select()
-    .from(jobWatches)
-    .where(and(eq(jobWatches.userId, actor.userId), eq(jobWatches.jobId, jobId), isNull(jobWatches.endedAt)));
-  if (!existing) return null;
-  const [row] = await tx.update(jobWatches).set({ endedAt: now }).where(eq(jobWatches.id, existing.id)).returning();
-  await recordAudit(tx, { actor, action: "job.unwatch", entityType: "job_watch", entityId: row.id, before: existing, after: row });
-  return row;
+  const ended = await tx
+    .update(jobWatches)
+    .set({ endedAt: now })
+    .where(and(eq(jobWatches.userId, actor.userId), eq(jobWatches.jobId, jobId), isNull(jobWatches.endedAt)))
+    .returning();
+  // Sequential: audit writes in this transaction.
+  for (const w of ended) {
+    await recordAudit(tx, { actor, action: "job.unwatch", entityType: "job_watch", entityId: w.id, before: { ...w, endedAt: null }, after: w });
+  }
+  return ended[0] ?? null;
 }
 
 /** Open watches on a job that has not started; a watch on a started job counts as ended. */

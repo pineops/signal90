@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNull } from "drizzle-orm";
+import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { qualificationRequests, qualifications, userQualifications, users } from "@/db/schema";
 import type { Actor } from "../actor";
@@ -230,21 +230,14 @@ export async function requestQualification(
   if (await activeGrant(tx, actor.userId, qualificationId)) {
     throw new ValidationError("You already hold this qualification.");
   }
-  const [pending] = await tx
-    .select({ id: qualificationRequests.id })
-    .from(qualificationRequests)
-    .where(
-      and(
-        eq(qualificationRequests.userId, actor.userId),
-        eq(qualificationRequests.qualificationId, qualificationId),
-        eq(qualificationRequests.status, "pending"),
-      ),
-    );
-  if (pending) throw new ValidationError("You already have a pending request for this qualification.");
+  // One pending request per flag (qualification_requests_pending_uq): a second one at the same moment waits for the
+  // first, then saves nothing.
   const [row] = await tx
     .insert(qualificationRequests)
     .values({ userId: actor.userId, qualificationId, note: note?.trim() || null })
+    .onConflictDoNothing({ target: [qualificationRequests.userId, qualificationRequests.qualificationId], where: sql`${qualificationRequests.status} = 'pending'` })
     .returning();
+  if (!row) throw new ValidationError("You already have a pending request for this qualification.");
   await recordAudit(tx, {
     actor,
     action: "qualification_request.create",

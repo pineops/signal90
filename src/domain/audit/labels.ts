@@ -8,6 +8,7 @@ const EXACT: Record<string, string> = {
   "user.qualification_grant": "Special flag granted",
   "user.managed_vendors": "Vendors this person manages changed",
   "user.qualification_revoke": "Special flag revoked",
+  "qualification_request.remove_duplicate": "Duplicate flag request removed by an update",
   "user.suspension_lift": "Suspension lifted",
   "assignment.suspension_remove": "Sign-up removed by suspension",
   "assignment.departure_remove": "Sign-up removed: left the agency",
