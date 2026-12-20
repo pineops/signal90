@@ -303,9 +303,9 @@ reach it depends on `SECRETS_SOURCE`.
 
 Rotate it when someone who had it leaves, or if it may have been exposed. `SECRETS_KEY` protects the saved email
 password and provider key, the Google map keys, each person's calendar link, alerts kept for a retry, and emails and
-alerts queued but not yet sent (failed ones too, since they can be retried). The rotation (`ROLE=rotate-secrets-key`) opens each of them with the old key and saves
-it again under the new one. It needs the old key as `SECRETS_KEY_OLD` and the new one as `SECRETS_KEY`, and they reach
-it the same way as for `FILE_MASTER_KEY` above.
+alerts queued but not yet sent (failed ones too, since they can be retried). The rotation (`ROLE=rotate-secrets-key`)
+opens each of them with the old key and saves it again under the new one. It needs the old key as `SECRETS_KEY_OLD`
+and the new one as `SECRETS_KEY`, and they reach it the same way as for `FILE_MASTER_KEY` above.
 
 1. Make a fresh backup (database, files and the settings files).
 2. Make a new key: `openssl rand -base64 32`. Save it in the password manager next to the old one.
