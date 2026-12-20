@@ -99,7 +99,7 @@ async function moveUndeliveredAlerts(tx: Tx, r: SecretsRotationResult, keys: Key
   }
 }
 
-/** Jobs not yet finished. A database whose queue has never started has no pgboss schema, and nothing to move. */
+/** Jobs not yet finished, failed ones included (pg-boss can still retry them). A database whose queue has never started has no pgboss schema, and nothing to move. */
 async function moveQueuedJobs(tx: Tx, r: SecretsRotationResult, keys: Keys): Promise<void> {
   const exists = (await tx.execute<{ t: string | null }>(sql`select to_regclass('pgboss.job')::text as t`)).rows[0]?.t;
   if (!exists) return;
@@ -107,7 +107,7 @@ async function moveQueuedJobs(tx: Tx, r: SecretsRotationResult, keys: Keys): Pro
   const rows = (
     await tx.execute<{ id: string; name: string; enc: string | null }>(
       sql`select id::text, name, data->>'enc' as enc from pgboss.job
-          where name in (${sql.join(names.map((n) => sql`${n}`), sql`, `)}) and state in ('created', 'retry', 'active')
+          where name in (${sql.join(names.map((n) => sql`${n}`), sql`, `)}) and state in ('created', 'retry', 'active', 'failed')
           order by name, id for update`,
     )
   ).rows;

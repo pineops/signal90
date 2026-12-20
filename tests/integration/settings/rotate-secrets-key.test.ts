@@ -63,6 +63,8 @@ describe("SECRETS_KEY change", () => {
       const l = await fill(live);
       const t = await fill(training);
       await live.transaction((tx) => queueEmail(tx, { to: ["someone@example.test"], subject: "Queued", text: "t", html: "<p>t</p>" }));
+      // A failed job can still be retried (pg-boss counts it as live), so it moves too.
+      await live.execute(sql`update pgboss.job set state = 'failed' where name = ${EMAIL_QUEUE} and state = 'created'`);
       // One value saved before 0.26.0, in the old format.
       const [row] = await live.select().from(settings).limit(1);
       const value = row.value as { email: { apiKeyEnc: string } };
@@ -76,7 +78,7 @@ describe("SECRETS_KEY change", () => {
 
       expect(await read(live, newKey, l.admin.userId, l.alert.id)).toEqual(plain);
       expect(await read(training, newKey, t.admin.userId, t.alert.id)).toEqual(plain);
-      const [job] = (await live.execute<{ enc: string }>(sql`select data->>'enc' as enc from pgboss.job where name = ${EMAIL_QUEUE} and state = 'created'`)).rows;
+      const [job] = (await live.execute<{ enc: string }>(sql`select data->>'enc' as enc from pgboss.job where name = ${EMAIL_QUEUE} and state = 'failed'`)).rows;
       expect(JSON.parse(decryptSecretWith(newKey, job.enc, "queue.email"))).toMatchObject({ subject: "Queued" });
       await expect(read(live, oldKey(), l.admin.userId, l.alert.id)).rejects.toThrow();
 
