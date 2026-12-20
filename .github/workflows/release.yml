@@ -129,7 +129,8 @@ jobs:
           # The image this release published, pinned by digest, for installs that pull instead of building.
           mkdir -p "extra/$name"
           echo "$IMAGE" > "extra/$name/release-image"
-          tar --append -f "$name.tar" -C extra "$name/release-image"
+          # Owned by root, as git archive's own entries are, never by the build machine's user.
+          tar --append --owner=0 --group=0 --numeric-owner -f "$name.tar" -C extra "$name/release-image"
           gzip -n "$name.tar"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
           cat "$name.tar.gz.sha256"

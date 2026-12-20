@@ -159,7 +159,9 @@ main() {
   # Unpacked once here, as scripts/update.sh unpacks it after the swap, so a release that cannot be unpacked stops the
   # revert before anything changes. The copy is removed again to leave the space to the update.
   mkdir "$tmp/release"
-  tar -xzf "$archive" -C "$tmp/release" >/dev/null 2>&1 || die "the release before the update ($archive) cannot be unpacked, so it cannot be put back. Nothing was changed"
+  # --no-same-owner: the release's files belong to root, never to an owner recorded in the archive. A backup's own
+  # files (restored below) keep theirs.
+  tar -xzf "$archive" --no-same-owner -C "$tmp/release" >/dev/null 2>&1 || die "the release before the update ($archive) cannot be unpacked, so it cannot be put back. Nothing was changed"
   [[ -f "$tmp/release/docker-compose.yml" && -f "$tmp/release/Dockerfile" && -f "$tmp/release/package.json" ]]     || die "the release before the update ($archive) is not a Signal 90 release (no docker-compose.yml, Dockerfile and package.json). Nothing was changed"
   rm -rf "$tmp/release"
   # The old release's image is pulled when the install uses published images and the release names a valid one; any
