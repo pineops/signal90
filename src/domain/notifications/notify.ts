@@ -40,7 +40,7 @@ export type NotifyJobContent = {
 };
 
 export function decodeNotifyJob(job: NotifyJob): NotifyJobContent {
-  return JSON.parse(decryptSecret(job.enc)) as NotifyJobContent;
+  return JSON.parse(decryptSecret(job.enc, "queue.notify")) as NotifyJobContent;
 }
 
 /**
@@ -114,7 +114,7 @@ export async function emit(tx: Tx, event: NotificationEvent, now: Date = new Dat
   };
   const job = (p: { id: string }, email: Pick<NotifyJobContent, "rendered"> = {}): NotifyJob => {
     const content: NotifyJobContent = { userId: p.id, notificationId: inboxId.get(p.id)!, title: said.title, body: said.body, link: event.link, ...email };
-    return { enc: encryptSecret(JSON.stringify(content)) };
+    return { enc: encryptSecret(JSON.stringify(content), "queue.notify") };
   };
 
   // Sequential: the jobs are queued in this transaction, in recipient order. Each email and each push sits in its own

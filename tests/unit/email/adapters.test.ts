@@ -157,10 +157,10 @@ describe("provider selection", () => {
     expect(emailConfigProblem({ ...base, from: " " })).toMatchObject({ code: "from_missing", adminOnly: true });
     expect(emailConfigProblem({ ...base, smtp: { ...base.smtp, host: "" } })).toMatchObject({ code: "smtp_host_missing" });
     expect(emailConfigProblem({ ...base, provider: "sendgrid" })).toMatchObject({ code: "api_key_missing" });
-    const ses = { ...base, provider: "ses" as const, apiKeyEnc: encryptSecret("AKIA:secret") };
+    const ses = { ...base, provider: "ses" as const, apiKeyEnc: encryptSecret("AKIA:secret", "email.apiKey") };
     expect(emailConfigProblem(ses)).toMatchObject({ code: "region_missing" });
     expect(emailConfigProblem({ ...ses, region: "us-east-1" })).toBeNull();
-    const bad = emailConfigProblem({ ...ses, region: "us-east-1", apiKeyEnc: encryptSecret("no-colon-here") });
+    const bad = emailConfigProblem({ ...ses, region: "us-east-1", apiKeyEnc: encryptSecret("no-colon-here", "email.apiKey") });
     expect(bad).toMatchObject({ code: "api_key_invalid" });
     expect(settingsProblemMessage(bad!, "sending invoices")).toBe(
       "Ask an admin to set the email provider API key in the form ACCESS_KEY_ID:SECRET_ACCESS_KEY in Settings before sending invoices.",
@@ -173,11 +173,11 @@ describe("provider selection", () => {
   });
 
   test("each provider builds a sender; incomplete settings throw", () => {
-    const key = encryptSecret("k");
+    const key = encryptSecret("k", "email.apiKey");
     for (const provider of ["smtp", "postmark", "sendgrid", "mailgun"] as const) {
       expect(senderFromSettings({ ...base, provider, apiKeyEnc: key })).toHaveProperty("send");
     }
-    expect(senderFromSettings({ ...base, provider: "ses", apiKeyEnc: encryptSecret("AKIA:secret"), region: "us-east-1" })).toHaveProperty("send");
+    expect(senderFromSettings({ ...base, provider: "ses", apiKeyEnc: encryptSecret("AKIA:secret", "email.apiKey"), region: "us-east-1" })).toHaveProperty("send");
     expect(senderFromSettings({ ...base, provider: "ses", region: "us-east-1" })).toHaveProperty("send");
     expect(() => senderFromSettings({ ...base, provider: "mailgun" })).toThrow("Ask an admin to set the email provider API key in Settings before sending email.");
   });

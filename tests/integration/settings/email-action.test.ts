@@ -35,7 +35,7 @@ describe("saveEmailAction: the write-only API key", () => {
   };
   const savedKey = async () => {
     const enc = (await get().db.transaction((tx) => getSettings(tx))).email.apiKeyEnc;
-    return enc ? decryptSecret(enc) : "";
+    return enc ? decryptSecret(enc, "email.apiKey") : "";
   };
 
   test("a new key replaces the saved one, trimmed", async () => {
@@ -83,7 +83,7 @@ describe("saveEmailAction: the SMTP password belongs to its host", () => {
   };
   const savedPassword = async () => {
     const enc = (await get().db.transaction((tx) => getSettings(tx))).email.smtp.passwordEnc;
-    return enc ? decryptSecret(enc) : "";
+    return enc ? decryptSecret(enc, "email.smtpPassword") : "";
   };
 
   test("a blank password keeps the saved one while the host stays the same", async () => {

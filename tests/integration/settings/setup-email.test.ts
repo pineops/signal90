@@ -31,7 +31,7 @@ describe("first-run email setup (ROLE=setup-email)", () => {
     const s = await db.transaction((tx) => getSettings(tx));
     expect(s.email).toMatchObject({ provider: "smtp", from: "Signal 90 <noreply@county.example>", smtp: { host: "smtp.county.example", port: 587, secure: false, user: "extraduty" } });
     expect(s.email.smtp.passwordEnc).not.toContain("placeholder-password");
-    expect(decryptSecret(s.email.smtp.passwordEnc)).toBe("placeholder-password");
+    expect(decryptSecret(s.email.smtp.passwordEnc, "email.smtpPassword")).toBe("placeholder-password");
     const audit = await db.select().from(auditLog).where(and(eq(auditLog.action, "settings.update"), eq(auditLog.actorUserId, adminId)));
     expect(audit.length).toBeGreaterThan(0);
     expect(JSON.stringify(audit)).not.toContain("placeholder-password");

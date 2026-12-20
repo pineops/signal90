@@ -341,7 +341,7 @@ describe("personal planning", () => {
       await run((tx) => setCalendarFeed(me, tx, "webcal://outlook.example.com/cal.ics"));
       const [feed] = await get().db.select().from(calendarFeeds).where(eq(calendarFeeds.userId, me.userId));
       expect(feed.urlEnc).not.toContain("outlook.example.com");
-      expect(decryptSecret(feed.urlEnc!)).toBe("https://outlook.example.com/cal.ics");
+      expect(decryptSecret(feed.urlEnc!, `calendar.feed:${me.userId}`)).toBe("https://outlook.example.com/cal.ics");
       const status = await run((tx) => getCalendarFeedStatus(me, tx, me.userId));
       expect(status).toEqual({ connected: true, lastFetchedAt: null, lastError: null });
       await run((tx) => setCalendarFeed(me, tx, null));

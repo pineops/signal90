@@ -25,7 +25,7 @@ const audit = (tx: Tx, actor: Actor | "system", userId: string, action: string, 
 export async function setCalendarFeed(actor: Actor, tx: Tx, url: string | null): Promise<void> {
   assertOwn(actor);
   const [existing] = await tx.select().from(calendarFeeds).where(eq(calendarFeeds.userId, actor.userId));
-  const urlEnc = url === null ? null : encryptSecret(normalizeFeedUrl(url));
+  const urlEnc = url === null ? null : encryptSecret(normalizeFeedUrl(url), `calendar.feed:${actor.userId}`);
   if (existing) {
     await tx.delete(calendarBusy).where(eq(calendarBusy.feedId, existing.id));
     await tx.update(calendarFeeds).set({ urlEnc, lastFetchedAt: null, lastError: null }).where(eq(calendarFeeds.id, existing.id));
@@ -59,9 +59,9 @@ type Fetched = { ok: true; busy: Array<{ startAt: Date; endAt: Date; title: stri
  * Fetches and parses one feed. Runs with no transaction open. Never throws for a bad feed: the deputy gets a
  * short generic reason. Anything unexpected is logged by error name only (never the link or the calendar text).
  */
-async function fetchBusy(urlEnc: string, now: Date): Promise<Fetched> {
+async function fetchBusy(urlEnc: string, userId: string, now: Date): Promise<Fetched> {
   try {
-    const text = await fetchCalendarText(decryptSecret(urlEnc));
+    const text = await fetchCalendarText(decryptSecret(urlEnc, `calendar.feed:${userId}`));
     return { ok: true, busy: parseIcsBusy(text, now, new Date(now.getTime() + SYNC_WINDOW_DAYS * DAY_MS)) };
   } catch (err) {
     let reason: string;
@@ -113,7 +113,7 @@ export async function syncCalendarNow(actor: Actor, run: TxRunner, now: Date = n
     await tx.update(calendarFeeds).set({ lastSyncRequestedAt: now }).where(eq(calendarFeeds.id, feed.id));
     return { id: feed.id, urlEnc: feed.urlEnc };
   });
-  const result = await fetchBusy(claimed.urlEnc, now);
+  const result = await fetchBusy(claimed.urlEnc, actor.userId, now);
   await run((tx) => recordResult(tx, claimed.id, claimed.urlEnc, now, result, actor, actor.userId));
   return result.ok ? { ok: true } : { ok: false, lastError: result.error };
 }
@@ -123,7 +123,7 @@ export async function syncFeedById(run: TxRunner, feedId: string, now: Date): Pr
   const feed = await run(async (tx) => (await tx.select().from(calendarFeeds).where(eq(calendarFeeds.id, feedId)))[0] ?? null);
   const urlEnc = feed?.urlEnc;
   if (!feed || !urlEnc) return null;
-  const result = await fetchBusy(urlEnc, now);
+  const result = await fetchBusy(urlEnc, feed.userId, now);
   await run((tx) => recordResult(tx, feed.id, urlEnc, now, result, "system", feed.userId));
   return result.ok ? { ok: true } : { ok: false, lastError: result.error };
 }
