@@ -15,7 +15,8 @@ function objects<T>(list: unknown): T[] {
 /**
  * SECRETS_SOURCE=infisical, over Infisical's REST API: a universal auth machine identity logs in, then reads the
  * secrets of one project, environment and folder. Secrets imported into that folder are read too; a secret stored in
- * the folder itself wins over an imported one. A rotation reads FILE_MASTER_KEY_OLD as its own secret name.
+ * the folder itself wins over an imported one. A rotation reads its old key (FILE_MASTER_KEY_OLD or SECRETS_KEY_OLD)
+ * as its own secret name.
  */
 export function infisicalSource(fetchImpl: FetchLike = fetch): SecretSource {
   return {
