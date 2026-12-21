@@ -90,7 +90,7 @@ Compose's own secrets go in `.env` (copy `.env.example`). Never put real secrets
 | `DATABASE_URL` | Yes | The live PostgreSQL database. The release step uses the owner role; web and worker use the app role. |
 | `TRAINING_DATABASE_URL` | For training | The training database. Empty turns training mode off. |
 | `SECRETS_KEY` | Yes | Encrypts stored secrets (email passwords, API keys). Base64 of 32 random bytes. |
-| `FILE_MASTER_KEY` | Yes | Encrypts W-9 files. Base64 of 32 random bytes, different from `SECRETS_KEY`. Keep a copy offline: without it W-9s cannot be read. |
+| `FILE_MASTER_KEY` | Yes | Encrypts every stored file, W-9s included. Base64 of 32 random bytes, different from `SECRETS_KEY`. Keep a copy offline: without it no stored file can be read. |
 | `BETTER_AUTH_SECRET` | Yes | Signs sign-in sessions. At least 32 random characters. Changing it signs everyone out. |
 | `BETTER_AUTH_URL` | Yes | The public address people use, such as `https://extraduty.example.org`. Links in email use it. |
 | `APP_URL` | No | Overrides the address used in alert email links. |
@@ -215,7 +215,7 @@ Back up three things, every night, and keep copies off the machine:
 
 1. **The live database**: `pg_dump --format=custom` of `DATABASE_URL`'s database.
 2. **The live file storage**: the `STORAGE_LOCAL_DIR` folder (under Docker Compose, `live` in the files folder;
-   copy it or `tar` it), or every object in the live bucket with S3. W-9s in it are encrypted.
+   copy it or `tar` it), or every object in the live bucket with S3. Every file in it is encrypted.
 3. **The `.env` and `app.env` files** (or `.env.local`), never in the backup folder: keep them in a password manager
    or a secrets store, apart from the backups. They hold `FILE_MASTER_KEY`, `SECRETS_KEY`, `BETTER_AUTH_SECRET`
    and the VAPID keys; without them the W-9 files and the saved secrets in a backup cannot be read. With
@@ -259,7 +259,7 @@ Docker Compose commands for each step are in self-hosting.md.
 
 ## Rotating FILE_MASTER_KEY
 
-Rotate it when someone who had it leaves, or if it may have been exposed. Every W-9 has its own data key; rotation
+Rotate it when someone who had it leaves, or if it may have been exposed. Every stored file has its own data key; rotation
 re-wraps those keys with the new master key, so the files themselves are not re-encrypted. The rotation
 (`ROLE=rotate-file-key`) needs the old key as `FILE_MASTER_KEY_OLD` and the new one as `FILE_MASTER_KEY`; how they
 reach it depends on `SECRETS_SOURCE`.

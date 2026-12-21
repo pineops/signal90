@@ -9,7 +9,8 @@ import { getSettings, MAX_HOUR_ROUNDING_MINUTES, type AgencySettings } from "@/d
 import { minutesBetween } from "@/domain/time/agency-time";
 import type { Cents, Minutes } from "@/domain/types";
 import type { InvoicePdfData } from "@/lib/pdf/invoice-pdf";
-import { getStorage, type Storage } from "@/lib/storage";
+import type { Storage } from "@/lib/storage";
+import { readBody } from "../files/files";
 
 export { W9_ADDRESS_NOTE } from "./w9-note";
 
@@ -78,8 +79,8 @@ export async function loadAgencyHeader(tx: Tx, storage?: Storage): Promise<Invoi
   let logo: InvoicePdfData["agency"]["logo"] = null;
   if (agency.logoFileId) {
     const [file] = await tx.select().from(files).where(eq(files.id, agency.logoFileId));
-    if (file && !file.encrypted && LOGO_TYPES.has(file.contentType)) {
-      const bytes = await (storage ?? getStorage()).get(file.storageKey);
+    if (file && LOGO_TYPES.has(file.contentType)) {
+      const bytes = await readBody(file, storage);
       // Sizes are kept in settings; a logo saved before that has its header read (nothing is decoded).
       const size = agency.logoWidth && agency.logoHeight ? { width: agency.logoWidth, height: agency.logoHeight } : await sharp(bytes).metadata().then((m) => ({ width: m.width ?? null, height: m.height ?? null }), () => ({ width: null, height: null }));
       logo = { bytes, mimeType: file.contentType, ...size };

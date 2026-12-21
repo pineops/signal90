@@ -1,6 +1,6 @@
 /**
  * FILE_MASTER_KEY rotation (ROLE=rotate-file-key). Stop web and the worker first, then run it with the old key in
- * FILE_MASTER_KEY_OLD and the new one in FILE_MASTER_KEY. Every app-encrypted file (W-9s), live and training, gets
+ * FILE_MASTER_KEY_OLD and the new one in FILE_MASTER_KEY. Every app-encrypted file (every upload since 0.27.0), live and training, gets
  * its data key wrapped again with the new key; contents are not re-encrypted. Safe to run again after an
  * interruption: files already on the new key (by key id) are skipped. Files that cannot be read are listed, the rest
  * still move, and the run exits non-zero. Steps: docs/operations.md, "Rotating FILE_MASTER_KEY".

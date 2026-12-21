@@ -17,9 +17,11 @@ One `docker compose up` starts these containers on one machine:
 
 Uploaded files (W-9s, contracts, ops plans, logos) are kept on disk in one folder, the `files` volume, which `web`,
 `worker` and `migrate` all mount at `/data`: live files in `/data/live`, training files in `/data/training`. The
-worker needs it too, because it attaches W-9s and invoice PDFs to email. W-9s are encrypted by the app before they
-are written. To keep the files in a folder of your choice on the machine instead of a Docker volume, set
-`FILES_PATH` in `.env` (see below). A cloud install can use S3 storage instead ("S3 storage" in section 2).
+worker needs it too, because it attaches W-9s and invoice PDFs to email. Every file is encrypted by the app before
+it is written (files stored by a release before 0.27.0 are encrypted by the update to it), so a copy of the folder
+cannot be read without `FILE_MASTER_KEY`; the app opens them as usual. To keep the files in a folder of your choice
+on the machine instead of a Docker volume, set `FILES_PATH` in `.env` (see below). A cloud install can use S3
+storage instead ("S3 storage" in section 2).
 
 One web container serves the site, or two on a larger server ("Two web processes"). The sign-in limits and the limit
 on API key requests (600 a minute per key) are counted in the database, so they are the same with one or two.
@@ -177,7 +179,17 @@ Never switch the name back to plain HTTP. To retire it, keep HTTPS working on it
 served it, or move people to a new name.
 
 **Copy both files somewhere safe, off this machine** (a password manager or a sealed envelope in a safe). Without
-`FILE_MASTER_KEY` nobody can open the W-9s, even from a backup.
+`FILE_MASTER_KEY` nobody can open the W-9s or any other stored file, even from a backup.
+
+**Use a secrets manager if you can.** Secrets typed into `app.env` reach the containers as environment variables, so
+anyone who can run Docker commands on this machine (root, or anyone in the `docker` group) can read every one of them
+with `docker inspect` or `docker compose config`, and they stay in a file on this machine's disk. With AWS Secrets
+Manager or Infisical ("Where secrets come from"), `app.env` holds only how to reach the secrets: each container
+fetches them when it starts and keeps them in its own memory, so they show up in neither of those commands nor in any
+file here. Infisical still needs its machine identity's client secret in `app.env`, which is visible the same way but
+can be revoked in Infisical at once; on AWS, the server's role needs no secret at all. Keep the `docker` group to the
+admins either way: they can also run commands inside a running container. Keeping the secrets in `app.env` is fine for
+a small install that only its admins can reach.
 
 ## 3. First start
 
@@ -457,7 +469,7 @@ back instead, restore the objects from the bucket's older versions before people
 
 ## 8. Rotating the encryption keys
 
-### The W-9 key
+### The file key (W-9s and every other file)
 
 When someone who knew `FILE_MASTER_KEY` leaves, or if it may have leaked, make the new key first with
 `openssl rand -base64 32` and save it in the password manager next to the current one. Then back up, stop the app,

@@ -16,6 +16,7 @@ import { seed } from "./seed";
 import { getSettings } from "../domain/settings/settings";
 import { closeDeputyConfirmedInvoices } from "../domain/billing/payments";
 import { auditGrandfatheredW9s } from "../domain/w9/w9";
+import { encryptStoredFiles } from "../domain/files/encrypt-stored";
 import { appEnvFromProcess } from "../lib/env";
 import { errorForLog } from "../lib/log-error";
 
@@ -62,6 +63,12 @@ async function prepare(mode: DataMode, url: string, opts: { adminEmail?: string;
     // Owner decision 2026-11-27: the W-9s the migration grandfathered as approved each get a system audit entry.
     const grandfathered = await runInMode(mode, () => db.transaction((tx) => auditGrandfatheredW9s(tx)));
     if (grandfathered) console.log(`release: ${grandfathered} W-9s on file recorded as approved (${mode})`);
+    // Owner decision 2026-12-21: every stored file is encrypted, like W-9s; files stored as uploaded before 0.27.0 are
+    // encrypted here (once: later runs find none).
+    const enc = await runInMode(mode, () => encryptStoredFiles(db));
+    if (enc.encrypted) console.log(`release: ${enc.encrypted} stored files encrypted (${mode})`);
+    if (enc.missing) console.log(`release: ${enc.missing} files left as they were, since their stored copy is missing (${mode})`);
+    if (enc.failed) console.warn(`release: ${enc.failed} files could not be encrypted; the next release tries again (${mode})`);
     if (opts.demoIfEmpty && (await db.select({ n: count() }).from(vendors))[0].n === 0) {
       // In the database's own mode, so the demo files go to its own storage.
       await runInMode(mode, () => seedDemo(db));

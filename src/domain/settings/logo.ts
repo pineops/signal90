@@ -7,7 +7,7 @@ import { getStorage, type Storage } from "@/lib/storage";
 import type { Actor } from "../actor";
 import { assertCan } from "../auth/policy";
 import { NotFoundError, ValidationError } from "../errors";
-import { storeFile, type FileRow } from "../files/files";
+import { readBody, storeFile, type FileRow } from "../files/files";
 import { getSettings, setLogoBySystem, updateSettings } from "./settings";
 
 export const MAX_LOGO_BYTES = 20 * 1024 * 1024;
@@ -145,7 +145,7 @@ export type AgencyLogoInfo = { fileId: string; width: number; height: number; tr
 
 async function logoFile(tx: Tx, id: string) {
   const [file] = await tx.select().from(files).where(eq(files.id, id));
-  if (!file || file.encrypted || file.kind === "w9" || file.contentType !== "image/png") return null;
+  if (!file || file.kind === "w9" || file.contentType !== "image/png") return null;
   return file;
 }
 
@@ -165,8 +165,7 @@ export async function agencyLogoInfo(tx: Tx, storage?: Storage): Promise<AgencyL
   const store = storage ?? getStorage();
   if (sized) {
     // The stored file is already a processed PNG: transparency is all that is missing.
-    const transparent = await store
-      .get(file.storageKey)
+    const transparent = await readBody(file, store)
       .then(hasTransparency)
       .catch(() => null);
     if (transparent === null) return { fileId: file.id, ...sized, transparent: false };
@@ -175,7 +174,7 @@ export async function agencyLogoInfo(tx: Tx, storage?: Storage): Promise<AgencyL
   }
   let logo: ProcessedLogo;
   try {
-    logo = await processLogo(await store.get(file.storageKey));
+    logo = await processLogo(await readBody(file, store));
   } catch {
     return null;
   }
@@ -190,7 +189,7 @@ export async function readAgencyLogo(tx: Tx, storage?: Storage): Promise<{ id: s
   if (!info) return null;
   const file = await logoFile(tx, info.fileId);
   if (!file) return null;
-  return { id: file.id, body: await (storage ?? getStorage()).get(file.storageKey), contentType: file.contentType, width: info.width, height: info.height };
+  return { id: file.id, body: await readBody(file, storage), contentType: file.contentType, width: info.width, height: info.height };
 }
 
 /**
@@ -205,8 +204,7 @@ export async function copyLiveLogoToTraining(tx: Tx): Promise<boolean> {
     if (!info || !file) return null;
     // A logo that cannot be read (its stored file missing, or storage failing) leaves training without one, rather
     // than keeping the practice data the reset is there to clear. A failure other than a missing file is logged.
-    const body = await getStorage()
-      .get(file.storageKey)
+    const body = await readBody(file)
       .catch((err: unknown) => {
         if (!(err instanceof NotFoundError)) console.error("Training reset: the live logo could not be read, so training has none:", errorForLog(err));
         return null;

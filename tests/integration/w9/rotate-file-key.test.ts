@@ -60,18 +60,19 @@ describe("FILE_MASTER_KEY rotation", () => {
     await died;
 
     const r = await rotateFileKey(db, storage, oldKey, newKey);
-    expect(r.rotated).toBe(2);
+    // The attachment is encrypted too (owner decision 2026-12-21), so it moves with the W-9s.
+    expect(r.rotated).toBe(3);
     expect(r.alreadyNew).toBe(1);
     expect(r.failed).toEqual([{ fileId: encrypted[2].id, error: expect.stringMatching(/version|malformed|old master key/) }]);
     for (const [i, f] of encrypted.entries()) {
       if (i === 2) continue;
-      expect(decryptFile(await storage.get(f.storageKey), newKey).equals(pdf(i))).toBe(true);
+      expect(decryptFile(await storage.get(f.storageKey), newKey).equals(i === 4 ? png : pdf(i))).toBe(true);
     }
     expect((await readdir(join(dir, "w9"))).filter((n) => n.endsWith(".tmp"))).toEqual([]);
 
     // A third run changes nothing and still reports the damaged file.
     const again = await rotateFileKey(db, storage, oldKey, newKey);
-    expect(again).toMatchObject({ rotated: 0, alreadyNew: 3 });
+    expect(again).toMatchObject({ rotated: 0, alreadyNew: 4 });
     expect(again.failed).toHaveLength(1);
   });
 });
