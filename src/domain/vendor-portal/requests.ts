@@ -28,6 +28,7 @@ import {
   updateJobUnchecked,
   assertTimeHolders,
   lockTimeHolders,
+  managerCancelIsRequest,
   type CancelOptions,
   type Job,
   type JobInput,
@@ -601,8 +602,8 @@ async function approveCancelRequest(actor: Actor, tx: Tx, row: JobChangeRequest,
 
 /**
  * Cancel from the detail page or the API. A deputy who manages the vendor (not a coordinator or admin) cancelling a
- * detail that starts within `vendorCancelUntilHours` sends a cancel request for the coordinators instead (owner
- * decision 2026-11-30); the detail stays as it is. Everyone else cancels as cancelJob.
+ * detail that starts within `vendorCancelUntilHours`, or one whose cancel would pay them, sends a cancel request for
+ * the coordinators instead (managerCancelIsRequest); the detail stays as it is. Everyone else cancels as cancelJob.
  */
 export async function cancelOrRequest(
   actor: Actor,
@@ -617,9 +618,8 @@ export async function cancelOrRequest(
   // A confidential detail has no vendor scope: a vendor manager never acts on one (owner decision 2026-11-27).
   assertCan(actor, "job.cancel", { vendorId: rowVendorId(job) });
   const now = opts.now ?? new Date();
-  const { vendorCancelUntilHours } = await getSettings(tx);
   // The manager cancels for the vendor, so late cancellation pay follows the vendor's rule (owner decision 2026-12-01).
-  if (job.startAt.getTime() - now.getTime() >= vendorCancelUntilHours * 3_600_000) return { canceled: await cancelJobUnchecked(actor, tx, jobId, reason, { byVendor: true, now }) };
+  if (!(await managerCancelIsRequest(actor, tx, job, now))) return { canceled: await cancelJobUnchecked(actor, tx, jobId, reason, { byVendor: true, now }) };
   const why = reason?.trim();
   if (!why) throw new ValidationError("A cancellation reason is required.");
   if (job.state === "canceled" || job.state === "declined") throw new ValidationError("This job is already closed.");

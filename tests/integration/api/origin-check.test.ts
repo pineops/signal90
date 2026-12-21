@@ -3,6 +3,7 @@ import { call, sessionCookie, sessionToken, useApiDb } from "./helpers";
 import { setupFixture } from "../assignments/helpers";
 import { POST as markRead } from "@/app/api/v1/messages/read/route";
 import { GET as sent } from "@/app/api/v1/messages/sent/route";
+import { GET as billingExport } from "@/app/api/v1/billing/history/export/route";
 import { GET as roster } from "@/app/api/v1/reports/roster/route";
 import { GET as w9Files } from "@/app/api/v1/w9/files/route";
 
@@ -54,7 +55,10 @@ describe("cookie-signed API writes", () => {
     const allowed: Record<string, string>[] = [{ "sec-fetch-site": "same-origin" }, { "sec-fetch-site": "none" }, {}];
     for (const headers of allowed) expect((await get(headers)).status, JSON.stringify(headers)).toBe(200);
     expect((await call(roster, "/api/v1/reports/roster?from=2035-01-01&to=2035-01-31&format=csv", { headers: { authorization: `Bearer ${token}`, "sec-fetch-site": "cross-site" } })).status).toBe(200);
-     // The W-9 zip is audited too.
+    // The billing history export is audited too.
+    for (const site of ["cross-site", "same-site"]) expect((await call(billingExport, "/api/v1/billing/history/export", { headers: { cookie, "sec-fetch-site": site } })).status, site).toBe(403);
+    expect((await call(billingExport, "/api/v1/billing/history/export", { headers: { cookie, "sec-fetch-site": "same-origin" } })).status).toBe(200);
+    // The W-9 zip is audited too.
     for (const site of ["cross-site", "same-site"]) expect((await call(w9Files, "/api/v1/w9/files", { headers: { cookie, "sec-fetch-site": site } })).status, site).toBe(403);
     expect((await call(w9Files, "/api/v1/w9/files", { headers: { cookie, "sec-fetch-site": "same-origin" } })).status).toBe(200);
   });

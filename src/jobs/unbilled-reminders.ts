@@ -9,13 +9,14 @@ import { formatInvoiceNumber } from "@/domain/invoices/invoices";
 import { byText } from "@/lib/sort";
 import { invoiceHref, jobHref } from "@/domain/links";
 import { jobHrefById } from "@/domain/link-lookup";
+import { errorForLog } from "@/lib/log-error";
 
 /** One failing row is logged and skipped so it cannot block the rest of the tick. */
 async function guarded(what: string, fn: () => Promise<number>): Promise<number> {
   try {
     return await fn();
   } catch (err) {
-    console.error(`Failed ${what}:`, err);
+    console.error(`Failed ${what}:`, errorForLog(err));
     return 0;
   }
 }

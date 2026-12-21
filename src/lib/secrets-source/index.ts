@@ -8,7 +8,7 @@
  * value. Steps: docs/self-hosting.md, "Where secrets come from".
  */
 import { awsSource } from "./aws";
-import { OLD_FILE_KEY, REQUIRED_NAMES, SECRET_NAMES, SecretSourceError, setting, type Env, type SecretSource } from "./common";
+import { REQUIRED_NAMES, ROTATIONS, SECRET_NAMES, SecretSourceError, oldName, setting, type Env, type Rotation, type SecretSource } from "./common";
 import { envSource } from "./env";
 import { infisicalSource } from "./infisical";
 
@@ -25,9 +25,14 @@ export function sourceName(env: Env): string {
   return setting(env, "SECRETS_SOURCE") || "env";
 }
 
-/** The names asked for: the rotation also needs the old file key. */
-export function secretNames(rotation: boolean): string[] {
-  return rotation ? [...SECRET_NAMES, OLD_FILE_KEY] : [...SECRET_NAMES];
+/** The names asked for: a rotation also needs the old value of the key it changes, and no other old key. */
+export function secretNames(rotation: Rotation | null): string[] {
+  return rotation ? [...SECRET_NAMES, oldName(rotation)] : [...SECRET_NAMES];
+}
+
+/** The key `role` changes, when it is a rotation command. */
+function rotationFor(role: string): Rotation | null {
+  return Object.hasOwn(ROTATIONS, role) ? ROTATIONS[role as keyof typeof ROTATIONS] : null;
 }
 
 /**
@@ -39,7 +44,7 @@ export async function resolveSecrets(env: Env, role: string, sources: Readonly<R
   const name = sourceName(env);
   const make = Object.hasOwn(sources, name) ? sources[name] : undefined;
   if (!make) throw new SecretSourceError(`SECRETS_SOURCE must be ${Object.keys(sources).join(", ")} (got "${name}").`);
-  const rotation = role === "rotate-file-key";
+  const rotation = rotationFor(role);
   const names = secretNames(rotation);
   const held = await make().load({ env, names, rotation });
 
@@ -50,7 +55,7 @@ export async function resolveSecrets(env: Env, role: string, sources: Readonly<R
     if (value.includes("\0")) throw new SecretSourceError(`${n} holds a NUL character, which an environment variable cannot carry.`);
     values[n] = value;
   }
-  const required: string[] = rotation ? [...REQUIRED_NAMES, OLD_FILE_KEY] : [...REQUIRED_NAMES];
+  const required: string[] = rotation ? [...REQUIRED_NAMES, oldName(rotation)] : [...REQUIRED_NAMES];
   const missing = required.filter((n) => !values[n] && !setting(env, n));
   if (missing.length > 0) {
     throw new SecretSourceError(`${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not in the source or the environment.`);

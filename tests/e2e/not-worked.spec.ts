@@ -218,6 +218,46 @@ test("a coordinator undoes a no-show from Manage this detail, and the deputy can
   }
 });
 
+test("an undo that breaks a sign-up rule lists the rules and goes ahead only with an override reason, by keyboard", async ({ page, context }) => {
+  const number = await jobNumber(COORD.ruleNoShowJob);
+  const { name } = COORD.ruleNoShow;
+  await signInAs(context, "coordinator");
+  const path = `/jobs/${number}?tab=manage`;
+  const row = (p: Page) => p.getByRole("list", { name: "Sign-up history" }).getByRole("listitem").filter({ hasText: name });
+  const openRules = async (p: Page) => {
+    await row(p).getByRole("button", { name: `Undo no-show, ${name}` }).click();
+    await p.getByLabel(`Why undo the no-show for ${name}`).fill("Was there, marked by mistake");
+    await row(p).getByRole("button", { name: "Undo no-show", exact: true }).click();
+    await expect(p.getByRole("alert").filter({ hasText: `Signing ${name} up again breaks these rules:` })).toBeVisible();
+  };
+  // Nothing is saved while the rules are only listed, so each load starts from the same no-show.
+  await checkPage(page, path, "Undo no-show with broken rules", openRules);
+
+  await page.setViewportSize(DESKTOP);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(path);
+  await openRules(page);
+  await expect(page.getByTestId("manage-detail").getByRole("alert")).toContainText("Suspended until lifted");
+  expect((await one<{ status: string }>("select a.status from assignments a join users u on u.id = a.user_id where u.email = $1", [COORD.ruleNoShow.email])).status).toBe("no_show");
+
+  const confirm = page.getByLabel("Undo anyway: I confirm overriding these rules");
+  await tabTo(page, confirm);
+  await page.keyboard.press("Space");
+  await expect(confirm).toBeChecked();
+  const override = page.getByLabel("Override reason");
+  await tabTo(page, override);
+  await page.keyboard.type("Suspension starts after this detail");
+  await tabTo(page, row(page).getByRole("button", { name: "Undo no-show", exact: true }));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: UNDONE })).toBeVisible();
+  await expect(row(page).getByText("Signed up", { exact: true })).toBeVisible();
+  const audit = await one<{ reason: string; overridden: boolean }>(
+    "select (after->>'overrideReason') as reason, (after ? 'overridden') as overridden from audit_log where action = 'assignment.no_show_undo' and entity_id = (select a.id from assignments a join users u on u.id = a.user_id where u.email = $1) order by at desc limit 1",
+    [COORD.ruleNoShow.email],
+  );
+  expect(audit).toEqual({ reason: "Suspension starts after this detail", overridden: true });
+});
+
 test("after a no-show the staffing grid and Assign form show the spot open, the person who covered is assigned, and Undo is then refused", async ({ page, context }) => {
   const absent = COORD.coveredNoShow.name;
   await signInAs(context, "coordinator");

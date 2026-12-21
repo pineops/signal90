@@ -18,6 +18,7 @@ import { emit } from "../domain/notifications/notify";
 import { stopBoss } from "../jobs/boss";
 import { getSettings, updateSettings } from "../domain/settings/settings";
 import { emailConfigProblem } from "../lib/email/provider";
+import { errorForLog } from "../lib/log-error";
 
 type Env = Record<string, string | undefined>;
 
@@ -81,12 +82,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     await setupEmail(db, process.env, { replace: process.argv.slice(2).includes("--replace") });
     console.log("setup-email: the email server is saved. Sign in with Forgot password to set the first admin's password.");
   } catch (err) {
-    console.error("setup-email failed:", err instanceof Error ? err.message : err);
+    console.error("setup-email failed:", errorForLog(err));
     process.exitCode = 1;
   } finally {
     // The admins' alert starts pg-boss (emit); stop it too, or the process never exits.
     await stopBoss().catch((err) => {
-      console.error("setup-email: could not stop the job queue:", err instanceof Error ? err.message : err);
+      console.error("setup-email: could not stop the job queue:", errorForLog(err));
       process.exitCode = 1;
     });
     await db.$client.end();

@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import type { z } from "zod";
 import { runInMode, runnerFor, type DataMode, type TxRunner } from "@/db/client";
 import type { Actor } from "@/domain/actor";
@@ -10,6 +11,7 @@ import { sessions } from "@/db/schema";
 import { and, eq, gt } from "drizzle-orm";
 import type { RouteDef } from "./registry";
 import { isBusy, LOCK_BUSY_MESSAGE, refusalMessage } from "@/lib/db-errors";
+import { errorForLog } from "@/lib/log-error";
 
 export type { TxRunner } from "@/db/client";
 
@@ -91,12 +93,17 @@ function json(status: number, body: unknown, headers: HeadersInit = {}): Respons
 /**
  * The response for a thrown error: domain errors map to their status (RuleViolation is 409 with its checks),
  * database refusals to 400 (a busy row or a deadlock to 409), a rate-limited key to 429. With `hideForbidden` (file routes) a forbidden read answers
- * 404 so ids cannot be probed. Anything else is rethrown.
+ * 404 so ids cannot be probed. Anything else is logged here without the query's values (Next would log the whole
+ * error) and answered with a plain 500; Next's own control-flow errors are rethrown.
  */
-export function errorResponse(e: unknown, opts: { hideForbidden?: boolean } = {}): Response {
+export function errorResponse(e: unknown, opts: { hideForbidden?: boolean; route?: string } = {}): Response {
   if (e instanceof RateLimitedError) return json(429, { error: { code: "rate_limited", message: e.message } }, { "retry-after": "60" });
   const err = e instanceof DomainError ? e : fromDatabase(e);
-  if (!err) throw e;
+  if (!err) {
+    unstable_rethrow(e);
+    console.error(`${opts.route ?? "An API request"} failed:`, errorForLog(e));
+    return json(500, { error: { code: "internal", message: "Something went wrong. Try again." } });
+  }
   let status = STATUS[err.code] ?? 400;
   if (status === 403 && opts.hideForbidden && !(err instanceof KeyScopeError)) status = 404;
   if (status === 404) return json(404, { error: { code: "not_found", message: err instanceof NotFoundError ? err.message : "Not found." } });
@@ -257,7 +264,7 @@ export function apiHandler<D extends RouteDef>(def: D, fn: (ctx: HandlerContext<
       if (out instanceof Response) return out;
       return json(def.status ?? 200, { data: out ?? null });
     } catch (e) {
-      return errorResponse(e, { hideForbidden: def.hideForbidden });
+      return errorResponse(e, { hideForbidden: def.hideForbidden, route: `${def.method} ${def.path}` });
     }
   };
 }

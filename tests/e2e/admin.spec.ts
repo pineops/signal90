@@ -773,7 +773,7 @@ test("vendor email off for Detail canceled: staff cancel the vendor's detail, th
   expect(inbox[0].body).not.toContain("paving");
   process.env.SECRETS_KEY = E2E.appEnv.SECRETS_KEY;
   const queued = await rows<{ data: { enc: string } }>("select data from pgboss.job where name = 'notify.email'");
-  const to = queued.map((j) => (JSON.parse(decryptSecret(j.data.enc)) as { userId: string }).userId);
+  const to = queued.map((j) => (JSON.parse(decryptSecret(j.data.enc, "queue.notify")) as { userId: string }).userId);
   expect(to).not.toContain(vendorUser);
 
   // Back on, for later runs against the same database.

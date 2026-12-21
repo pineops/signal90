@@ -30,18 +30,19 @@ ENV NODE_ENV=production \
     ROLE=web \
     SOURCE_REPO_URL=${SOURCE_REPO_URL} \
     NODE_OPTIONS=--max-old-space-size=768
-COPY --from=build --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/.next ./.next
-COPY --chown=node:node package.json next.config.mjs tsconfig.json tsconfig.node.json ./
-COPY --chown=node:node public ./public
-COPY --chown=node:node src ./src
+# The code belongs to root, so the app's user cannot change it; it writes only the folders made below.
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/.next ./.next
+COPY package.json next.config.mjs tsconfig.json tsconfig.node.json ./
+COPY public ./public
+COPY src ./src
 # The user manuals and their screenshots, read by the in-app Help pages.
-COPY --chown=node:node docs/manuals ./docs/manuals
+COPY docs/manuals ./docs/manuals
 COPY --chmod=0755 scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # File storage on disk. Docker Compose mounts the files volume at /data; a new named volume copies this folder's
 # owner, so the app user (node, uid 1000) can write it. A host folder (bind mount) must be given to uid 1000 itself.
-# /app/var is the default folder when STORAGE_LOCAL_DIR is unset.
-RUN mkdir -p /data /app/var && chown node:node /data /app/var
+# /app/var is the default folder when STORAGE_LOCAL_DIR is unset; /app/.next/cache is Next's own cache.
+RUN mkdir -p /data /app/var /app/.next/cache && chown node:node /data /app/var /app/.next/cache
 USER node
 EXPOSE 3000
 ENTRYPOINT ["docker-entrypoint.sh"]

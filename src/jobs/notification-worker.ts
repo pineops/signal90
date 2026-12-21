@@ -51,7 +51,7 @@ export async function handlePushJob(job: QueuedJob<NotifyJob> & { id?: string })
   }
   if (!failure) return;
   if (job.id && done.size > (c.sent?.length ?? 0)) {
-    const data: NotifyJob = { enc: encryptSecret(JSON.stringify({ ...c, sent: [...done] })) };
+    const data: NotifyJob = { enc: encryptSecret(JSON.stringify({ ...c, sent: [...done] }), "queue.notify") };
     await db.execute(sql`update pgboss.job set data = ${JSON.stringify(data)}::jsonb where id = ${job.id} and name = ${NOTIFY_PUSH_QUEUE}`);
   }
   throw failure;

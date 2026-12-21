@@ -17,6 +17,10 @@ type Service = {
   logging?: { driver?: string; options?: Record<string, string> };
   networks?: Record<string, { gw_priority?: number }>;
   stop_grace_period?: string;
+  cap_drop?: string[];
+  cap_add?: string[];
+  security_opt?: string[];
+  mem_limit?: string;
 };
 type Compose = {
   name: string;
@@ -119,6 +123,33 @@ describe("docker-compose.yml log limits and networks", () => {
 });
 
 /** An update or a revert recreates Postgres: it must have time to finish its shutdown checkpoint. */
+describe("container privileges", () => {
+  test("every service drops all capabilities, cannot gain more, and gets back only what it needs", () => {
+    const added: Record<string, string[]> = {
+      migrate: ["CHOWN", "DAC_OVERRIDE", "FOWNER"],
+      postgres: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"],
+      caddy: ["NET_BIND_SERVICE"],
+      web: [],
+      worker: [],
+    };
+    expect(Object.keys(compose.services).sort((a, b) => a.localeCompare(b))).toEqual(Object.keys(added).sort((a, b) => a.localeCompare(b)));
+    for (const [name, s] of Object.entries(compose.services)) {
+      expect(s.cap_drop, name).toEqual(["ALL"]);
+      expect(s.security_opt, name).toEqual(["no-new-privileges:true"]);
+      expect(s.cap_add ?? [], name).toEqual(added[name]);
+      expect(s.mem_limit, name).toBeUndefined();
+    }
+  });
+
+  test("the image's code belongs to root; only the files folders and Next's cache belong to the app's user", () => {
+    const dockerfile = readFileSync("Dockerfile", "utf8");
+    const runtime = dockerfile.slice(dockerfile.indexOf("FROM base AS runtime"));
+    expect(runtime).not.toMatch(/--chown/);
+    expect(runtime).toMatch(/^RUN mkdir -p \/data \/app\/var \/app\/\.next\/cache && chown node:node \/data \/app\/var \/app\/\.next\/cache$/m);
+    expect(runtime).toMatch(/^USER node$/m);
+  });
+});
+
 describe("docker-compose.yml Postgres shutdown", () => {
   test("Postgres gets 60 seconds to stop before Docker kills it, not Docker's default 10", () => {
     expect(compose.services.postgres.stop_grace_period).toBe("60s");

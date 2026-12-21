@@ -1,4 +1,4 @@
-import { decryptSecret } from "@/lib/crypto/secrets";
+import { decryptSecret, type SecretPurpose } from "@/lib/crypto/secrets";
 import type { GeocodeProvider } from "../vendors/geocode";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { mapTileUrlProblem, type AgencySettings } from "./settings";
@@ -13,10 +13,10 @@ export type ResolvedMapProvider = { provider: "osm"; warning: string | null } | 
 const WHERE = "An admin can fix it under Management, Settings, Map.";
 
 /** A saved key in plain text; null when it cannot be read (SECRETS_KEY changed since it was saved). */
-function readKey(enc: string): string | null {
+function readKey(enc: string, purpose: SecretPurpose): string | null {
   if (!enc) return "";
   try {
-    return decryptSecret(enc);
+    return decryptSecret(enc, purpose);
   } catch {
     return null;
   }
@@ -25,8 +25,8 @@ function readKey(enc: string): string | null {
 export function resolveMapProvider(s: Pick<AgencySettings, "mapProvider">): ResolvedMapProvider {
   const m = s.mapProvider;
   if (m.provider !== "google") return { provider: "osm", warning: null };
-  const browserKey = readKey(m.browserKeyEnc);
-  const serverKey = readKey(m.serverKeyEnc);
+  const browserKey = readKey(m.browserKeyEnc, "map.browserKey");
+  const serverKey = readKey(m.serverKeyEnc, "map.serverKey");
   if (browserKey === null || serverKey === null) {
     return { provider: "osm", warning: `Google Maps is chosen, but a saved Google key cannot be read on this server, so maps and address checks use OpenStreetMap. ${WHERE}` };
   }

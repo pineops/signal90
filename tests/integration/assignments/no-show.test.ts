@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
-import { assignments, auditLog, invoices, jobs, notifications, spotOffers, users, vendorHolds, vendors } from "@/db/schema";
+import { assignments, auditLog, invoices, jobs, notifications, seasons, shiftTeams, shiftTimes, spotOffers, users, vendorHolds, vendors, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { assignPerson, liftVendorRestriction, markNoShow, restrictFromVendor } from "@/domain/assignments/coordinator";
 import { NO_SHOW_REPORTED_ACTION, NO_SHOW_UNDO_ACTION, signupHistory } from "@/domain/assignments/history";
@@ -331,7 +331,7 @@ describe("a deputy reports a detail they did not work, and staff undo a no-show"
     });
 
     test("a coordinator may undo their own", async () => {
-      const own = (await makeUser(get().db, "coordinator", "ns-coord-own@example.test")).actor;
+      const own = (await makeUser(get().db, "coordinator", "ns-coord-own@example.test", { rankId: f.rank["Deputy Sheriff"] })).actor;
       const { job, a } = await rowWith(own, "signed_up");
       await f.run((tx) => markNoShow(f.coord, tx, a.id, "Did not arrive", during(job)));
       expect((await undo(own, a.id, during(job))).status).toBe("signed_up");
@@ -432,6 +432,128 @@ describe("a deputy reports a detail they did not work, and staff undo a no-show"
       expect(told.body).not.toContain("You can bill it now.");
       expect(told.body).toContain(`Reason: ${REASON}`);
       await get().db.update(vendorHolds).set({ resolvedAt: later }).where(eq(vendorHolds.id, hold.id));
+    });
+  });
+
+  // Owner decision 2026-12-18: an undo checks the sign-up rules as Assign does, and a reason goes past them.
+  describe("undo and the sign-up rules", () => {
+    const WHY = "The sergeant confirmed they worked it";
+    const undoPast = (id: string, now: Date, overrideReason?: string) => f.run((tx) => undoNoShow(f.coord, tx, id, REASON, now, overrideReason));
+    const broken = async (p: Promise<unknown>) => {
+      const e = await p.then(() => null, (err: unknown) => err);
+      expect(e).toBeInstanceOf(RuleViolation);
+      return (e as RuleViolation).checks;
+    };
+    /** Refused naming `check` alone, a blank override included; then saved with a reason, which the audit keeps with the rule. */
+    const needsOverride = async (a: { id: string }, now: Date, check: string) => {
+      const checks = await broken(undoPast(a.id, now));
+      expect(checks.map((c) => c.check)).toEqual([check]);
+      await broken(undoPast(a.id, now, "  "));
+      expect((await row(a.id)).status).toBe("no_show");
+      expect(await undoPast(a.id, now, WHY)).toMatchObject({ status: "signed_up", overrideReason: WHY });
+      const [log] = await audits(a.id, [NO_SHOW_UNDO_ACTION]);
+      expect(log.reason).toBe(REASON);
+      expect(log.after).toMatchObject({ overrideReason: WHY, overridden: [{ check, message: checks[0].message }] });
+    };
+
+    test("a week cap", async () => {
+      const { who, job, a } = await signedUp();
+      await report(who, a.id, during(job));
+      await get().db.update(seasons).set({ weekCapMinutes: 60 });
+      try {
+        await needsOverride(a, during(job), "cap_week");
+      } finally {
+        await get().db.update(seasons).set({ weekCapMinutes: null });
+      }
+    });
+
+    test("a suspension begun after the detail", async () => {
+      const { who, job, a } = await signedUp();
+      await report(who, a.id, ended(job));
+      await f.run((tx) => suspendUser(f.coord, tx, who.userId, { reason: "Under review", until: null, removeFutureAssignments: false }));
+      await needsOverride(a, ended(job), "suspended");
+    });
+
+    test("a missing shift while the agency requires one", async () => {
+      const { who, job, a } = await signedUp();
+      await report(who, a.id, during(job));
+      // The rule applies once the agency has a shift team and a shift time.
+      const [team] = await get().db.insert(shiftTeams).values({ name: "NS Alpha", cycle: "1100", anchorDate: "2035-01-01" }).returning();
+      const [time] = await get().db.insert(shiftTimes).values({ label: "NS days", startTime: "06:00", endTime: "18:00" }).returning();
+      await f.run((tx) => updateSettings(admin, tx, { shiftRequired: true }));
+      try {
+        await needsOverride(a, during(job), "shift_required");
+      } finally {
+        await f.run((tx) => updateSettings(admin, tx, { shiftRequired: false }));
+        await get().db.delete(shiftTeams).where(eq(shiftTeams.id, team.id));
+        await get().db.delete(shiftTimes).where(eq(shiftTimes.id, time.id));
+      }
+    });
+
+    test("a billing lock from another detail", async () => {
+      const first = await signedUp();
+      const { who, job, a } = await signedUp({ who: first.who });
+      const now = new Date(job.endAt.getTime() + 30 * HOUR);
+      await report(who, a.id, now);
+      await needsOverride(a, now, "billing_lock");
+    });
+
+    test("a W-9 taken back after the sign-up", async () => {
+      const { who, job, a } = await signedUp();
+      await report(who, a.id, during(job));
+      await get().db.delete(w9s).where(eq(w9s.userId, who.userId));
+      await needsOverride(a, during(job), "w9");
+    });
+
+    test("a started, held or never-released detail needs no override by itself", async () => {
+      for (const set of [{}, { held: true }, { releaseAt: new Date("2099-01-01") }]) {
+        const { who, job, a } = await signedUp();
+        await report(who, a.id, during(job));
+        await get().db.update(jobs).set({ ...set, updatedAt: new Date() }).where(eq(jobs.id, job.id));
+        expect(await undoPast(a.id, during(job))).toMatchObject({ status: "signed_up", overrideReason: null });
+        expect((await audits(a.id, [NO_SHOW_UNDO_ACTION]))[0].after).not.toHaveProperty("overridden");
+      }
+    });
+
+    test("a reason never goes past a restriction, a full spot, a time clash or a canceled detail", async () => {
+      const restricted = await signedUp();
+      await report(restricted.who, restricted.a.id, during(restricted.job));
+      const r = await f.run((tx) => restrictFromVendor(f.coord, tx, restricted.who.userId, f.vendorId, { reason: "Conduct", removeFromFutureDetails: false }));
+      await refused(undoPast(restricted.a.id, during(restricted.job), WHY), ValidationError);
+      await f.run((tx) => liftVendorRestriction(f.coord, tx, r.id, "Resolved"));
+
+      const full = await signedUp();
+      await report(full.who, full.a.id, during(full.job));
+      await f.run(async (tx) => assignPerson(f.coord, tx, full.positionId, (await f.person()).userId, { overrideReason: "Covered", notify: false, now: during(full.job) }));
+      await refused(undoPast(full.a.id, during(full.job), WHY), ValidationError);
+
+      const clash = await signedUp();
+      await report(clash.who, clash.a.id, during(clash.job));
+      const other = await f.mkJob();
+      await get().db.update(jobs).set({ startAt: clash.job.startAt, endAt: clash.job.endAt }).where(eq(jobs.id, other.job.id));
+      await f.run((tx) => assignPerson(f.coord, tx, other.positionId, clash.who.userId, { overrideReason: "Needed", notify: false, now: during(clash.job) }));
+      await refused(undoPast(clash.a.id, during(clash.job), WHY), ValidationError);
+
+      const canceled = await signedUp();
+      await report(canceled.who, canceled.a.id, during(canceled.job));
+      await f.run((tx) => cancelJob(f.coord, tx, canceled.job.id, "Called off", { now: during(canceled.job) }));
+      await refused(undoPast(canceled.a.id, during(canceled.job), WHY), ValidationError);
+      for (const x of [restricted, full, clash, canceled]) expect((await row(x.a.id)).status).toBe("no_show");
+    });
+
+    test("a flexible detail is judged by the person's own planned shift", async () => {
+      const { who, job, a } = await signedUp();
+      const plannedEndAt = new Date(job.startAt.getTime() + 2 * HOUR);
+      await get().db.update(jobs).set({ flexEarliestStartAt: job.startAt, flexLatestEndAt: job.endAt }).where(eq(jobs.id, job.id));
+      await get().db.update(assignments).set({ plannedStartAt: job.startAt, plannedEndAt }).where(eq(assignments.id, a.id));
+      await report(who, a.id, during(job));
+      // Two planned hours fit a three-hour week; the detail's own six would not.
+      await get().db.update(seasons).set({ weekCapMinutes: 180 });
+      try {
+        expect((await undoPast(a.id, during(job))).status).toBe("signed_up");
+      } finally {
+        await get().db.update(seasons).set({ weekCapMinutes: null });
+      }
     });
   });
 

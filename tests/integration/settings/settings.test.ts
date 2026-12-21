@@ -109,8 +109,8 @@ describe("settings", () => {
     expect(s.email.smtp.host).toBe("mail.test");
     expect(s.email.smtp.port).toBe(587);
     expect(s.email.smtp.passwordEnc).not.toContain("s3cret");
-    expect(decryptSecret(s.email.smtp.passwordEnc)).toBe("s3cret");
-    expect(decryptSecret(s.email.apiKeyEnc)).toBe("key-1");
+    expect(decryptSecret(s.email.smtp.passwordEnc, "email.smtpPassword")).toBe("s3cret");
+    expect(decryptSecret(s.email.apiKeyEnc, "email.apiKey")).toBe("key-1");
     expect(JSON.stringify(s)).not.toContain("key-1");
     const audit = await db.transaction((tx) => listAudit(admin, tx, { entityType: "settings" }, 1));
     const json = JSON.stringify(audit);

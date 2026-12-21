@@ -429,7 +429,7 @@ describe("training mode", () => {
       process.env.STAGING_EMAIL_ALLOWLIST = "ap@live-vendor.test";
       expect(runInMode("training", () => getEmailSender())).toBe(outboxSender);
       delete process.env.STAGING_EMAIL_ALLOWLIST;
-      const smtpSender = senderFromSettings({ provider: "smtp", from: "x@sheriff.test", smtp: { host: "127.0.0.1", port: (smtp.address() as { port: number }).port, secure: false, user: "", passwordEnc: encryptSecret("") }, apiKeyEnc: "", region: "" });
+      const smtpSender = senderFromSettings({ provider: "smtp", from: "x@sheriff.test", smtp: { host: "127.0.0.1", port: (smtp.address() as { port: number }).port, secure: false, user: "", passwordEnc: encryptSecret("", "email.smtpPassword") }, apiKeyEnc: "", region: "" });
       await smtpSender.send({ to: ["ap@live-vendor.test"], subject: "Invoice", text: "t", html: "<p>t</p>", attachments: [{ filename: "ED-000001.pdf", content: Buffer.from("%PDF"), contentType: "application/pdf" }] });
       const [out] = await liveDb.select().from(trainingOutbox);
       expect(out).toMatchObject({ to: ["ap@live-vendor.test"], subject: "Invoice", attachments: [{ filename: "ED-000001.pdf", contentType: "application/pdf", size: 4 }] });

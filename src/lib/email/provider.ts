@@ -55,7 +55,7 @@ function sesProblem(e: EmailSettings): SettingsProblem | null {
   if (!e.apiKeyEnc) return null;
   let key = "";
   try {
-    key = decryptSecret(e.apiKeyEnc);
+    key = decryptSecret(e.apiKeyEnc, "email.apiKey");
   } catch {
     return problem("api_key_invalid", "the email provider API key");
   }
@@ -99,16 +99,16 @@ function adapterFromSettings(e: EmailSettings): EmailSender {
         port: e.smtp.port,
         secure: e.smtp.secure,
         user: e.smtp.user,
-        password: e.smtp.passwordEnc ? decryptSecret(e.smtp.passwordEnc) : "",
+        password: e.smtp.passwordEnc ? decryptSecret(e.smtp.passwordEnc, "email.smtpPassword") : "",
       });
     case "postmark":
-      return postmarkSender(e.from, decryptSecret(e.apiKeyEnc));
+      return postmarkSender(e.from, decryptSecret(e.apiKeyEnc, "email.apiKey"));
     case "sendgrid":
-      return sendgridSender(e.from, decryptSecret(e.apiKeyEnc));
+      return sendgridSender(e.from, decryptSecret(e.apiKeyEnc, "email.apiKey"));
     case "mailgun":
-      return mailgunSender(e.from, decryptSecret(e.apiKeyEnc), e.region);
+      return mailgunSender(e.from, decryptSecret(e.apiKeyEnc, "email.apiKey"), e.region);
     case "ses":
-      return sesSender(e.from, e.apiKeyEnc ? decryptSecret(e.apiKeyEnc) : "", e.region);
+      return sesSender(e.from, e.apiKeyEnc ? decryptSecret(e.apiKeyEnc, "email.apiKey") : "", e.region);
   }
 }
 

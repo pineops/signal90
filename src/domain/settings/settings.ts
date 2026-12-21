@@ -10,7 +10,7 @@ import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
 import { isAgencyStaff } from "../auth/roles";
 import { ForbiddenError, ValidationError } from "../errors";
-import { encryptSecret } from "@/lib/crypto/secrets";
+import { encryptSecret, type SecretPurpose } from "@/lib/crypto/secrets";
 import { agencyChannelsProblem, expandLegacyStaff, type AgencyChannels } from "../notifications/catalog";
 import { cleanChangedPhone } from "../phone";
 import { detailReminderHoursSchema } from "../jobs/reminder-choices";
@@ -476,11 +476,11 @@ function assertSettingKeys(actor: Actor, patch: SettingsPatch): void {
 function storedEmail(patchEmail: NonNullable<SettingsPatch["email"]>, savedHost: string): Record<string, unknown> {
   const { apiKey, smtp, ...restEmail } = patchEmail;
   const email: Record<string, unknown> = { ...restEmail };
-  if (apiKey !== undefined) email.apiKeyEnc = apiKey ? encryptSecret(apiKey) : "";
+  if (apiKey !== undefined) email.apiKeyEnc = apiKey ? encryptSecret(apiKey, "email.apiKey") : "";
   if (smtp) {
     const { password, ...restSmtp } = smtp;
     const smtpOut: Record<string, unknown> = { ...restSmtp };
-    if (password !== undefined) smtpOut.passwordEnc = password ? encryptSecret(password) : "";
+    if (password !== undefined) smtpOut.passwordEnc = password ? encryptSecret(password, "email.smtpPassword") : "";
     else if (restSmtp.host !== undefined && smtpHostChanged(savedHost, restSmtp.host)) smtpOut.passwordEnc = "";
     email.smtp = smtpOut;
   }
@@ -496,9 +496,9 @@ export function smtpHostChanged(before: string, after: string): boolean {
 function storedMapProvider(patch: NonNullable<SettingsPatch["mapProvider"]>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (patch.provider !== undefined) out.provider = patch.provider;
-  const key = (v: unknown) => (typeof v === "string" && v.trim() ? encryptSecret(v.trim()) : "");
-  if (patch.browserKey !== undefined) out.browserKeyEnc = key(patch.browserKey);
-  if (patch.serverKey !== undefined) out.serverKeyEnc = key(patch.serverKey);
+  const key = (v: unknown, purpose: SecretPurpose) => (typeof v === "string" && v.trim() ? encryptSecret(v.trim(), purpose) : "");
+  if (patch.browserKey !== undefined) out.browserKeyEnc = key(patch.browserKey, "map.browserKey");
+  if (patch.serverKey !== undefined) out.serverKeyEnc = key(patch.serverKey, "map.serverKey");
   return out;
 }
 

@@ -10,7 +10,7 @@ import { getSettings } from "../settings/settings";
 import { cancelOrRequest, vendorCancelJob } from "../vendor-portal/requests";
 import { cancelRequestReason, vendorEditAllowed } from "../vendor-portal/rules";
 import { confidentialVisible } from "./confidential";
-import { cancelJob, latePayIfCanceled, lockSeriesFrom } from "./jobs";
+import { cancelJob, latePayIfCanceled, lockSeriesFrom, managerCancelIsRequest } from "./jobs";
 import { actsAsDeputyOnOwnRecord, isStaff } from "../auth/roles";
 
 type Job = typeof jobs.$inferSelect;
@@ -42,7 +42,7 @@ export type SeriesCancelTarget = {
   ownInvoice: boolean;
   /** Why this person cannot cancel it (shown, not tickable); null when they can. */
   blocked: string | null;
-  /** A vendor manager inside the vendor cutoff: canceling sends a request to the coordinators instead. */
+  /** A vendor manager whose cancel of it goes to the coordinators as a request instead (managerCancelIsRequest). */
   request: boolean;
 };
 
@@ -91,11 +91,11 @@ async function blockContext(actor: Actor, tx: Tx, dates: Job[], now: Date): Prom
   return { settings, now, onHold: v?.hold === true, waiting: new Set(pending.filter((r) => cancelRequestReason(r.patch) !== null).map((r) => r.jobId)) };
 }
 
-/** A vendor manager inside the vendor cutoff sends a request instead of canceling. */
-const asRequest = (actor: Actor, job: Job, c: Context) => actor.role === "personnel" && job.startAt.getTime() - c.now.getTime() < c.settings.vendorCancelUntilHours * 3_600_000;
-
-/** Why `actor` cannot cancel `job` themselves, or null. Mirrors the single-detail cancel each role uses. */
-function blockedFor(actor: Actor, job: Job, c: Context): string | null {
+/**
+ * Why `actor` cannot cancel `job` themselves, or null. Mirrors the single-detail cancel each role uses; `asRequest`
+ * when theirs would be a request.
+ */
+function blockedFor(actor: Actor, job: Job, c: Context, asRequest: boolean): string | null {
   if (actor.role === "vendor") {
     if (c.onHold) return "Vendor on payment hold";
     if (job.state === "requested") return null;
@@ -104,7 +104,7 @@ function blockedFor(actor: Actor, job: Job, c: Context): string | null {
   }
   try {
     assertCan(actor, "job.cancel", { vendorId: rowVendorId(job) });
-    return asRequest(actor, job, c) && c.waiting.has(job.id) ? "A cancellation is already waiting for the coordinators." : null;
+    return asRequest && c.waiting.has(job.id) ? "A cancellation is already waiting for the coordinators." : null;
   } catch (e) {
     if (e instanceof ForbiddenError) return job.confidential ? "Confidential: only a coordinator can cancel it." : "Not yours to cancel.";
     throw e;
@@ -123,7 +123,8 @@ export async function seriesCancelTargets(actor: Actor, tx: Tx, jobId: string, n
   // Sequential: each date's preview reads in this transaction.
   for (const job of dates) {
     const [{ n }] = await tx.select({ n: count() }).from(assignments).where(and(eq(assignments.jobId, job.id), eq(assignments.status, "signed_up"))); // NOSONAR: reads in one transaction
-    const blocked = blockedFor(actor, job, c);
+    const asRequest = await managerCancelIsRequest(actor, tx, job, now); // NOSONAR: reads in one transaction
+    const blocked = blockedFor(actor, job, c, asRequest);
     const pay = await latePayIfCanceled(actor, tx, job, now); // NOSONAR: reads in one transaction
     const billed = isStaff(actor.role) ? (await billedInvoicesOf(tx, job.id)).filter((b) => b.cancellable) : []; // NOSONAR: reads in one transaction
     const mine =
@@ -142,7 +143,7 @@ export async function seriesCancelTargets(actor: Actor, tx: Tx, jobId: string, n
       ownInvoice: actsAsDeputyOnOwnRecord(actor.role) && billed.some((b) => b.payeeUserId === actor.userId),
       ownSignup: mine.length > 0,
       blocked,
-      request: !blocked && asRequest(actor, job, c),
+      request: !blocked && asRequest,
     });
   }
   return out;
@@ -151,7 +152,7 @@ export async function seriesCancelTargets(actor: Actor, tx: Tx, jobId: string, n
 /**
  * Cancels the picked dates of a series from `jobId` on, with one reason, each as the single-detail cancel this person
  * uses: a coordinator's (as the agency or, with `forVendor`, the vendor; one invoice choice for all), a vendor login's,
- * or a vendor manager's (a request inside the cutoff). Each date alerts its own people once.
+ * or a vendor manager's (a request where managerCancelIsRequest says so). Each date alerts its own people once.
  */
 export async function cancelSeries(
   actor: Actor,

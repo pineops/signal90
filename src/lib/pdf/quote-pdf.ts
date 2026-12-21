@@ -2,6 +2,7 @@ import { TaggedPdf, type TextStyle } from "./tagged";
 import { trainingMark, trainingReserve } from "./training-mark";
 import { agencyHeader, formatDate, formatMoney, formatSpan, invoiceMargins, invoicePage, QUOTE_NOTE, titleRow, type InvoicePdfData } from "./invoice-pdf";
 import { pdfPageImages, type PageImage } from "./pdf-pages";
+import { errorForLog } from "../log-error";
 
 /** One deputy's page in a quote: their invoice as it would be sent, and the W-9 asked for, if any. */
 export type QuoteDeputy = {
@@ -74,7 +75,7 @@ async function drawW9s(deputies: QuoteDeputy[]): Promise<Rendered[]> {
     }
     const pages = await pdfPageImages(deputy.w9).catch((err: unknown) => { // NOSONAR: one W-9 in memory at a time
       // Logged without the file or the person: the quote says it on the deputy's page.
-      console.error("quote: a W-9 could not be drawn:", err instanceof Error ? err.message : err);
+      console.error("quote: a W-9 could not be drawn:", errorForLog(err));
       return null;
     });
     out.push({ deputy, note: pages?.length ? null : W9_UNREADABLE, w9Pages: pages ?? [] });

@@ -126,7 +126,7 @@ export function txDb(tx: Tx): IDatabase {
 
 /** The message inside a queued email job. */
 export function decodeEmailJob(job: EmailJob): OutgoingEmail {
-  return JSON.parse(decryptSecret(job.enc)) as OutgoingEmail;
+  return JSON.parse(decryptSecret(job.enc, "queue.email")) as OutgoingEmail;
 }
 
 /**
@@ -139,7 +139,7 @@ export async function queueEmail(tx: Tx, msg: OutgoingEmail): Promise<void> {
   const boss = await getBoss();
   const { to, replyTo, subject, text, html, auth } = msg;
   // `auth` travels with it: on staging only allowlisted sign-in email may leave.
-  const job: EmailJob = { enc: encryptSecret(JSON.stringify({ to, replyTo, subject, text, html, auth })) };
+  const job: EmailJob = { enc: encryptSecret(JSON.stringify({ to, replyTo, subject, text, html, auth }), "queue.email") };
   const id = await boss.send(EMAIL_QUEUE, job, { db: txDb(tx) });
   if (!id) throw new Error("The email could not be queued.");
 }

@@ -45,14 +45,14 @@ describe("the map provider setting", () => {
     const m = (await current()).mapProvider;
     expect(m.provider).toBe("google");
     expect(m.browserKeyEnc).not.toContain(BROWSER);
-    expect(decryptSecret(m.browserKeyEnc)).toBe(BROWSER);
-    expect(decryptSecret(m.serverKeyEnc)).toBe(SERVER);
+    expect(decryptSecret(m.browserKeyEnc, "map.browserKey")).toBe(BROWSER);
+    expect(decryptSecret(m.serverKeyEnc, "map.serverKey")).toBe(SERVER);
     const [row] = await get().db.select().from(settings).limit(1);
     expect(JSON.stringify(row.value)).not.toContain(BROWSER);
     expect(JSON.stringify(row.value)).not.toContain(SERVER);
 
     expect(await save(admin, {})).toMatchObject({ ok: true });
-    expect(decryptSecret((await current()).mapProvider.browserKeyEnc)).toBe(BROWSER);
+    expect(decryptSecret((await current()).mapProvider.browserKeyEnc, "map.browserKey")).toBe(BROWSER);
     expect(await save(admin, { clearServerKey: true })).toMatchObject({ ok: true });
     expect((await current()).mapProvider.serverKeyEnc).toBe("");
     expect(geocoderFor(await current())).toEqual({ kind: "google", key: BROWSER });

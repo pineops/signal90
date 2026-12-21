@@ -17,18 +17,18 @@ describe("the map provider", () => {
   });
 
   test("Google with a browser key: maps use it; lookups use the server key", () => {
-    const s = withMap({ provider: "google", browserKeyEnc: encryptSecret(BROWSER), serverKeyEnc: encryptSecret(SERVER) });
+    const s = withMap({ provider: "google", browserKeyEnc: encryptSecret(BROWSER, "map.browserKey"), serverKeyEnc: encryptSecret(SERVER, "map.serverKey") });
     expect(resolveMapProvider(s)).toEqual({ provider: "google", browserKey: BROWSER, serverKey: SERVER, warning: null });
     expect(geocoderFor(s)).toEqual({ kind: "google", key: SERVER });
   });
 
   test("with no server key, lookups use the browser key", () => {
-    const s = withMap({ provider: "google", browserKeyEnc: encryptSecret(BROWSER) });
+    const s = withMap({ provider: "google", browserKeyEnc: encryptSecret(BROWSER, "map.browserKey") });
     expect(geocoderFor(s)).toEqual({ kind: "google", key: BROWSER });
   });
 
   test("Google with no browser key falls back to OpenStreetMap, maps and lookups together, with a warning", () => {
-    const s = withMap({ provider: "google", serverKeyEnc: encryptSecret(SERVER) });
+    const s = withMap({ provider: "google", serverKeyEnc: encryptSecret(SERVER, "map.serverKey") });
     const r = resolveMapProvider(s);
     expect(r.provider).toBe("osm");
     expect(r.warning).toMatch(/no browser key/i);
@@ -43,7 +43,7 @@ describe("the map provider", () => {
   });
 
   test("the browser's map config carries only the browser key and the warning for staff only", () => {
-    const s = withMap({ provider: "google", browserKeyEnc: encryptSecret(BROWSER), serverKeyEnc: encryptSecret(SERVER) });
+    const s = withMap({ provider: "google", browserKeyEnc: encryptSecret(BROWSER, "map.browserKey"), serverKeyEnc: encryptSecret(SERVER, "map.serverKey") });
     const staff = mapConfigFor(s, { staff: true });
     expect(staff).toMatchObject({ provider: "google", google: { browserKey: BROWSER } });
     expect(JSON.stringify(staff)).not.toContain(SERVER);

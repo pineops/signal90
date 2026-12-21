@@ -7,12 +7,14 @@ import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
 import { assertNotOwnRecord } from "../auth/roles";
 import { loadUnbilled } from "../billing/lock";
-import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { evaluateSignup } from "../eligibility/eligibility";
+import { ForbiddenError, NotFoundError, RuleViolation, ValidationError } from "../errors";
 import { audienceFor } from "../notifications/audiences";
 import { emit } from "../notifications/notify";
+import { getSettings } from "../settings/settings";
 import { NO_SHOW_REPORTED_ACTION, NO_SHOW_UNDO_ACTION } from "./history";
 import { isRestricted } from "./restrictions";
-import { loadLocked, lockUser, type Assignment } from "./signup";
+import { buildContext, failing, loadLocked, lockUser, type Assignment } from "./signup";
 
 /** Statuses that hold a spot on a position and the person's time. A no-show holds neither (owner 2026-12-15). */
 const HOLDING = ["signed_up", "pending_short", "billed", "paid"] as const;
@@ -101,9 +103,11 @@ async function overlappingDetail(tx: Tx, a: Assignment, span: { startAt: Date; e
 /**
  * Staff undo a no-show, reported or marked (owner decisions 2026-12-15): the person is signed up again and told.
  * Who may: as markNoShow. Refused on a canceled detail, when the position is full again, or when the person now holds
- * another detail at the same time, so an undo never overfills a position or puts someone on two details at once.
+ * another detail at the same time, so an undo never overfills a position or puts someone on two details at once. The
+ * other sign-up rules are checked as of now, as in Assign, and need `overrideReason` when one is broken (owner decision
+ * 2026-12-18); that the detail has started, is held or was never released is no problem here.
  */
-export async function undoNoShow(actor: Actor, tx: Tx, assignmentId: string, reason: string, now: Date = new Date()): Promise<Assignment> {
+export async function undoNoShow(actor: Actor, tx: Tx, assignmentId: string, reason: string, at?: Date, overrideReason?: string): Promise<Assignment> {
   assertCan(actor, "assignment.noShow");
   const why = reason?.trim();
   if (!why) throw new ValidationError("A reason is required.");
@@ -111,6 +115,8 @@ export async function undoNoShow(actor: Actor, tx: Tx, assignmentId: string, rea
   assertNotOwnRecord(actor, first.userId, "A coordinator or another assistant coordinator undoes a no-show on you.");
   await lockUser(tx, first.userId);
   const { job, position } = await loadLocked(tx, first.jobPositionId);
+  // Read once the locks are held, so an undo that waited is judged by when it happens.
+  const now = at ?? new Date();
   const before = await readAssignment(tx, assignmentId);
   if (before.status !== "no_show") throw new ValidationError("Only a no-show can be undone.");
   if (job.state === "canceled" || job.state === "declined") throw new ValidationError("This detail is canceled. Its no-shows stay as they are.");
@@ -127,9 +133,32 @@ export async function undoNoShow(actor: Actor, tx: Tx, assignmentId: string, rea
   const span = fixed ? { startAt: job.startAt, endAt: job.endAt } : { startAt: before.plannedStartAt ?? job.startAt, endAt: before.plannedEndAt ?? job.endAt };
   const clash = await overlappingDetail(tx, before, span);
   if (clash !== null) throw new ValidationError(`${await nameOf(tx, before.userId)} is on Detail #${clash} at the same time.`);
+  const settings = await getSettings(tx);
+  const ctx = await buildContext(tx, { userId: before.userId, job, position, free: position.count - held.n, planned: span, now, settings, includePending: true });
+  const problems = failing(evaluateSignup(ctx)).filter((c) => c.check !== "state");
+  const override = overrideReason?.trim();
+  if (problems.length > 0 && !override) throw new RuleViolation(problems);
 
-  const [after] = await tx.update(assignments).set({ status: "signed_up", updatedAt: now, ...(fixed ? { plannedStartAt: job.startAt, plannedEndAt: job.endAt } : {}) }).where(eq(assignments.id, assignmentId)).returning();
-  await recordAudit(tx, { actor, action: NO_SHOW_UNDO_ACTION, entityType: "assignment", entityId: assignmentId, before, after, reason: why });
+  const [after] = await tx
+    .update(assignments)
+    .set({
+      status: "signed_up",
+      updatedAt: now,
+      ...(fixed ? { plannedStartAt: job.startAt, plannedEndAt: job.endAt } : {}),
+      ...(problems.length > 0 ? { overrideReason: override } : {}),
+    })
+    .where(eq(assignments.id, assignmentId))
+    .returning();
+  await recordAudit(tx, {
+    actor,
+    action: NO_SHOW_UNDO_ACTION,
+    entityType: "assignment",
+    entityId: assignmentId,
+    before,
+    // As for Assign, an override names every rule it went past in the engine's own words.
+    after: problems.length > 0 ? { ...after, overridden: problems.map((c) => ({ check: c.check, message: c.message })) } : after,
+    reason: why,
+  });
   // Offered only when it is in Ready to bill now (ended, and not written off, canceled or locked by a payment hold);
   // before the end the ready alert still comes at the end.
   const billNow = (await loadUnbilled(tx, before.userId, now)).some((u) => u.assignmentId === assignmentId) ? " You can bill it now." : "";

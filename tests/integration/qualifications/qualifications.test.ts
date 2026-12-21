@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
-import { waitForLockWaits } from "../../setup/lock-wait";
+import { outcomeWhileLocked, waitForLockWaits } from "../../setup/lock-wait";
 import { useTestDb } from "../../setup/test-db";
 import { makeUser } from "../users/helpers";
 import { auditLog, qualificationRequests, qualifications, userQualifications } from "@/db/schema";
@@ -52,6 +52,20 @@ describe("qualifications", () => {
     k9 = q.find((x) => x.name === "K9")!.id;
     motors = q.find((x) => x.name === "Motors")!.id;
     src = q.find((x) => x.name === "School Resource Deputy")!.id;
+  });
+
+  test("two requests for a flag at once: one is saved, the other is told one is already pending", async () => {
+    const who = (await makeUser(get().db, "personnel", "flag-race@example.test")).actor;
+    let second: unknown;
+    const outcome = await outcomeWhileLocked(
+      get().db,
+      (tx) => requestQualification(who, tx, k9),
+      () => run((tx) => requestQualification(who, tx, k9)).catch((e: unknown) => { second = e; }),
+    );
+    expect(outcome).toBe("waited");
+    expect(second).toBeInstanceOf(ValidationError);
+    expect((second as Error).message).toBe("You already have a pending request for this qualification.");
+    expect(await run((tx) => listMyQualificationRequests(who, tx))).toHaveLength(1);
   });
 
   test("request, pending list, approval grants and writes both audit rows", async () => {

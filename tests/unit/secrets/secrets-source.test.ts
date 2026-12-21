@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, test } from "vitest";
 import { awsSource, type GetSecretValue } from "@/lib/secrets-source/aws";
-import { OLD_FILE_KEY, SECRET_NAMES, type Env, type SecretSource } from "@/lib/secrets-source/common";
+import { OLD_NAMES, SECRET_NAMES, type Env, type Rotation, type SecretSource } from "@/lib/secrets-source/common";
 import { envSource } from "@/lib/secrets-source/env";
 import { infisicalSource, type FetchLike } from "@/lib/secrets-source/infisical";
 import { exportLines, resolveSecrets, SecretSourceError, secretNames, shellQuote, SOURCES, sourceName } from "@/lib/secrets-source";
@@ -30,8 +30,8 @@ describe("source selection", () => {
     await expect(resolveSecrets({ ...BASE, SECRETS_SOURCE: "toString" }, "web")).rejects.toThrow(SecretSourceError);
   });
 
-  test("the chosen source is the one loaded, and the rotation also asks for the old key", async () => {
-    const asked: Array<{ names: readonly string[]; rotation: boolean }> = [];
+  test("the chosen source is the one loaded, and each rotation also asks for its own old key only", async () => {
+    const asked: Array<{ names: readonly string[]; rotation: Rotation | null }> = [];
     const spy: SecretSource = {
       load: ({ names, rotation }) => {
         asked.push({ names, rotation });
@@ -40,9 +40,11 @@ describe("source selection", () => {
     };
     await resolveSecrets({ ...BASE, SECRETS_SOURCE: "spy" }, "web", { spy: () => spy });
     await resolveSecrets({ ...BASE, FILE_MASTER_KEY_OLD: "old", SECRETS_SOURCE: "spy" }, "rotate-file-key", { spy: () => spy });
+    await resolveSecrets({ ...BASE, SECRETS_KEY_OLD: "old", SECRETS_SOURCE: "spy" }, "rotate-secrets-key", { spy: () => spy });
     expect(asked).toEqual([
-      { names: [...SECRET_NAMES], rotation: false },
-      { names: [...SECRET_NAMES, OLD_FILE_KEY], rotation: true },
+      { names: [...SECRET_NAMES], rotation: null },
+      { names: [...SECRET_NAMES, "FILE_MASTER_KEY_OLD"], rotation: "FILE_MASTER_KEY" },
+      { names: [...SECRET_NAMES, "SECRETS_KEY_OLD"], rotation: "SECRETS_KEY" },
     ]);
   });
 });
@@ -62,6 +64,9 @@ describe("precedence", () => {
     await expect(resolveSecrets({ ...BASE, SECRETS_SOURCE: "test" }, "rotate-file-key", sources)).rejects.toThrow(
       "FILE_MASTER_KEY_OLD is not in the source or the environment.",
     );
+    await expect(resolveSecrets({ ...BASE, FILE_MASTER_KEY_OLD: "old", SECRETS_SOURCE: "test" }, "rotate-secrets-key", sources)).rejects.toThrow(
+      "SECRETS_KEY_OLD is not in the source or the environment.",
+    );
   });
 
   test("a value with a NUL character is refused by name", async () => {
@@ -77,7 +82,7 @@ describe("env source and <NAME>_FILE", () => {
     throw Object.assign(new Error(`ENOENT: no such file, open '${path}'`), { code: "ENOENT" });
   };
   // Through a promise, as resolveSecrets calls it, so a refusal is a rejection.
-  const load = async (env: Env, names = [...SECRET_NAMES]) => await envSource(reader).load({ env, names, rotation: false });
+  const load = async (env: Env, names = [...SECRET_NAMES]) => await envSource(reader).load({ env, names, rotation: null });
 
   test("reads NAME from the file NAME_FILE names, dropping one line break at the end", async () => {
     expect(await load({ FILE_MASTER_KEY_FILE: "/run/secrets/key", BETTER_AUTH_SECRET_FILE: " /run/secrets/crlf ", SECRETS_KEY: "kept" })).toEqual({
@@ -101,8 +106,10 @@ describe("env source and <NAME>_FILE", () => {
   });
 
   test("the rotation's old key may come from a file too", async () => {
-    const values = await envSource(reader).load({ env: { FILE_MASTER_KEY_OLD_FILE: "/run/secrets/key" }, names: secretNames(true), rotation: true });
+    const values = await envSource(reader).load({ env: { FILE_MASTER_KEY_OLD_FILE: "/run/secrets/key" }, names: secretNames("FILE_MASTER_KEY"), rotation: "FILE_MASTER_KEY" });
     expect(values).toEqual({ FILE_MASTER_KEY_OLD: "file-key" });
+    const secrets = await envSource(reader).load({ env: { SECRETS_KEY_OLD_FILE: "/run/secrets/key" }, names: secretNames("SECRETS_KEY"), rotation: "SECRETS_KEY" });
+    expect(secrets).toEqual({ SECRETS_KEY_OLD: "file-key" });
   });
 });
 
@@ -133,7 +140,7 @@ describe("shell quoting", () => {
   test("docker-entrypoint.sh checks <NAME>_FILE for exactly these names", () => {
     const entry = readFileSync("scripts/docker-entrypoint.sh", "utf8");
     const listed = /grep -Eq '\^\(([A-Z0-9_|]+)\)_FILE='/.exec(entry)?.[1].split("|") ?? [];
-    const names = secretNames(true);
+    const names = [...SECRET_NAMES, ...OLD_NAMES];
     listed.sort((a, b) => a.localeCompare(b));
     names.sort((a, b) => a.localeCompare(b));
     expect(listed).toEqual(names);
@@ -157,38 +164,49 @@ describe("aws source", () => {
 
   test("reads the AWSCURRENT JSON object and keeps only the secret names", async () => {
     const { calls, client } = stages({ AWSCURRENT: current });
-    expect(await awsSource(client).load({ env: ENV, names: secretNames(false), rotation: false })).toEqual({ FILE_MASTER_KEY: "new-key", SECRETS_KEY: "s" });
+    expect(await awsSource(client).load({ env: ENV, names: secretNames(null), rotation: null })).toEqual({ FILE_MASTER_KEY: "new-key", SECRETS_KEY: "s" });
     expect(calls).toEqual([{ SecretId: ENV.SECRETS_AWS_SECRET_ID, VersionStage: "AWSCURRENT" }]);
   });
 
   test("the rotation takes FILE_MASTER_KEY_OLD from the AWSPREVIOUS version", async () => {
     const { calls, client } = stages({ AWSCURRENT: current, AWSPREVIOUS: JSON.stringify({ FILE_MASTER_KEY: "old-key", SECRETS_KEY: "s" }) });
-    const values = await awsSource(client).load({ env: ENV, names: secretNames(true), rotation: true });
+    const values = await awsSource(client).load({ env: ENV, names: secretNames("FILE_MASTER_KEY"), rotation: "FILE_MASTER_KEY" });
     expect(values).toEqual({ FILE_MASTER_KEY: "new-key", SECRETS_KEY: "s", FILE_MASTER_KEY_OLD: "old-key" });
     expect(calls.map((c) => c.VersionStage)).toEqual(["AWSCURRENT", "AWSPREVIOUS"]);
   });
 
+  test("the secrets key change takes SECRETS_KEY_OLD from AWSPREVIOUS's SECRETS_KEY, and no file key from it", async () => {
+    const previous = JSON.stringify({ FILE_MASTER_KEY: "old-file", SECRETS_KEY: "old-s" });
+    const { client } = stages({ AWSCURRENT: current, AWSPREVIOUS: previous });
+    const values = await awsSource(client).load({ env: ENV, names: secretNames("SECRETS_KEY"), rotation: "SECRETS_KEY" });
+    expect(values).toEqual({ FILE_MASTER_KEY: "new-key", SECRETS_KEY: "s", SECRETS_KEY_OLD: "old-s" });
+    const noKey = stages({ AWSCURRENT: current, AWSPREVIOUS: JSON.stringify({ FILE_MASTER_KEY: "old-file" }) });
+    await expect(awsSource(noKey.client).load({ env: ENV, names: secretNames("SECRETS_KEY"), rotation: "SECRETS_KEY" })).rejects.toThrow(
+      "The AWSPREVIOUS version of the secret has no SECRETS_KEY.",
+    );
+  });
+
   test("a rotation without an AWSPREVIOUS version, or one without FILE_MASTER_KEY, says what to do", async () => {
     const none = stages({ AWSCURRENT: current, AWSPREVIOUS: awsError("ResourceNotFoundException", "not found") });
-    await expect(awsSource(none.client).load({ env: ENV, names: secretNames(true), rotation: true })).rejects.toThrow(
+    await expect(awsSource(none.client).load({ env: ENV, names: secretNames("FILE_MASTER_KEY"), rotation: "FILE_MASTER_KEY" })).rejects.toThrow(
       "has no AWSPREVIOUS version. Store the new key as a new version of the secret first",
     );
     const noKey = stages({ AWSCURRENT: current, AWSPREVIOUS: "{}" });
-    await expect(awsSource(noKey.client).load({ env: ENV, names: secretNames(true), rotation: true })).rejects.toThrow(
+    await expect(awsSource(noKey.client).load({ env: ENV, names: secretNames("FILE_MASTER_KEY"), rotation: "FILE_MASTER_KEY" })).rejects.toThrow(
       "The AWSPREVIOUS version of the secret has no FILE_MASTER_KEY.",
     );
   });
 
   test("needs the secret id and a region; AWS_REGION is the fallback", async () => {
     const { client } = stages({ AWSCURRENT: current });
-    const load = (env: Env) => awsSource(client).load({ env, names: secretNames(false), rotation: false });
+    const load = (env: Env) => awsSource(client).load({ env, names: secretNames(null), rotation: null });
     await expect(load({ SECRETS_AWS_REGION: "us-east-1" })).rejects.toThrow("Set SECRETS_AWS_SECRET_ID.");
     await expect(load({ SECRETS_AWS_SECRET_ID: "s90" })).rejects.toThrow("Set SECRETS_AWS_REGION (or AWS_REGION) to the secret's region.");
     expect(await load({ SECRETS_AWS_SECRET_ID: "s90", AWS_REGION: "us-west-2" })).toHaveProperty("FILE_MASTER_KEY", "new-key");
   });
 
   test("bad JSON, a non-object and a non-string value are refused without quoting the secret", async () => {
-    const load = (text: string | undefined) => awsSource(stages({ AWSCURRENT: text }).client).load({ env: ENV, names: secretNames(false), rotation: false });
+    const load = (text: string | undefined) => awsSource(stages({ AWSCURRENT: text }).client).load({ env: ENV, names: secretNames(null), rotation: null });
     const notJson = load("FILE_MASTER_KEY=supersecretvalue");
     await expect(notJson).rejects.toThrow("is not a JSON object of NAME: value.");
     await expect(notJson).rejects.not.toThrow(/supersecretvalue/);
@@ -199,7 +217,7 @@ describe("aws source", () => {
 
   test("an AWS error names the stage, the secret and the AWS error", async () => {
     const { client } = stages({ AWSCURRENT: awsError("AccessDeniedException", "not authorized to perform secretsmanager:GetSecretValue") });
-    await expect(awsSource(client).load({ env: ENV, names: secretNames(false), rotation: false })).rejects.toThrow(
+    await expect(awsSource(client).load({ env: ENV, names: secretNames(null), rotation: null })).rejects.toThrow(
       `Reading the AWSCURRENT version of ${ENV.SECRETS_AWS_SECRET_ID} failed: AccessDeniedException: not authorized to perform secretsmanager:GetSecretValue`,
     );
   });
@@ -223,7 +241,7 @@ describe("infisical source", () => {
     };
     return { calls, impl };
   };
-  const load = (impl: FetchLike, env: Env = ENV, rotation = false) => infisicalSource(impl).load({ env, names: secretNames(rotation), rotation });
+  const load = (impl: FetchLike, env: Env = ENV, rotation: Rotation | null = null) => infisicalSource(impl).load({ env, names: secretNames(rotation), rotation });
 
   test("logs in with the machine identity, then reads the folder's secrets with the token", async () => {
     const { calls, impl } = fake([
@@ -255,7 +273,7 @@ describe("infisical source", () => {
 
   test("defaults to Infisical Cloud and the root folder; the rotation reads FILE_MASTER_KEY_OLD by its own name", async () => {
     const { calls, impl } = fake([json({ accessToken: "t" }), json({ secrets: [{ secretKey: "FILE_MASTER_KEY_OLD", secretValue: "old" }] })]);
-    expect(await load(impl, ENV, true)).toEqual({ FILE_MASTER_KEY_OLD: "old" });
+    expect(await load(impl, ENV, "FILE_MASTER_KEY")).toEqual({ FILE_MASTER_KEY_OLD: "old" });
     expect(calls[0].url).toBe("https://app.infisical.com/api/v1/auth/universal-auth/login");
     expect(new URL(calls[1].url).searchParams.get("secretPath")).toBe("/");
   });
@@ -286,7 +304,7 @@ describe("infisical source answers", () => {
     ];
     const impl: FetchLike = () => Promise.resolve(answers.shift()!);
     const env = { INFISICAL_CLIENT_ID: "i", INFISICAL_CLIENT_SECRET: "c", INFISICAL_PROJECT_ID: "p", INFISICAL_ENVIRONMENT: "prod" };
-    expect(await infisicalSource(impl).load({ env, names: secretNames(false), rotation: false })).toEqual({ SECRETS_KEY: "s" });
+    expect(await infisicalSource(impl).load({ env, names: secretNames(null), rotation: null })).toEqual({ SECRETS_KEY: "s" });
   });
 });
 

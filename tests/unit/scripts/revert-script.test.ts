@@ -213,13 +213,14 @@ describe("scripts/revert.sh", () => {
     }
   });
 
-  test("a restore that fails starts the site again on the current version and changes nothing", () => {
+  test("a restore that fails changes nothing and leaves web and worker stopped, with how to start them", () => {
     updated();
     const before = read("var/last-update");
     const r = revert(["--yes", "--key", key], "", { FAKE_DOCKER_FAIL_ON: "pg_restore" });
     expect(r.code).not.toBe(0);
     expect(r.out).toContain("still on 1.2.0");
-    expect(calls()).toContain("compose start web worker");
+    expect(r.out).toContain("docker compose up -d --force-recreate web worker");
+    expect(calls()).not.toContain("compose start web worker");
     expect(log()).not.toContain("RENAME");
     expect(read("src/app/kept/page.tsx")).toBe("new body\n");
     expect(read("var/last-update")).toBe(before);

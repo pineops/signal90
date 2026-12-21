@@ -9,6 +9,7 @@ import type { Actor } from "@/domain/actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
 import { signUp } from "@/domain/assignments/signup";
 import { createInvoice } from "@/domain/invoices/invoices";
+import { updateSettings } from "@/domain/settings/settings";
 import { cancelSeries, seriesCancelTargets } from "@/domain/jobs/series-cancel";
 
 /**
@@ -86,6 +87,26 @@ describe("canceling a series from one detail on", () => {
 
     const stranger: Actor = { ...(await makeUser(get().db, "vendor", "sc3-other@example.test")).actor, vendorId: f.otherVendorId };
     await expect(f.run((tx) => seriesCancelTargets(stranger, tx, b.job.id, now))).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  test("a vendor manager's date that would pay them becomes a request; the date they are not on is canceled", async () => {
+    const { f, b, c } = await series("sc9");
+    const admin = (await makeUser(get().db, "admin", "sc9-admin@example.test")).actor;
+    const manager: Actor = { ...(await f.person()), managedVendorIds: [f.vendorId] };
+    const now = new Date(b.job.startAt.getTime() - 36 * HOUR);
+    await f.run((tx) => updateSettings(admin, tx, { lateVendorCancelHours: 72 }));
+    try {
+      await f.run((tx) => signUp(manager, tx, b.positionId, { warningVersion: 1, now: new Date(b.job.startAt.getTime() - 96 * HOUR) }));
+      const t = await f.run((tx) => seriesCancelTargets(manager, tx, b.job.id, now));
+      expect(t.map((x) => x.request)).toEqual([true, false]);
+      expect(await f.run((tx) => cancelSeries(manager, tx, b.job.id, { jobIds: [b.job.id, c.job.id], reason: "Team folded" }, now))).toEqual({ canceled: 1, requested: 1 });
+      expect((await stateOf(b.job.id)).s).toBe("scheduled");
+      expect((await stateOf(c.job.id)).s).toBe("canceled");
+      const [again] = await f.run((tx) => seriesCancelTargets(manager, tx, b.job.id, now));
+      expect(again).toMatchObject({ blocked: "A cancellation is already waiting for the coordinators.", request: false });
+    } finally {
+      await f.run((tx) => updateSettings(admin, tx, { lateVendorCancelHours: 24 }));
+    }
   });
 
   test("a vendor manager's dates inside the cutoff become requests, paid as the vendor's cancel; confidential dates stay hidden", async () => {

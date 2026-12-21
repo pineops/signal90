@@ -93,10 +93,40 @@ describe("schedule conflicts on time edits", () => {
     expect(shown).toBeInstanceOf(ScheduleConflictError);
     const conflictOverride = { reason: "Covering both", fingerprint: shown.fingerprints[a.id] };
     await expect(f.run((tx) => updateJob(own, tx, a.id, { ...move, conflictOverride }, "one"))).rejects.toThrow(
-      "A coordinator or another assistant coordinator overrides a conflict on your own sign-up.",
+      "A coordinator, another assistant coordinator or a manager of this vendor overrides a conflict on your own sign-up.",
     );
     expect((await get().db.select().from(jobs).where(eq(jobs.id, a.id)))[0].endAt).toEqual(a.endAt);
     await f.run((tx) => updateJob(other, tx, a.id, { ...move, conflictOverride }, "one"));
+    expect((await get().db.select().from(jobs).where(eq(jobs.id, a.id)))[0].endAt).toEqual(move.endAt);
+  });
+
+  // Owner decision 2026-12-18: a vendor manager is a deputy on their own record too.
+  test("a vendor manager cannot override a conflict on their own sign-up, one at a time or in bulk; another manager can", async () => {
+    const { f, p, a, b } = await twoDetails("sc12");
+    const own = { ...p, managedVendorIds: [f.vendorId] };
+    const other = { ...(await f.person()), managedVendorIds: [f.vendorId] };
+    const move = { endAt: new Date(b.startAt.getTime() + HOUR) };
+    const refusal = "A coordinator, an assistant coordinator or another manager of this vendor overrides a conflict on your own sign-up.";
+    const shown = (await f.run((tx) => updateJob(own, tx, a.id, move, "one")).catch((e: unknown) => e)) as ScheduleConflictError;
+    expect(shown).toBeInstanceOf(ScheduleConflictError);
+    const conflictOverride = { reason: "Covering both", fingerprint: shown.fingerprints[a.id] };
+    await expect(f.run((tx) => updateJob(own, tx, a.id, { ...move, conflictOverride }, "one"))).rejects.toThrow(refusal);
+    const [row] = await f.run((tx) => previewEdit(own, tx, [a.id], { endTime: "16:00" }));
+    await expect(
+      f.run((tx) => applyEdit(own, tx, [a.id], { endTime: "16:00", conflictOverride: { reason: "Covering both", fingerprints: { [a.id]: row.conflictFingerprint! } } })),
+    ).rejects.toThrow(refusal);
+    expect((await get().db.select().from(jobs).where(eq(jobs.id, a.id)))[0].endAt).toEqual(a.endAt);
+    await f.run((tx) => updateJob(other, tx, a.id, { ...move, conflictOverride }, "one"));
+    expect((await get().db.select().from(jobs).where(eq(jobs.id, a.id)))[0].endAt).toEqual(move.endAt);
+  });
+
+  test("a coordinator still overrides a conflict on their own sign-up", async () => {
+    const { f, p, a, b } = await twoDetails("sc13");
+    await get().db.update(users).set({ role: "coordinator" }).where(eq(users.id, p.userId));
+    const own = { ...p, role: "coordinator" as const };
+    const move = { endAt: new Date(b.startAt.getTime() + HOUR) };
+    const shown = (await f.run((tx) => updateJob(own, tx, a.id, move, "one")).catch((e: unknown) => e)) as ScheduleConflictError;
+    await f.run((tx) => updateJob(own, tx, a.id, { ...move, conflictOverride: { reason: "Covering both", fingerprint: shown.fingerprints[a.id] } }, "one"));
     expect((await get().db.select().from(jobs).where(eq(jobs.id, a.id)))[0].endAt).toEqual(move.endAt);
   });
 

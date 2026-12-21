@@ -274,7 +274,7 @@ export const routes = define({
   "POST /jobs/{id}/cancel": {
     tag: "Jobs",
     summary: "Cancel a detail",
-    description: "Late cancellation pay is decided by the server from who cancels and when. `cause` \"vendor\" records the vendor's own cancellation (coordinators and admins); a payment hold is read from the detail's lock, so \"vendor_hold\" changes nothing. `applyLateCancelPay` pays the people signed up on a locked detail whose hold came before the late window. A deputy who manages the vendor cancelling inside the vendor cutoff (`vendorCancelUntilHours`) gets a pending cancellation request back instead, for a coordinator to decide. Tell them apart by the record: a canceled detail has `state` \"canceled\"; a request has `status` \"pending\" and the detail stays on.",
+    description: "Late cancellation pay is decided by the server from who cancels and when. `cause` \"vendor\" records the vendor's own cancellation (coordinators and admins); a payment hold is read from the detail's lock, so \"vendor_hold\" changes nothing. `applyLateCancelPay` pays the people signed up on a locked detail whose hold came before the late window. A deputy who manages the vendor cancelling inside the vendor cutoff (`vendorCancelUntilHours`), or a detail they are signed up on when the cancel would pay late cancellation, gets a pending cancellation request back instead, for a coordinator to decide. Tell them apart by the record: a canceled detail has `state` \"canceled\"; a request has `status` \"pending\" and the detail stays on.",
     body: z.object({ reason: text, cause: z.enum(["vendor_hold", "vendor"]).optional(), applyLateCancelPay: z.boolean().optional() }),
     response: record("The detail, or the pending cancellation request."),
   },
@@ -386,6 +386,7 @@ export const routes = define({
   "GET /billing/history/export": {
     tag: "Billing",
     summary: "Billing history as CSV",
+    ownPages: true,
     query: z.object({ from: agencyDate("start").optional(), to: agencyDate("end").optional(), vendorId: text.optional(), payeeUserId: text.optional() }).loose(),
     response: file("text/csv", "The list."),
   },

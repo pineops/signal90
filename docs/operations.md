@@ -307,9 +307,10 @@ alerts queued but not yet sent (failed ones too, since they can be retried). The
 opens each of them with the old key and saves it again under the new one. It needs the old key as `SECRETS_KEY_OLD`
 and the new one as `SECRETS_KEY`, and they reach it the same way as for `FILE_MASTER_KEY` above.
 
-1. Make a fresh backup (database, files and the settings files).
-2. Make a new key: `openssl rand -base64 32`. Save it in the password manager next to the old one.
-3. Stop the web app and the worker, so nothing is saved or queued under the old key during the run.
+1. Stop the web app and the worker, so nothing is saved, queued or sent under the old key during the run.
+2. Make a fresh backup (database, files and the settings files) now that they are stopped, so a queued email or
+   alert restored from it is exactly what was waiting.
+3. Make a new key: `openssl rand -base64 32`. Save it in the password manager next to the old one.
 4. Give the rotation both keys:
    - **`env`**:
 
@@ -320,7 +321,9 @@ and the new one as `SECRETS_KEY`, and they reach it the same way as for `FILE_MA
          unset SECRETS_KEY_OLD SECRETS_KEY
 
      With Docker through `sudo`, write `sudo --preserve-env=SECRETS_KEY_OLD,SECRETS_KEY docker compose run ...`,
-     since `sudo` otherwise drops them.
+     since `sudo` otherwise drops them. If `app.env` reads the key from a file (`SECRETS_KEY_FILE`), add
+     `-e SECRETS_KEY_FILE=` to the run, so the two keys typed here are used, and in step 6 write the new key into
+     that file instead of `app.env`.
 
    - **`aws`**: store the new key as a new version of the same secret, changing only `SECRETS_KEY`, then run
      `docker compose run --rm -e ROLE=rotate-secrets-key migrate`. It reads `SECRETS_KEY_OLD` from `AWSPREVIOUS`'s
@@ -330,11 +333,19 @@ and the new one as `SECRETS_KEY`, and they reach it the same way as for `FILE_MA
      `docker compose run --rm -e ROLE=rotate-secrets-key migrate`.
 5. The rotation handles live and training. Each table is saved in one step, so if the run stops part way, running it
    again leaves the values already on the new key as they are. It prints how many moved, how many were already on the
-   new key and which could not be read with either key, by table and row only, never the value. A value it cannot
+   new key and which could not be read with either key, by table and row only, never the value. In training, which
+   is made-up data reset each night, a value it cannot read is cleared and listed instead. A live value it cannot
    read makes the run end with an error; enter that setting again in the app (an admin for the email or map keys,
-   the person for their calendar link) or restore it from the backup, and run it again.
+   the person for their calendar link) or restore it from the backup, and run it again. A queued email or alert
+   that the backup holds in the same unreadable form cannot be recovered: run again with
+   `-e ROTATE_DROP_UNREADABLE_QUEUE=yes` to remove only those, each listed by row. Nothing else is removed. If the
+   run stops for training, fix training and run it again with both keys: live values already moved are counted
+   as already on the new key.
 6. Make the new key the only one the app sees, as in step 6 above (`SECRETS_KEY` in `app.env`; nothing for `aws`;
-   delete `SECRETS_KEY_OLD` from Infisical). Keep the old key in the password manager: older backups still need it.
+   delete `SECRETS_KEY_OLD` from Infisical). Keep the old key in the password manager: older backups still need it,
+   and so does `scripts/revert.sh` for an update made before the change (put the old key back before running it;
+   if the revert stops before the restored database takes over, it leaves the web app and the worker stopped: put
+   the current key back, then run `docker compose up -d --force-recreate web worker`).
 7. Start the web app and the worker. Send a test email from Management, System, Email, and open a map to confirm.
 
 Values saved before 0.26.0 are read as they are and saved in the 0.26.0 format by the rotation. 0.25.1 and older

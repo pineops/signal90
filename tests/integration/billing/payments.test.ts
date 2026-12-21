@@ -373,6 +373,18 @@ describe("billing history", () => {
     expect(none.rows).toHaveLength(0);
   });
 
+  test("every export is audited with who it covers and how many rows, never the rows", async () => {
+    const logged = (userId: string) => get().db.select().from(auditLog).where(and(eq(auditLog.action, "report.export"), eq(auditLog.actorUserId, userId)));
+    const before = (await logged(person.userId)).length;
+    await get().db.transaction((t) => exportBillingCsv(person, t, {}));
+    const own = await logged(person.userId);
+    expect(own).toHaveLength(before + 1);
+    expect(own.at(-1)).toMatchObject({ entityType: "report", entityId: "billing_history", after: { name: "Billing history", format: "csv", from: null, to: null, vendorId: null, payeeUserId: person.userId, rows: 5 } });
+    const from = new Date("2035-01-01T00:00:00Z");
+    await get().db.transaction((t) => exportBillingCsv(coord, t, { vendorId: fx.otherVendorId, from }));
+    expect(await logged(coord.userId)).toMatchObject([{ after: { name: "Billing history", format: "csv", from: from.toISOString(), to: null, vendorId: fx.otherVendorId, payeeUserId: null, rows: 1 } }]);
+  });
+
   test("CSV has a header, one row per invoice, plain money and formula-safe cells", async () => {
     const csv = await get().db.transaction((t) => exportBillingCsv(person, t, {}));
     const lines = csv.trim().split("\r\n");

@@ -263,7 +263,8 @@ fetch_release() {
     else
       verify_checksum "$tarball" "$sumfile" "$source"
     fi
-    tar -xzf "$tarball" -C "$tmp/unpacked" || die "could not unpack $tarball"
+    # --no-same-owner: under sudo the files belong to root, never to an owner recorded in the tarball.
+    tar -xzf "$tarball" --no-same-owner -C "$tmp/unpacked" || die "could not unpack $tarball"
     # A code host's tarball has one top folder; use what is inside it.
     local entries=("$tmp/unpacked"/* "$tmp/unpacked"/.[!.]*)
     local found=()
@@ -282,7 +283,7 @@ fetch_release() {
       die "this clone has commits that are not on $UPSTREAM; move them elsewhere first"
     fi
     echo "Taking $UPSTREAM ($(git -C "$dir" rev-parse --short "$UPSTREAM"))"
-    git -C "$dir" archive "$UPSTREAM" | tar -x -C "$tmp/release"
+    git -C "$dir" archive "$UPSTREAM" | tar -x --no-same-owner -C "$tmp/release"
     RELEASE="$tmp/release"
   fi
   looks_like_app "$RELEASE" || die "${source:-$UPSTREAM} is not a Signal 90 release (no docker-compose.yml, Dockerfile and package.json); nothing was changed"

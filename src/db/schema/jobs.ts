@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, serial, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { pk, timestamps, tstz } from "./common";
 import { users } from "./users";
@@ -192,21 +193,29 @@ export const userQualifications = pgTable(
   (t) => [index("user_qualifications_user_idx").on(t.userId)],
 );
 
-export const qualificationRequests = pgTable("qualification_requests", {
-  id: pk(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => users.id),
-  qualificationId: text("qualification_id")
-    .notNull()
-    .references(() => qualifications.id),
-  note: text("note"),
-  status: qualificationRequestStatus("status").notNull().default("pending"),
-  decidedBy: text("decided_by").references(() => users.id),
-  decidedAt: tstz("decided_at"),
-  reason: text("reason"),
-  ...timestamps,
-});
+export const qualificationRequests = pgTable(
+  "qualification_requests",
+  {
+    id: pk(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    qualificationId: text("qualification_id")
+      .notNull()
+      .references(() => qualifications.id),
+    note: text("note"),
+    status: qualificationRequestStatus("status").notNull().default("pending"),
+    decidedBy: text("decided_by").references(() => users.id),
+    decidedAt: tstz("decided_at"),
+    reason: text("reason"),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("qualification_requests_pending_uq")
+      .on(t.userId, t.qualificationId)
+      .where(sql`${t.status} = 'pending'`),
+  ],
+);
 
 export const spotOffers = pgTable("spot_offers", {
   id: pk(),

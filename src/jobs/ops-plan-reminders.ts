@@ -7,6 +7,7 @@ import { emit } from "@/domain/notifications/notify";
 import { currentIcInfo, opsPlanDueAt, eligibleReviewers } from "@/domain/ops-plans/ops-plans";
 import { agencyDayKey } from "@/domain/time/agency-time";
 import { jobHrefById } from "@/domain/link-lookup";
+import { errorForLog } from "@/lib/log-error";
 
 /** Elapsed time, wider than 24 h so a 25-hour DST day between daily ticks cannot skip the alert; the marker prevents repeats. */
 const DUE_SOON_MS = 26 * 3_600_000;
@@ -16,7 +17,7 @@ async function guarded(what: string, fn: () => Promise<number>): Promise<number>
   try {
     return await fn();
   } catch (err) {
-    console.error(`Failed ${what}:`, err);
+    console.error(`Failed ${what}:`, errorForLog(err));
     return 0;
   }
 }

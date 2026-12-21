@@ -379,7 +379,9 @@ Check `docker compose logs migrate` and the site. If you run a staging copy, upd
 
 **Undoing an update.** If the new version does not work, `scripts/revert.sh` puts back the version that ran before
 the last update, with the database and files from the backup that update made first. Everything entered on the site
-since that backup is lost, so decide soon after the update. Put the backup's secret key back in
+since that backup is lost, so decide soon after the update. If `FILE_MASTER_KEY` or `SECRETS_KEY` was changed after
+that update, first put the key in use when the backup was made back in `app.env` (or the file or secret store it
+comes from): the restored database and files can be read only with it. Put the backup's secret key back in
 `/root/extra-duty-backup.key` from the password manager, as in section 7, step 2 (`sudo install -m 600`), then:
 
     cd /opt/extra-duty
@@ -392,8 +394,8 @@ since that backup is lost, so decide soon after the update. Put the backup's sec
   pull that fails changes nothing.
 - It stops `web` and `worker` and restores the backup into a new database, which then takes the live one's place.
   The database as it was is kept as `extra_duty_before_revert_<date>_<time>`; once the site is checked, drop it with
-  the command the script prints. Until that swap, a failure starts the site again on the new version and changes
-  nothing.
+  the command the script prints. Until that swap, a failure changes nothing and leaves `web` and `worker` stopped: put
+  back the current key if you changed it for the revert, then run `docker compose up -d --force-recreate web worker`.
 - It empties the training database, which the release step fills again with demo data, and puts the backup's files
   back. If either step fails, fix the cause and run `sudo scripts/revert.sh` again: it finishes without restoring the
   database a second time.
@@ -497,8 +499,8 @@ the W-9 and the error.
 emails and alerts. Change it for the same reasons, the same way:
 
     cd /opt/extra-duty
-    sudo scripts/backup.sh
     docker compose stop web worker
+    sudo scripts/backup.sh
     read -rsp 'Current SECRETS_KEY: ' SECRETS_KEY_OLD; export SECRETS_KEY_OLD
     read -rsp 'New SECRETS_KEY: ' SECRETS_KEY; export SECRETS_KEY
     docker compose run --rm -e ROLE=rotate-secrets-key -e SECRETS_KEY_OLD -e SECRETS_KEY migrate
@@ -507,7 +509,7 @@ emails and alerts. Change it for the same reasons, the same way:
 If you run Docker through `sudo`, write `sudo --preserve-env=SECRETS_KEY_OLD,SECRETS_KEY docker compose run ...`, since
 `sudo` otherwise drops them. It can be run again after an interruption. When it finishes with no errors, put the new
 key in `app.env` as `SECRETS_KEY`, save it in the password manager, keep the old one for older backups, and start
-again with `docker compose up -d`. If it lists a setting it could not read, enter that setting again in the app and
+again with `docker compose up -d`. With the key in a file (`SECRETS_KEY_FILE`), see operations.md. If it lists a setting it could not read, enter that setting again in the app and
 run it again. A queued email or alert cannot be entered again: restore it from the backup, as operations.md
 "Rotating SECRETS_KEY" describes, and run it again.
 With the secrets in AWS Secrets Manager or Infisical, follow operations.md, "Rotating SECRETS_KEY".
