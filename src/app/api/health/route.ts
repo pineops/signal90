@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { dbFor, trainingConfigured, type DataMode } from "@/db/client";
 import { appEnvFromProcess } from "@/lib/env";
+import { getRequestContext } from "@/domain/auth/session";
 
 export const dynamic = "force-dynamic";
 
@@ -34,16 +35,30 @@ async function trainingStatus(): Promise<"ok" | "down" | "off"> {
   return (await check("training")).database === "ok" ? "ok" : "down";
 }
 
+/** Whether the request comes from a signed-in coordinator or admin (their real role, in training mode too). */
+async function staff(req: Request): Promise<boolean> {
+  if (!req.headers.get("cookie")) return false;
+  try {
+    const ctx = await withTimeout(getRequestContext(req.headers));
+    return ctx !== null && (ctx.user.role === "coordinator" || ctx.user.role === "admin");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * For the container health check and uptime monitors: 200 when the live database and the queue answer, 503
- * otherwise. Public, and it never shows error details. The training database is reported but never fails the check.
+ * otherwise. Public, and it never shows error details. Signed out it shows only that; a staging site also says it is
+ * staging, so screenshot tools can tell demo data from a live site. A signed-in coordinator or admin also sees the app
+ * mode and the training database, which is reported but never fails the check (owner decision 2026-12-21).
  */
-export async function GET(): Promise<Response> {
+export async function GET(req: Request): Promise<Response> {
   const live = await check("live");
-  const training = await trainingStatus();
   const ok = live.database === "ok" && live.queue === "ok";
+  const appEnv = appEnvFromProcess();
+  const details = ok && (await staff(req)) ? { appEnv, ...live, training: await trainingStatus() } : { ...(appEnv === "staging" ? { appEnv } : {}), ...live };
   return Response.json(
-    { status: ok ? "ok" : "unavailable", appEnv: appEnvFromProcess(), ...live, training },
+    { status: ok ? "ok" : "unavailable", ...details },
     { status: ok ? 200 : 503, headers: { "cache-control": "no-store" } },
   );
 }

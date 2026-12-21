@@ -14,5 +14,5 @@ export function captureRefusal(t: CaptureTarget): string | null {
   if (t.appEnv === "staging") return null;
   if (t.appEnv === "production" && t.trainingBanner) return null;
   if (t.appEnv === "production") return "Refusing to capture: this is a live site and the page is not in training mode. Use staging, or switch to training first.";
-  return "Refusing to capture: the site did not say it is staging (GET /api/health has no appEnv).";
+  return "Refusing to capture: the site did not say it is staging (GET /api/health has no appEnv). For a live site, set CAPTURE_SESSION_COOKIE to a coordinator's or admin's session.";
 }

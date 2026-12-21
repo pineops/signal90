@@ -23,9 +23,10 @@ export type Access =
   | { source: "staging"; baseURL: string; databaseURL: string; secret: string }
   | { source: "training"; baseURL: string; cookie: string };
 
-export async function siteAppEnv(baseURL: string): Promise<string | undefined> {
+/** The app mode the site reports: a staging site says so to anyone; a live site only to a signed-in coordinator or admin (`cookie`). */
+export async function siteAppEnv(baseURL: string, cookie?: string): Promise<string | undefined> {
   try {
-    const res = await fetch(`${baseURL}/api/health`, { signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(`${baseURL}/api/health`, { signal: AbortSignal.timeout(10_000), ...(cookie ? { headers: { cookie: `${COOKIE}=${cookie}` } } : {}) });
     const body = (await res.json()) as { appEnv?: unknown };
     return typeof body.appEnv === "string" ? body.appEnv : undefined;
   } catch {
@@ -38,7 +39,7 @@ export class Refused extends Error {}
 /** Settles how to reach demo data, or refuses before anything is opened. */
 export async function resolveAccess(env: NodeJS.ProcessEnv): Promise<Access> {
   const baseURL = (env.CAPTURE_BASE_URL ?? "http://localhost:3220").replace(/\/$/, "");
-  const appEnv = await siteAppEnv(baseURL);
+  const appEnv = await siteAppEnv(baseURL, env.CAPTURE_SESSION_COOKIE);
   if (appEnv === "staging") {
     if (!env.CAPTURE_DATABASE_URL || !env.BETTER_AUTH_SECRET) throw new Error("Staging capture needs CAPTURE_DATABASE_URL and BETTER_AUTH_SECRET (the staging site's own).");
     const db = new Client({ connectionString: env.CAPTURE_DATABASE_URL });
@@ -127,7 +128,7 @@ export async function contextFor(browser: Browser, access: Access, role: Practic
 
 /** Throws Refused unless this page may be captured (staging, or the training banner is showing). */
 export async function assertCapturable(page: Page, access: Access): Promise<void> {
-  const appEnv = await siteAppEnv(access.baseURL);
+  const appEnv = await siteAppEnv(access.baseURL, access.source === "training" ? access.cookie : undefined);
   const trainingBanner = (await banner(page).count()) > 0 && (await banner(page).first().isVisible());
   const refusal = captureRefusal({ appEnv, trainingBanner });
   if (refusal) throw new Refused(refusal);

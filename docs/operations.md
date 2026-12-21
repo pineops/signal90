@@ -74,9 +74,10 @@ between them. Run one worker.
 
 ### Health check
 
-`GET /api/health` answers 200 with `{"status":"ok","appEnv":...,"database":"ok","queue":"ok","training":...}`
-when the live database and the queue answer, and 503 when they do not. `training` is `ok`, `down` or `off`; a
-training problem never fails the check. It never shows error details.
+`GET /api/health` answers 200 with `{"status":"ok","database":"ok","queue":"ok"}` when the live database and
+the queue answer, and 503 when they do not. It never shows error details. A staging site also gives
+`"appEnv":"staging"`. Signed in as a coordinator or admin, it also gives `appEnv` and `training` (`ok`, `down` or
+`off`); a training problem never fails the check.
 
 ## Environment variables
 
