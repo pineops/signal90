@@ -124,6 +124,9 @@ const jobBody = z
   .partial()
   .loose();
 
+/** Create anyway when a live detail already has the same vendor, place, start and end. */
+const allowDuplicate = z.boolean().optional().meta({ description: "Create the detail even when a live one has the same vendor, place, start and end." });
+
 /** A payment: a date-only paid date is agency midnight, so cash-basis year boundaries hold. */
 const payment = z.object({
   paymentMethodId: z.string().min(1, "Choose a payment method."),
@@ -254,12 +257,19 @@ export const routes = define({
       .loose(),
     response: list("A detail."),
   },
-  "POST /jobs": { tag: "Jobs", summary: "Create a detail", body: jobBody, response: record("The detail."), status: 201 },
+  "POST /jobs": {
+    tag: "Jobs",
+    summary: "Create a detail",
+    description: "A detail with the same vendor, place, start and end as one not canceled or declined is refused (409) as a duplicate, so a retried request makes one detail. Send `allowDuplicate: true` to create it anyway.",
+    body: jobBody.extend({ allowDuplicate }),
+    response: record("The detail."),
+    status: 201,
+  },
   "POST /jobs/series": {
     tag: "Jobs",
     summary: "Create a detail on several dates, as one series",
-    description: "The detail fields of `POST /jobs`, plus `dates` (agency days, YYYY-MM-DD, at most the form's limit). `startAt` and `endAt` give the wall-clock times used on every date. One detail per date, all in one new series, in date order; any failing date creates nothing and the message names it.",
-    body: jobBody.extend({ dates: z.array(text), startAt: text, endAt: text }),
+    description: "The detail fields of `POST /jobs`, plus `dates` (agency days, YYYY-MM-DD, at most the form's limit). `startAt` and `endAt` give the wall-clock times used on every date. One detail per date, all in one new series, in date order; any failing date creates nothing and the message names it. A date that repeats a live detail (same vendor, place, start and end) is refused as for `POST /jobs`, unless `allowDuplicate` is true.",
+    body: jobBody.extend({ dates: z.array(text), startAt: text, endAt: text, allowDuplicate }),
     response: list("A detail."),
     status: 201,
   },

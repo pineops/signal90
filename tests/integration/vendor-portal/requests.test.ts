@@ -200,6 +200,17 @@ describe("vendor portal", () => {
       expect(await auditActions(job.id)).toContain("job.create");
     });
 
+    test("sending the same request twice (a double click) makes one detail, and the second is refused by number (owner decision 2026-12-21)", async () => {
+      const same = baseInput({ title: "Double click", startAt: inHours(300), endAt: inHours(304) });
+      const [first] = await run((tx) => submitRequest(vendorUser, tx, same));
+      await expect(run((tx) => submitRequest(vendorUser, tx, same))).rejects.toMatchObject({
+        message: `Detail #${first.number} already has this vendor, place, start and end.`,
+        checks: [{ check: "job.duplicate", message: `Detail #${first.number} already has this vendor, place, start and end` }],
+      });
+      const made = await get().db.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.vendorId, fx.vendorId), eq(jobs.title, "Double click")));
+      expect(made).toHaveLength(1);
+    });
+
     test("a vendor request records that it came from a vendor request, with the address and device (owner decision 2026-12-06)", async () => {
       const info = { saveId: "save-vr", ipAddress: "198.51.100.4", userAgent: "Safari/17" };
       const [job] = await run((tx) => submitRequest(vendorUser, tx, baseInput(), new Date(), info));
@@ -314,7 +325,7 @@ describe("vendor portal", () => {
 
     test("documents for deputies are stored once each and attached to every date, not as contracts; only PDFs", async () => {
       const pdf = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.from("document ".repeat(20))]);
-      const base = new Date(Date.now() + 150 * HOUR);
+      const base = new Date(Date.now() + 400 * HOUR);
       const day = (n: number) => new Date(base.getTime() + n * 24 * HOUR).toISOString().slice(0, 10);
       const created = await run((tx) =>
         submitRequest(
@@ -396,7 +407,7 @@ describe("vendor portal", () => {
     });
 
     test("the coordinator's view of any date lists every date of the request with each vendor total, until it is decided", async () => {
-      const base = new Date(Date.now() + 150 * HOUR);
+      const base = new Date(Date.now() + 600 * HOUR);
       const d = (n: number) => new Date(base.getTime() + n * 24 * HOUR).toISOString().slice(0, 10);
       const start = agencyInstant(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), 9, 0);
       const end = agencyInstant(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), 13, 0);
@@ -413,7 +424,7 @@ describe("vendor portal", () => {
     });
 
     test("a per-date time change applies to that date only, and the notice rule checks it", async () => {
-      const base = new Date(Date.now() + 120 * HOUR);
+      const base = new Date(Date.now() + 800 * HOUR);
       const d = (n: number) => new Date(base.getTime() + n * 24 * HOUR).toISOString().slice(0, 10);
       const start = agencyInstant(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), 9, 0);
       const end = agencyInstant(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), 13, 0);

@@ -214,8 +214,8 @@ function opsDue(required: boolean, due: Date | null, startAt: Date, hours: numbe
   return due ?? new Date(startAt.getTime() - hours * 3_600_000);
 }
 
-export async function createJob(actor: Actor, tx: Tx, input: JobInput, source?: CreationSource): Promise<Job> {
-  return createJobInSeries(actor, tx, input, null, source ? { source } : {});
+export async function createJob(actor: Actor, tx: Tx, input: JobInput, source?: CreationSource, opts: { refuseDuplicate?: boolean } = {}): Promise<Job> {
+  return createJobInSeries(actor, tx, input, null, { ...(source ? { source } : {}), ...opts });
 }
 
 /** For vendor requests: the caller has authorized the actor, and the job starts `requested` for a coordinator's decision. */
@@ -248,7 +248,10 @@ async function refuseDuplicate(actor: Actor, tx: Tx, input: JobInput): Promise<v
     )
     .orderBy(asc(jobs.number))
     .limit(1);
-  if (same) throw new RuleViolation([{ check: "job.duplicate", ok: false, message: `Detail #${same.number} already has this vendor, place, start and end` }]);
+  if (!same) return;
+  const message = `Detail #${same.number} already has this vendor, place, start and end`;
+  // The message names the detail too, for a form that shows only the message (the vendor request form, API callers).
+  throw new RuleViolation([{ check: "job.duplicate", ok: false, message }], `${message}.`);
 }
 
 /** createJob's body, shared with bulk creation, which puts every job in one series. */

@@ -237,7 +237,8 @@ export async function submitRequest(actor: Actor, tx: Tx, input: VendorRequestIn
     flex: input.flex ?? null,
     safety: input.safety,
   };
-  const create = { authorized: true, state: "requested" as const, requestedByUserId: actor.userId, ...(info ? { source: { ...info, via: "vendor_request" as const } } : {}) };
+  // A double click or a retried submit is refused as a duplicate of the detail it already made (owner decision 2026-12-21).
+  const create = { authorized: true, state: "requested" as const, requestedByUserId: actor.userId, refuseDuplicate: true, ...(info ? { source: { ...info, via: "vendor_request" as const } } : {}) };
   const created = dates
     ? await createJobsOnDates(actor, tx, job, dates, input.overrides, { create })
     : [await createJobInSeries(actor, tx, job, null, create)];
