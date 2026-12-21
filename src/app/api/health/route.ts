@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
-import { dbFor, trainingConfigured, type DataMode } from "@/db/client";
+import { dbFor, liveDb, trainingConfigured, type DataMode } from "@/db/client";
 import { appEnvFromProcess } from "@/lib/env";
 import { isAgencyStaff } from "@/domain/auth/roles";
-import { getRequestContext } from "@/domain/auth/session";
+import { loadActiveActor } from "@/domain/auth/sign-in-policy";
+import { getAuth } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -36,12 +37,17 @@ async function trainingStatus(): Promise<"ok" | "down" | "off"> {
   return (await check("training")).database === "ok" ? "ok" : "down";
 }
 
-/** Whether the request comes from a signed-in coordinator or admin (their real role, in training mode too). */
+/**
+ * Whether the request comes from a signed-in coordinator or admin: their real role, read from the live database only,
+ * so a session in training mode still sees the training database reported as down when it is.
+ */
 async function staff(req: Request): Promise<boolean> {
   if (!req.headers.get("cookie")) return false;
   try {
-    const ctx = await withTimeout(getRequestContext(req.headers));
-    return ctx !== null && isAgencyStaff(ctx.user.role);
+    const session = await withTimeout((await getAuth()).api.getSession({ headers: req.headers }));
+    if (!session) return false;
+    const user = await withTimeout(liveDb.transaction((tx) => loadActiveActor(tx, session.user.id)));
+    return user !== null && isAgencyStaff(user.role);
   } catch {
     return false;
   }
