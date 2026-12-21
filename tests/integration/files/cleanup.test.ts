@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { waitForLockWaits } from "../../setup/lock-wait";
 import { setupFixture } from "../assignments/helpers";
@@ -20,6 +20,8 @@ import { readStoredFile, storeFile } from "@/domain/files/files";
 import { addDeputyDocument, attachContractToJob, removeDeputyDocument } from "@/domain/jobs/attachments";
 import { updateSettings } from "@/domain/settings/settings";
 import { addVendorDocument } from "@/domain/vendors/vendors";
+import { uploadW9For } from "@/domain/w9/w9";
+import { addAgreedOpsPlan } from "@/domain/ops-plans/ops-plans";
 
 const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.from("map body ".repeat(20))]);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64)]);
@@ -242,6 +244,42 @@ describe("stored files: list and delete (owner decision 2026-12-06)", () => {
     expect(await removalOf(key)).toBeUndefined();
   });
 
+
+  /** A storage whose removals fail, as when the server stops before the failed save cleans up after itself. */
+  const keepsObjects = () => {
+    const real = getStorage();
+    const put: string[] = [];
+    return { put, storage: { ...real, put: (key: string, body: Buffer, type: string) => (put.push(key), real.put(key, body, type)), remove: () => Promise.reject(new Error("stopped")) } };
+  };
+  /** Runs `save` while the database refuses new rows in `table`, so the upload's save fails after its object is written. */
+  async function withRefusedInsert(table: string, save: () => Promise<unknown>): Promise<void> {
+    const { db } = get();
+    await db.execute(sql.raw(`create or replace function test_refuse_insert() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`));
+    await db.execute(sql.raw(`create trigger test_refuse_insert before insert on ${table} for each row execute function test_refuse_insert()`));
+    try {
+      await expect(save()).rejects.toThrow();
+    } finally {
+      await db.execute(sql.raw(`drop trigger test_refuse_insert on ${table}`));
+      await db.execute(sql.raw(`drop function test_refuse_insert()`));
+    }
+  }
+
+  test.each(["an ops plan", "a W-9"])("%s upload whose save fails leaves no object for good, even if it cannot clean up itself (owner decision 2026-12-21)", async (kind) => {
+    const { put, storage } = keepsObjects();
+    if (kind === "a W-9") {
+      await withRefusedInsert("w9s", () => fx.run((tx) => uploadW9For(fx.coord, tx, deputy.userId, PDF, storage)));
+    } else {
+      const job = (await fx.mkJob()).job;
+      await get().db.update(jobs).set({ opsPlanRequired: true }).where(eq(jobs.id, job.id));
+      await withRefusedInsert("ops_plan_versions", () => fx.run((tx) => addAgreedOpsPlan(fx.coord, tx, job.id, pdf("plan.pdf"), "Agreed by phone", storage)));
+    }
+    expect(put).toHaveLength(1);
+    const [key] = put;
+    expect(await removalOf(key)).toMatchObject({ onlyIfOrphan: true });
+    await expect(getStorage().get(key)).resolves.toBeTruthy();
+    await sweepStorageRemovals(LATER());
+    await expect(getStorage().get(key)).rejects.toThrow();
+  });
   test("an upload that committed keeps its object, and its check is cleared", async () => {
     const kept = await fx.run((tx) => storeFile(fx.coord, tx, { kind: "attachment", ...pdf("kept.pdf") }, { only: "pdf" }));
     await sweepStorageRemovals(LATER());

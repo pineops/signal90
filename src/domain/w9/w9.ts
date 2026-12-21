@@ -7,6 +7,7 @@ import { assertCan } from "@/domain/auth/policy";
 import { assertNotOwnRecord } from "@/domain/auth/roles";
 import { NotFoundError, ValidationError } from "@/domain/errors";
 import { putFile, recordFile, type StoredObject } from "@/domain/files/files";
+import { holdUpload } from "@/domain/files/removals";
 import { emit } from "@/domain/notifications/notify";
 import { agencyDateParts, agencyDayKey } from "@/domain/time/agency-time";
 import { decryptFile, masterKeyFromEnv } from "@/lib/crypto/envelope";
@@ -134,7 +135,8 @@ export async function w9Person(tx: Tx, userId: string, hold: boolean): Promise<v
  */
 async function storeW9(actor: Actor, tx: Tx, userId: string, body: Buffer, storage: Storage = getStorage()): Promise<W9Row> {
   await w9Person(tx, userId, false);
-  const obj = await putFile({ kind: "w9", filename: "W-9.pdf", contentType: "application/pdf", body, ownerUserId: userId }, { only: "pdf" }, storage);
+  // The removal check holdUpload records clears the object if the server stops before this save or its cleanup ends.
+  const obj = await putFile({ kind: "w9", filename: "W-9.pdf", contentType: "application/pdf", body, ownerUserId: userId }, { only: "pdf", beforeWrite: (key) => holdUpload(tx, key) }, storage);
   try {
     return await saveW9(actor, tx, userId, obj);
   } catch (err) {
