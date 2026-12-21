@@ -23,22 +23,45 @@ export type Access =
   | { source: "staging"; baseURL: string; databaseURL: string; secret: string }
   | { source: "training"; baseURL: string; cookie: string };
 
-export async function siteAppEnv(baseURL: string): Promise<string | undefined> {
+/** The app mode the health check reports (undefined when it names none), or null when it could not be read. */
+async function probeAppEnv(baseURL: string, cookie?: string): Promise<string | undefined | null> {
   try {
-    const res = await fetch(`${baseURL}/api/health`, { signal: AbortSignal.timeout(10_000) });
-    const body = (await res.json()) as { appEnv?: unknown };
+    const res = await fetch(`${baseURL}/api/health`, { signal: AbortSignal.timeout(10_000), ...(cookie ? { headers: { cookie: `${COOKIE}=${cookie}` } } : {}) });
+    const body = (await res.json()) as { appEnv?: unknown } | null;
+    if (typeof body !== "object" || body === null) return null;
     return typeof body.appEnv === "string" ? body.appEnv : undefined;
   } catch {
-    return undefined;
+    return null;
   }
+}
+
+/** The app mode the site reports: a staging site says so to anyone; a live site only to a signed-in coordinator or admin (`cookie`). */
+export async function siteAppEnv(baseURL: string, cookie?: string): Promise<string | undefined> {
+  return (await probeAppEnv(baseURL, cookie)) ?? undefined;
 }
 
 export class Refused extends Error {}
 
+/** A session cookie goes only over HTTPS, or plain HTTP to this computer itself. */
+function assertSafeForCookie(baseURL: string): void {
+  const url = new URL(baseURL);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol === "https:" || (url.protocol === "http:" && local)) return;
+  throw new Refused(`Refusing to send CAPTURE_SESSION_COOKIE to ${url.origin}: use an https:// address.`);
+}
+
 /** Settles how to reach demo data, or refuses before anything is opened. */
 export async function resolveAccess(env: NodeJS.ProcessEnv): Promise<Access> {
   const baseURL = (env.CAPTURE_BASE_URL ?? "http://localhost:3220").replace(/\/$/, "");
-  const appEnv = await siteAppEnv(baseURL);
+  // Signed out first: a staging site says so to anyone, so the live session is never sent to it.
+  // A site that cannot be read is never sent the session: it might be staging.
+  const signedOut = await probeAppEnv(baseURL);
+  if (signedOut === null) throw new Refused(`Refusing to capture: the health check at ${baseURL} could not be read.`);
+  let appEnv = signedOut;
+  if (appEnv === undefined && env.CAPTURE_SESSION_COOKIE) {
+    assertSafeForCookie(baseURL);
+    appEnv = await siteAppEnv(baseURL, env.CAPTURE_SESSION_COOKIE);
+  }
   if (appEnv === "staging") {
     if (!env.CAPTURE_DATABASE_URL || !env.BETTER_AUTH_SECRET) throw new Error("Staging capture needs CAPTURE_DATABASE_URL and BETTER_AUTH_SECRET (the staging site's own).");
     const db = new Client({ connectionString: env.CAPTURE_DATABASE_URL });
@@ -52,7 +75,10 @@ export async function resolveAccess(env: NodeJS.ProcessEnv): Promise<Access> {
     }
     return { source: "staging", baseURL, databaseURL: env.CAPTURE_DATABASE_URL, secret: env.BETTER_AUTH_SECRET };
   }
-  if (appEnv === "production" && env.CAPTURE_SESSION_COOKIE) return { source: "training", baseURL, cookie: env.CAPTURE_SESSION_COOKIE };
+  if (appEnv === "production" && env.CAPTURE_SESSION_COOKIE) {
+    assertSafeForCookie(baseURL);
+    return { source: "training", baseURL, cookie: env.CAPTURE_SESSION_COOKIE };
+  }
   throw new Refused(captureRefusal({ appEnv, trainingBanner: false })!);
 }
 
@@ -127,7 +153,7 @@ export async function contextFor(browser: Browser, access: Access, role: Practic
 
 /** Throws Refused unless this page may be captured (staging, or the training banner is showing). */
 export async function assertCapturable(page: Page, access: Access): Promise<void> {
-  const appEnv = await siteAppEnv(access.baseURL);
+  const appEnv = await siteAppEnv(access.baseURL, access.source === "training" ? access.cookie : undefined);
   const trainingBanner = (await banner(page).count()) > 0 && (await banner(page).first().isVisible());
   const refusal = captureRefusal({ appEnv, trainingBanner });
   if (refusal) throw new Refused(refusal);

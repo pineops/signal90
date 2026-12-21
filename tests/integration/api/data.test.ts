@@ -82,6 +82,10 @@ describe("full data access", () => {
     expect(inactive.data.map((v) => v.name)).toEqual(["Paged Vendor 4"]);
     expect((await data("/api/v1/data/vendors?updatedSince=yesterday", "vendors")).status).toBe(400);
     expect((await data("/api/v1/data/vendors?notAColumn=1", "vendors")).status).toBe(400);
+    // Names every plain object has are not columns either.
+    for (const inherited of ["constructor", "toString", "hasOwnProperty"]) {
+      expect((await data(`/api/v1/data/vendors?${inherited}=1`, "vendors")).status, inherited).toBe(400);
+    }
   });
 
   test("secret columns never leave: no key hashes, token hashes, encrypted links or push keys", async () => {

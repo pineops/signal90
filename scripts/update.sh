@@ -13,8 +13,9 @@
 # In a git clone it takes the branch's upstream (git fetch); otherwise give the release tarball with --source. A
 # tarball must match the SHA-256 checksum published beside it (<tarball>.sha256, at the same address or in the same
 # folder) before it is unpacked; --no-checksum skips that, for a source that publishes none.
-# Kept as they are: .env, app.env, docker-compose.override.yml, the files folder (files/, or FILES_PATH when it is
-# inside the install), backups/, backup.sh, var/, .git and any *.local file.
+# Kept as they are: .env, app.env and copies of them (.env.bak, app.env.old), docker-compose.override.yml, the files
+# folder (files/, or FILES_PATH when it is inside the install), backups/, backup.sh, var/ (readable by root only), .git
+# and any *.local file.
 #
 # Before changing any file it backs up the database and files with scripts/backup.sh (as root, through sudo when
 # needed), as <backup folder>/pre-update-<date>-<time>.tar.age, and stops if that fails. It keeps the old release's
@@ -158,7 +159,9 @@ KEEP_EXACT=()
 is_kept() {
   local p=$1 d
   case "$p" in
-    .env | app.env | docker-compose.override.yml | backup.sh) return 0 ;;
+    # The examples ship with the release; any other copy of the settings (.env.bak, app.env.old) is the install's.
+    .env.example | app.env.example) return 1 ;;
+    .env | .env.* | app.env | app.env.* | docker-compose.override.yml | backup.sh) return 0 ;;
     .git | .git/* | files | files/* | backups | backups/* | var | var/*) return 0 ;;
     *.local | */*.local) return 0 ;;
     *) ;;
@@ -630,6 +633,8 @@ main() {
   local record="$dir/var/last-update" archive="$dir/var/previous-release.tar.gz" to_version
   to_version=$(package_version "$RELEASE")
   mkdir -p "$dir/var"
+  # Only root may read what var/ holds: the saved release and the record of the backup (owner decision 2026-12-21).
+  chmod 700 "$dir/var"
   if [[ -f "$record" && -f "$archive" ]] && grep -qx 'status=started' "$record"; then
     echo "The last update did not finish: its backup and the release before it stay the ones scripts/revert.sh puts back."
     write_record "$record" "$(record_field "$record" date)" "$(record_field "$record" from_version)" "$to_version" \
@@ -655,7 +660,7 @@ main() {
     fi
     # The install's own files (everything the update could replace or remove), packed like a release.
     list_files "$dir" | while IFS= read -r p; do is_kept "$p" || printf '%s\n' "$p"; done > "$tmp/previous-files"
-    tar -czf "$archive.part" -C "$dir" -T "$tmp/previous-files" || die "could not save the current release's files to $archive; nothing was changed"
+    (umask 077 && tar -czf "$archive.part" -C "$dir" -T "$tmp/previous-files") || die "could not save the current release's files to $archive; nothing was changed"
     mv -f "$archive.part" "$archive"
     echo "$(sha256_of "$archive")  previous-release.tar.gz" > "$archive.sha256"
     write_record "$record" "$(date +%Y-%m-%dT%H:%M:%S%z)" "$(package_version "$dir")" "$to_version" "$backup" started

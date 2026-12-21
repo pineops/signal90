@@ -9,6 +9,7 @@ import { getSettings } from "../settings/settings";
 import { getStorage } from "@/lib/storage";
 import type { Storage } from "@/lib/storage/storage";
 import { recordRemovals, type StoredObjectRef } from "./removals";
+import { readBody } from "./files";
 
 /**
  * Stored files that coordinators and admins may delete once they are no longer needed (owner decision 2026-12-06):
@@ -99,14 +100,14 @@ function lastUsedOf(uses: FileUse[], uploadedAt: Date): Date {
   return new Date(times.length ? Math.max(...times) : uploadedAt.getTime());
 }
 
-/** The files that may be listed: not W-9s, not encrypted, not deleted, not the agency logo in use. */
+/** The files that may be listed: not W-9s, not deleted, not the agency logo in use. */
 async function candidates(tx: Tx, only?: string[]) {
   const logoId = (await getSettings(tx)).agency.logoFileId ?? null;
   const rows = await tx
     .select({ f: files, uploadedBy: users.name })
     .from(files)
     .leftJoin(users, eq(users.id, files.ownerUserId))
-    .where(and(ne(files.kind, "w9"), eq(files.encrypted, false), isNull(files.deletedAt), only ? inArray(files.id, only) : undefined));
+    .where(and(ne(files.kind, "w9"), isNull(files.deletedAt), only ? inArray(files.id, only) : undefined));
   return rows.filter((r) => r.f.id !== logoId);
 }
 
@@ -142,12 +143,12 @@ export async function listStoredFiles(
 }
 
 /**
- * Coordinators and admins: one file the Files page may list, to open before deciding to delete it. A W-9, an
- * encrypted file, a deleted file and the agency logo in use are "not found", the same as on the list.
+ * Coordinators and admins: one file the Files page may list, to open before deciding to delete it. A W-9, a deleted
+ * file and the agency logo in use are "not found", the same as on the list.
  */
 export async function openListedFile(actor: Actor, tx: Tx, id: string, storage: Storage = getStorage()): Promise<{ filename: string; contentType: string; body: Buffer }> {
   const row = await listedFileRow(actor, tx, id);
-  return { filename: row.filename, contentType: row.contentType, body: await storage.get(row.storageKey) };
+  return { filename: row.filename, contentType: row.contentType, body: await readBody(row, storage) };
 }
 
 /** A listed file's name and type, without reading it: the page that shows a PDF in the app's viewer. Same rule as above. */

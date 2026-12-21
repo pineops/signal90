@@ -74,9 +74,10 @@ between them. Run one worker.
 
 ### Health check
 
-`GET /api/health` answers 200 with `{"status":"ok","appEnv":...,"database":"ok","queue":"ok","training":...}`
-when the live database and the queue answer, and 503 when they do not. `training` is `ok`, `down` or `off`; a
-training problem never fails the check. It never shows error details.
+`GET /api/health` answers 200 with `{"status":"ok","database":"ok","queue":"ok"}` when the live database and
+the queue answer, and 503 when they do not. It never shows error details. A staging site also gives
+`"appEnv":"staging"`. Signed in as a coordinator or admin, it also gives `appEnv` and `training` (`ok`, `down` or
+`off`); a training problem never fails the check.
 
 ## Environment variables
 
@@ -89,7 +90,7 @@ Compose's own secrets go in `.env` (copy `.env.example`). Never put real secrets
 | `DATABASE_URL` | Yes | The live PostgreSQL database. The release step uses the owner role; web and worker use the app role. |
 | `TRAINING_DATABASE_URL` | For training | The training database. Empty turns training mode off. |
 | `SECRETS_KEY` | Yes | Encrypts stored secrets (email passwords, API keys). Base64 of 32 random bytes. |
-| `FILE_MASTER_KEY` | Yes | Encrypts W-9 files. Base64 of 32 random bytes, different from `SECRETS_KEY`. Keep a copy offline: without it W-9s cannot be read. |
+| `FILE_MASTER_KEY` | Yes | Encrypts every stored file, W-9s included. Base64 of 32 random bytes, different from `SECRETS_KEY`. Keep a copy offline: without it no stored file can be read. |
 | `BETTER_AUTH_SECRET` | Yes | Signs sign-in sessions. At least 32 random characters. Changing it signs everyone out. |
 | `BETTER_AUTH_URL` | Yes | The public address people use, such as `https://extraduty.example.org`. Links in email use it. |
 | `APP_URL` | No | Overrides the address used in alert email links. |
@@ -162,7 +163,8 @@ Google places as people type. "Open in Maps" links do not change and need no key
      the server key.
 4. **A budget cap.** In Billing, set a budget with email alerts, and under each API's Quotas set a daily request
    limit, so a leaked key or unexpected use cannot run up a large bill. Address checks are cached for a day and
-   limited to 20 a minute per person; suggestions are asked for once the person has typed three characters and
+   limited to 20 a minute per person and 1,000 a day for the whole agency (past that, OpenStreetMap answers until
+   the day is up; restarting the app starts the count again, so Google's own quota is the firm limit); suggestions are asked for once the person has typed three characters and
    paused.
 5. **Pricing changes.** Google sets and changes its prices and free allowances. Check Google's Maps Platform pricing
    page before turning Google on, and again from time to time.
@@ -213,7 +215,7 @@ Back up three things, every night, and keep copies off the machine:
 
 1. **The live database**: `pg_dump --format=custom` of `DATABASE_URL`'s database.
 2. **The live file storage**: the `STORAGE_LOCAL_DIR` folder (under Docker Compose, `live` in the files folder;
-   copy it or `tar` it), or every object in the live bucket with S3. W-9s in it are encrypted.
+   copy it or `tar` it), or every object in the live bucket with S3. Every file in it is encrypted.
 3. **The `.env` and `app.env` files** (or `.env.local`), never in the backup folder: keep them in a password manager
    or a secrets store, apart from the backups. They hold `FILE_MASTER_KEY`, `SECRETS_KEY`, `BETTER_AUTH_SECRET`
    and the VAPID keys; without them the W-9 files and the saved secrets in a backup cannot be read. With
@@ -236,11 +238,16 @@ every day, which admins cannot turn off, unless its backup tool writes that file
 
 ## Restore
 
+With the Docker install, `scripts/restore.sh` does steps 1 to 3 and 5 (self-hosting.md, section 7). By hand:
+
 1. Stop the web app and the worker. Decrypt the backup into a private temporary folder with the key kept with the
    settings files.
-2. Restore the database dump into an empty database: `pg_restore --clean --if-exists --no-owner --role=<owner role>`
-   (or create a fresh database and restore into it).
-3. Put the files back with the same names: unpack or copy the backed-up folder into `STORAGE_LOCAL_DIR` (owned by
+2. Restore the database dump into a new, empty database, in one transaction that stops at the first error
+   (`pg_restore --no-owner --role=<owner role> --exit-on-error --single-transaction -d <new database>`). Only then
+   rename the live database aside and the new one into its place, and keep the old one until the site is checked.
+   Never restore with `--clean` over the live database: a damaged backup would drop it partway.
+3. Put the files back with the same names. First move any file the backup does not hold (one uploaded after it was
+   made) out of `STORAGE_LOCAL_DIR` to a private folder, then unpack or copy the backed-up folder into it (owned by
    the app's user), or copy the objects into the live bucket.
 4. Put the `.env` and `app.env` from the password manager in place. `FILE_MASTER_KEY` and `SECRETS_KEY` must be the
    ones the backup was made with, in `app.env` or in the secrets source. Delete the decrypted copy when the restore
@@ -252,7 +259,7 @@ Docker Compose commands for each step are in self-hosting.md.
 
 ## Rotating FILE_MASTER_KEY
 
-Rotate it when someone who had it leaves, or if it may have been exposed. Every W-9 has its own data key; rotation
+Rotate it when someone who had it leaves, or if it may have been exposed. Every stored file has its own data key; rotation
 re-wraps those keys with the new master key, so the files themselves are not re-encrypted. The rotation
 (`ROLE=rotate-file-key`) needs the old key as `FILE_MASTER_KEY_OLD` and the new one as `FILE_MASTER_KEY`; how they
 reach it depends on `SECRETS_SOURCE`.
@@ -371,7 +378,8 @@ commit and attaches it to the GitHub release with its SHA-256 checksum: `signal-
 (`UPDATE_SOURCE` in `.env`). `scripts/update.sh --source` checks a tarball against the `.sha256` beside it
 before unpacking and refuses a missing or wrong checksum; `--no-checksum` is only for a source that publishes none.
 
-Rolling back to an older image is safe only when the new version added no migrations; otherwise restore the backup
+Rolling back to an older image is safe only when the new version added no migrations and did not change how files
+are stored (0.27.0 encrypts every stored file, which an older version cannot read); otherwise restore the backup
 taken in step 2. With Docker Compose, `scripts/revert.sh` does both: it puts back the release before the last update
 and the backup `scripts/update.sh` made first (self-hosting.md, section 6, "Undoing an update"). Settings that
 exist only in the newer version are not kept: an older version drops them at its next settings save. Set them

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { GEOCODE_ANSWER_WITHIN_MS, googleKeyProblem, lookupAddress, resetGeocoder, type GeocodeProvider } from "@/domain/vendors/geocode";
+import { GEOCODE_ANSWER_WITHIN_MS, GEOCODE_GOOGLE_PER_DAY, googleKeyProblem, lookupAddress, resetGeocoder, type GeocodeProvider } from "@/domain/vendors/geocode";
 
 /**
  * The Google Geocoding adapter against mocked answers: never a real call. The key is made up and built at runtime.
@@ -112,5 +112,25 @@ describe("Google geocoding", () => {
     const t0 = Date.now();
     await Promise.all(["1 A St", "2 B St", "3 C St"].map((a) => lookupAddress(a, { provider: GOOGLE })));
     expect(Date.now() - t0).toBeLessThan(900);
+  });
+
+  test("past the agency's daily allowance, lookups go to OpenStreetMap instead, split across web processes, until a day has passed (owner decision 2026-12-21)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      resetGeocoder({ intervalMs: 0, processes: 2 });
+      fetchMock.mockImplementation((url: string) => Promise.resolve(new URL(url).host === "google.test" ? answer({ status: "OK", results: [result()] }) : answer(NOMINATIM)));
+      const googleCalls = () => fetchMock.mock.calls.filter(([url]) => new URL(url as string).host === "google.test").length;
+      const perProcess = GEOCODE_GOOGLE_PER_DAY / 2;
+      for (let i = 0; i < perProcess; i++) await lookupAddress(`${i} Daily St`, { provider: GOOGLE });
+      expect(googleCalls()).toBe(perProcess);
+      expect((await lookupAddress("Over Cap St", { provider: GOOGLE })).status).toBe("match");
+      expect(googleCalls()).toBe(perProcess);
+      expect(fetchMock.mock.calls.at(-1)![0]).toContain("nominatim.test");
+      vi.setSystemTime(Date.now() + 24 * 3_600_000 + 1000);
+      await lookupAddress("Next Day St", { provider: GOOGLE });
+      expect(googleCalls()).toBe(perProcess + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

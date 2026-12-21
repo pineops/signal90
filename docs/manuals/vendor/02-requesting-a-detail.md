@@ -25,6 +25,6 @@ If your account is on payment hold, the page shows "Requests are paused" instead
 
    ![Safety and attachments](../images/vendor/02-requesting-a-detail-4-phone.webp)
 
-10. Check the **Before you send** card, which lists your agency's rules, then choose **Send request**. With several dates it reads, for example, **Send request for 3 dates**. The new detail opens (the first one, if you sent several). It shows under **Waiting for approval** in **My details** until a coordinator decides.
+10. Check the **Before you send** card, which lists your agency's rules, then choose **Send request**. With several dates it reads, for example, **Send request for 3 dates**. The new detail opens (the first one, if you sent several). It shows under **Waiting for approval** in **My details** until a coordinator decides. If you already have a detail with the same location, start and end, nothing is sent and the message gives that detail's number.
 
 > Requests need some notice: at least 72 hours unless your agency set a different time. The **Before you send** card shows it. For anything sooner, call the coordinators.

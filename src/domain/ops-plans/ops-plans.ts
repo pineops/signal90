@@ -19,6 +19,7 @@ import { assertCan, can } from "@/domain/auth/policy";
 import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
 import { putFile, readStoredFile, recordFile, type FileRow, type StoredObject } from "@/domain/files/files";
+import { holdUpload } from "@/domain/files/removals";
 import { audienceFor } from "@/domain/notifications/audiences";
 import { emit } from "@/domain/notifications/notify";
 import { HIDDEN_FROM_PERSONNEL } from "@/domain/jobs/jobs";
@@ -178,7 +179,8 @@ async function storeAndSave(actor: Actor, tx: Tx, jobId: string, file: OpsPlanFi
   await assertMaySubmit(actor, tx, jobId, false);
   // Stored before the detail is held, so the hold covers only the quick save; removed again if the save fails
   // (owner decision 2026-12-01).
-  const obj = await putFile({ kind: "ops_plan", ...file }, { only: UPLOAD_TYPES }, storage);
+  // The removal check holdUpload records clears the object if the server stops before this save or its cleanup ends.
+  const obj = await putFile({ kind: "ops_plan", ...file }, { only: UPLOAD_TYPES, beforeWrite: (key) => holdUpload(tx, key) }, storage);
   try {
     return await saveSubmission(actor, tx, jobId, obj, now, agreedNote);
   } catch (err) {

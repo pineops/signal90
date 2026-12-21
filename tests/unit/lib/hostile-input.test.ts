@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { redactProviderError } from "@/domain/invoices/batch";
+import { redactProviderError } from "@/lib/email/redact";
 import { parseInline, parseMarkdown } from "@/domain/manuals/markdown";
 import { isBlockedAddress } from "@/domain/planning/calendar-fetch";
 import { withUnit } from "@/lib/address-match";

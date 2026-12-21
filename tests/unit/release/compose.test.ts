@@ -190,3 +190,12 @@ describe("docker-compose.yml images", () => {
     expect(readFileSync("docs/self-hosting.md", "utf8")).toContain(`    image: ${compose.services.caddy.image}\n    restart: unless-stopped\n    ports:\n      - "80:80"\n      - "443:443"\n      - "443:443/udp"`);
   });
 });
+
+describe(".dockerignore", () => {
+  test("keeps install data, backups and local copies out of a build in the install folder", () => {
+    const lines = new Set(readFileSync(".dockerignore", "utf8").split(/\r?\n/).map((l) => l.trim()));
+    for (const path of [".env", ".env.*", "app.env", "app.env.*", "var", "files", "backups", "*.local", "docker-compose.override.yml", "tests/multiuser", ".claude"]) {
+      expect(lines.has(path), path).toBe(true);
+    }
+  });
+});

@@ -17,9 +17,11 @@ One `docker compose up` starts these containers on one machine:
 
 Uploaded files (W-9s, contracts, ops plans, logos) are kept on disk in one folder, the `files` volume, which `web`,
 `worker` and `migrate` all mount at `/data`: live files in `/data/live`, training files in `/data/training`. The
-worker needs it too, because it attaches W-9s and invoice PDFs to email. W-9s are encrypted by the app before they
-are written. To keep the files in a folder of your choice on the machine instead of a Docker volume, set
-`FILES_PATH` in `.env` (see below). A cloud install can use S3 storage instead ("S3 storage" in section 2).
+worker needs it too, because it attaches W-9s and invoice PDFs to email. Every file is encrypted by the app before
+it is written (files stored by a release before 0.27.0 are encrypted by the update to it), so a copy of the folder
+cannot be read without `FILE_MASTER_KEY`; the app opens them as usual. To keep the files in a folder of your choice
+on the machine instead of a Docker volume, set `FILES_PATH` in `.env` (see below). A cloud install can use S3
+storage instead ("S3 storage" in section 2).
 
 One web container serves the site, or two on a larger server ("Two web processes"). The sign-in limits and the limit
 on API key requests (600 a minute per key) are counted in the database, so they are the same with one or two.
@@ -177,7 +179,17 @@ Never switch the name back to plain HTTP. To retire it, keep HTTPS working on it
 served it, or move people to a new name.
 
 **Copy both files somewhere safe, off this machine** (a password manager or a sealed envelope in a safe). Without
-`FILE_MASTER_KEY` nobody can open the W-9s, even from a backup.
+`FILE_MASTER_KEY` nobody can open the W-9s or any other stored file, even from a backup.
+
+**Use a secrets manager if you can.** Secrets typed into `app.env` reach the containers as environment variables, so
+anyone who can run Docker commands on this machine (root, or anyone in the `docker` group) can read every one of them
+with `docker inspect` or `docker compose config`, and they stay in a file on this machine's disk. With AWS Secrets
+Manager or Infisical ("Where secrets come from"), `app.env` holds only how to reach the secrets: each container
+fetches them when it starts and keeps them in its own memory, so they show up in neither of those commands nor in any
+file here. Infisical still needs its machine identity's client secret in `app.env`, which is visible the same way but
+can be revoked in Infisical at once; on AWS, the server's role needs no secret at all. Keep the `docker` group to the
+admins either way: they can also run commands inside a running container. Keeping the secrets in `app.env` is fine for
+a small install that only its admins can reach.
 
 ## 3. First start
 
@@ -325,6 +337,11 @@ and break the build. Then it restarts the app on the new version, in one of two 
 
 `--image` or `--build` chooses for one run, whatever `.env` says.
 
+**Updating from a release before 0.27.0:** first run `docker compose stop web worker`. That update encrypts the files
+already stored, and while it does, the old version would answer "File not found" for the ones already done and could
+still save an upload unencrypted. The update starts both again. If you did not stop them, the next update encrypts any
+file left.
+
     cd /opt/extra-duty
     scripts/update.sh --dry-run
     scripts/update.sh
@@ -355,10 +372,11 @@ and break the build. Then it restarts the app on the new version, in one of two 
 - It keeps the release it replaces as `var/previous-release.tar.gz` and writes `var/last-update`: the two versions,
   the backup, and whether the update finished. Run again after an update that did not finish, it keeps that first
   backup and saved release, since they are still the state before it.
-- It never touches these: `.env`, `app.env`, `docker-compose.override.yml`, the `files` folder (and the
+- It never touches these: `.env`, `app.env` and copies of them (such as `.env.bak` or `app.env.old`, but not the
+  `.example` files, which come with each release), `docker-compose.override.yml`, the `files` folder (and the
   `FILES_PATH` folder when it is inside the install, as `docker compose config` reports it; it stops if Compose
-  cannot read the settings), `backups`, a `--backup-out` folder inside the install, `backup.sh`, `var`, `.git` and
-  any file ending in `.local`. Put any other file of your own outside the install folder, or it is removed.
+  cannot read the settings), `backups`, a `--backup-out` folder inside the install, `backup.sh`, `var` (which only
+  root can read), `.git` and any file ending in `.local`. Put any other file of your own outside the install folder, or it is removed.
 - It refuses to run in a folder that does not look like an install, with a download that is not a release, or with
   a tarball that does not match its checksum. With `UPDATE_FROM=image` it also refuses a release with no published
   image, or one that is not a ghcr.io image pinned by digest; run it with `--build` to build that release instead.
@@ -397,10 +415,14 @@ comes from): the restored database and files can be read only with it. Put the b
   the command the script prints. Until that swap, a failure changes nothing and leaves `web` and `worker` stopped: put
   back the current key if you changed it for the revert, then run `docker compose up -d --force-recreate web worker`.
 - It empties the training database, which the release step fills again with demo data, and puts the backup's files
-  back. If either step fails, fix the cause and run `sudo scripts/revert.sh` again: it finishes without restoring the
-  database a second time.
+  back. Files uploaded after the backup was made are first moved to `var/set-aside-<date>-<time>` in the install
+  folder (readable by root only), and the revert names that folder: check those files, then remove it. If either step
+  fails, fix the cause and run `sudo scripts/revert.sh` again: it finishes without restoring the database a second
+  time.
 - With S3 storage (`STORAGE_DRIVER=s3`), backups do not hold the stored files, so the revert leaves them as they
   are. To put them back as they were before the update, restore them from the bucket's versioning.
+  The update to 0.27.0 encrypts files already stored and keeps their old copies in the bucket for 14 days, so a
+  revert of that update within 14 days finds them.
 - Then it runs `scripts/update.sh` with the saved release, which restarts the app on the old version. If that step
   fails, the database and files are already back: fix the cause and run the command the script prints.
 
@@ -422,31 +444,25 @@ update, use `scripts/revert.sh` instead (section 6, "Undoing an update").
 3. On a new machine, get the app's image first so the restore does not build it. On Intel or AMD, run the
    `docker pull` and `docker tag` lines from section 3. On ARM, run `docker compose build` in `/opt/extra-duty`
    (not `up --build`, which would start the app before the restore).
-4. Decrypt the backup into a private temporary folder and restore from it. The secret key must already be in
-   `/root/extra-duty-backup.key` (step 2); the last line removes it again:
+4. Restore with `scripts/restore.sh`. The secret key must already be in `/root/extra-duty-backup.key` (step 2); the
+   last line removes it again:
 
        cd /opt/extra-duty
-       restore=$(mktemp -d)
-       sudo age -d -i /root/extra-duty-backup.key /var/backups/extra-duty/2026-11-24.tar.age | tar -C "$restore" -xf -
-       docker compose up -d postgres
-       docker compose stop web worker
-       docker compose exec -T postgres pg_restore -U extra_duty_owner -d extra_duty --clean --if-exists --no-owner \
-         < "$restore/extra_duty.dump"
-       docker compose run --rm --no-deps --user 0 --entrypoint tar -v "$restore:/backup" migrate \
-         -C /data -xzf /backup/files.tar.gz
-       docker compose up -d
-       rm -rf "$restore"
+       sudo scripts/restore.sh /var/backups/extra-duty/2026-11-24.tar.age
        sudo shred -u /root/extra-duty-backup.key
 
-Over an existing database, `pg_restore --clean` prints 3 errors like `cannot drop inherited constraint "..." of
-relation "job_common"` (or of a `queue_stats_<date>` table) and ends with `errors ignored on restore: 3`. They are
-harmless. Those tables belong to the background job queue (pg-boss) and are partitioned, so their constraints cannot
-be dropped one by one; the tables themselves are still dropped and rebuilt from the backup. A restore onto a fresh
-database does not print them.
+   It says what it will do and asks first. It restores the database into a new database in one step that stops at
+   the first error, and only then swaps it in for the live one, which it keeps (as
+   `extra_duty_before_restore_<date>_<time>`) until you drop it; it prints the command. It reads the files archive
+   through before it changes anything, so a damaged or wrong backup changes nothing. If putting the files back still
+   fails after the swap, the database is restored but the files are not, the site stays stopped, and the restore says
+   so: fix what stopped it and run it again. Before it puts the backup's files back, any file uploaded after the backup was made is
+   moved to `var/set-aside-<date>-<time>` in the install folder (readable by root only), and the restore names that
+   folder: check those files, then remove it. Last, it starts the site (`docker compose up -d`), which runs the
+   release step first. With S3 storage it leaves the site stopped instead, so you can put the bucket back
+   from its versioning first; then start the site with `docker compose up -d`.
 
-The second `tar` line puts the live files back into the files folder with their names and owner (the app's user,
-1000). With `FILES_PATH` you can unpack into that folder directly instead
-(`tar -xzf "$restore/files.tar.gz" -C <FILES_PATH>`, then `chown -R 1000:1000 <FILES_PATH>`).
+The files go back into the files folder with their names and owner (the app's user, 1000), `FILES_PATH` included.
 
 Then sign in and open a W-9 to confirm the files decrypt. If they do not, `app.env` does not hold the keys that were
 in use when the backup was made.
@@ -463,7 +479,7 @@ back instead, restore the objects from the bucket's older versions before people
 
 ## 8. Rotating the encryption keys
 
-### The W-9 key
+### The file key (W-9s and every other file)
 
 When someone who knew `FILE_MASTER_KEY` leaves, or if it may have leaked, make the new key first with
 `openssl rand -base64 32` and save it in the password manager next to the current one. Then back up, stop the app,

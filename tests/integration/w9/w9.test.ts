@@ -96,7 +96,8 @@ describe("files and W-9", () => {
     await expect(up("big.pdf", "application/pdf", Buffer.concat([PDF, Buffer.alloc(20 * 1024 * 1024)]))).rejects.toBeInstanceOf(ValidationError);
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8)]);
     const ok = await up("pic.png", "image/png", png);
-    expect(ok.encrypted).toBe(false);
+    // Every upload is stored encrypted (owner decision 2026-12-21).
+    expect(ok.encrypted).toBe(true);
   });
 
   test("a refused type names the types the caller accepts", async () => {

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { missingFile, type Storage } from "./storage";
 
@@ -22,6 +22,17 @@ async function renameOver(from: string, to: string): Promise<void> {
   }
 }
 
+/** Flushes a folder's entries to disk (Windows cannot open a folder to do so). */
+async function syncFolder(dir: string): Promise<void> {
+  if (process.platform === "win32") return;
+  const handle = await open(dir, "r");
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
 /** Writes objects under `dir`. Used in development and tests. */
 export function createLocalStorage(dir: string): Storage {
   const root = resolve(dir);
@@ -38,8 +49,10 @@ export function createLocalStorage(dir: string): Storage {
       await mkdir(dirname(p), { recursive: true });
       const tmp = join(dirname(p), `.${basename(p)}.${randomBytes(6).toString("hex")}.tmp`);
       try {
-        await writeFile(tmp, body);
+        // Flushed to disk before and after the rename, so a power cut cannot leave an empty file a saved row names.
+        await writeFile(tmp, body, { flush: true });
         await renameOver(tmp, p);
+        await syncFolder(dirname(p));
       } catch (err) {
         await rm(tmp, { force: true });
         throw err;

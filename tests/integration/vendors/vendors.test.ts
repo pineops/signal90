@@ -308,7 +308,7 @@ describe("vendors", () => {
     );
     expect(doc).toMatchObject({ signedOn: "2026-01-10", expiresOn: "2027-01-10", url: null });
     const [f] = await db.select().from(files).where(eq(files.id, doc.fileId!));
-    expect(f).toMatchObject({ kind: "contract", encrypted: false });
+    expect(f).toMatchObject({ kind: "contract", encrypted: true });
     await expect(db.transaction((tx) => addVendorDocument(coordinator, tx, v.id, { ...base, url: "https://x.test/c", signedOn: new Date("2026-05-01T18:00:00Z"), expiresOn: new Date("2026-04-01T18:00:00Z") }))).rejects.toBeInstanceOf(ValidationError);
     const link = await db.transaction((tx) => addVendorDocument(coordinator, tx, v.id, { kind: "other", label: "Insurance", url: "https://x.test/ins" }));
     expect(link).toMatchObject({ fileId: null, url: "https://x.test/ins", kind: "other" });

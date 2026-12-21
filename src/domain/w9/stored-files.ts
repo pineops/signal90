@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
-import type { Tx, TxRunner } from "@/db/client";
+import { allowLongTransaction, type Tx, type TxRunner } from "@/db/client";
 import { auditLog, files, storageRemovals, users, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
@@ -162,23 +162,56 @@ export async function lastDownloadFoundNone(tx: Tx): Promise<number> {
 
 /** Of these stored files, the ones no finished Download all W-9s held or named as missing. */
 async function notInFinishedDownload(tx: Tx, fileIds: readonly string[]): Promise<string[]> {
-  if (fileIds.length === 0) return [];
+  const { held, namedMissing } = await finishedDownloadCover(tx);
+  return fileIds.filter((id) => !held.has(id) && !namedMissing.has(id));
+}
+
+/** The stored files finished downloads held, and the ones they named as missing from storage and never held. */
+async function finishedDownloadCover(tx: Tx): Promise<{ held: Set<string>; namedMissing: Set<string> }> {
   const downloads = await tx
     .select({ after: auditLog.after })
     .from(auditLog)
     .where(and(eq(auditLog.entityType, DOWNLOADED.entityType), eq(auditLog.entityId, DOWNLOADED.entityId), eq(auditLog.action, DOWNLOADED.action)));
-  const covered = new Set<string>();
+  const held = new Set<string>();
+  const namedMissing = new Set<string>();
+  const ids = (v: unknown) => (Array.isArray(v) ? v.filter((id): id is string => typeof id === "string") : []);
   for (const d of downloads) {
     const after = (d.after ?? {}) as { fileIds?: unknown; missing?: unknown };
-    for (const id of [after.fileIds, after.missing].flatMap((v) => (Array.isArray(v) ? v : []))) if (typeof id === "string") covered.add(id);
+    for (const id of ids(after.fileIds)) held.add(id);
+    for (const id of ids(after.missing)) namedMissing.add(id);
   }
-  return fileIds.filter((id) => !covered.has(id));
+  for (const id of held) namedMissing.delete(id);
+  return { held, namedMissing };
 }
 
-/** How many stored W-9 files no finished Download all W-9s holds yet. */
-export async function storedW9sNotDownloaded(tx: Tx): Promise<number> {
-  const stored = await tx.select({ id: files.id }).from(w9s).innerJoin(files, storedFile);
-  return (await notInFinishedDownload(tx, stored.map((f) => f.id))).length;
+/**
+ * Of these stored files, how many a finished download named as missing from storage (and none held) are back in storage
+ * now, for example after files were restored: nobody has downloaded them, so they count as not downloaded (owner decision
+ * 2026-12-21). Only those few are read; any failure other than "missing" stops the delete.
+ */
+async function backSinceNamedMissing(tx: Tx, stored: readonly { id: string; storageKey: string }[], storage: Storage): Promise<number> {
+  const { namedMissing } = await finishedDownloadCover(tx);
+  let back = 0;
+  const named = stored.filter((s) => namedMissing.has(s.id));
+  // Slow storage must not hit the 2-minute idle limit while this transaction holds its locks.
+  if (named.length) await allowLongTransaction(tx);
+  for (const f of named) {
+    const found = await storage.get(f.storageKey).then(
+      () => true,
+      (e: unknown) => {
+        if (e instanceof NotFoundError) return false;
+        throw e;
+      },
+    );
+    if (found) back++;
+  }
+  return back;
+}
+
+/** How many stored W-9 files no finished Download all W-9s holds yet, counted as the delete counts them. */
+export async function storedW9sNotDownloaded(tx: Tx, storage: Storage = getStorage()): Promise<number> {
+  const stored = await tx.select({ id: files.id, storageKey: files.storageKey }).from(w9s).innerJoin(files, storedFile);
+  return (await notInFinishedDownload(tx, stored.map((f) => f.id))).length + (await backSinceNamedMissing(tx, stored, storage));
 }
 
 /** Deleted W-9 files whose stored object is still waiting to be removed (the removal failed, or has not run yet). */
@@ -224,13 +257,14 @@ export function w9sBlockingDelete(tx: Tx): Promise<BlockingW9[]> {
  * Deletes every stored W-9 file while W-9s are kept outside Signal 90: coordinators and admins. Refused while anyone's
  * current upload waits for review (an inactive person's too), so no pending W-9 loses its file before someone decides
  * on it (w9sBlockingDelete lists them). Refused too until a finished Download all W-9s, by anyone, holds every stored
- * file (or named it as missing from storage), so a file stored after a download read its list is never deleted unseen.
+ * file (or named it as missing from storage, and it still is), so a file stored after a download read its list, or
+ * back in storage since a download named it missing, is never deleted unseen.
  * The person deleting must also say they opened the downloaded zip and checked it (`zipChecked`), since the server
  * cannot know the browser saved it (owner decision 2026-12-11). Marks the file rows deleted and records the removal of each stored object in
  * this transaction, so it stands only if the delete commits; the caller then removes the objects (removeStoredObjects),
  * and any that fail are tried again by the sweep. The W-9 records are left as they are. Audited once, with the count.
  */
-export async function deleteStoredW9Files(actor: Actor, tx: Tx, input: { zipChecked?: unknown }, now: Date = new Date()): Promise<{ count: number; removals: StoredObjectRef[] }> {
+export async function deleteStoredW9Files(actor: Actor, tx: Tx, input: { zipChecked?: unknown }, now: Date = new Date(), storage?: Storage): Promise<{ count: number; removals: StoredObjectRef[] }> {
   assertAgencyStaff(actor);
   assertCan(actor, "w9.review");
   // The settings row first, as saves take it: a switch back to uploading waits for this delete, or refuses it.
@@ -249,7 +283,7 @@ export async function deleteStoredW9Files(actor: Actor, tx: Tx, input: { zipChec
   const waiting = (await w9sBlockingDelete(tx)).length;
   if (waiting) throw new ValidationError(waitingText(waiting));
   if (stored.length === 0) return { count: 0, removals: [] };
-  const unseen = (await notInFinishedDownload(tx, stored.map((f) => f.id))).length;
+  const unseen = (await notInFinishedDownload(tx, stored.map((f) => f.id))).length + (await backSinceNamedMissing(tx, stored, storage ?? getStorage()));
   if (unseen) throw new ValidationError(notDownloadedText(unseen));
   if (input.zipChecked !== true) throw new ValidationError(ZIP_NOT_CHECKED);
   const ids = stored.map((f) => f.id);

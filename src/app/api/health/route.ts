@@ -1,6 +1,9 @@
 import { sql } from "drizzle-orm";
-import { dbFor, trainingConfigured, type DataMode } from "@/db/client";
+import { dbFor, liveDb, trainingConfigured, type DataMode } from "@/db/client";
 import { appEnvFromProcess } from "@/lib/env";
+import { isAgencyStaff } from "@/domain/auth/roles";
+import { loadActiveActor } from "@/domain/auth/sign-in-policy";
+import { getAuth } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -35,15 +38,34 @@ async function trainingStatus(): Promise<"ok" | "down" | "off"> {
 }
 
 /**
- * For the container health check and uptime monitors: 200 when the live database and the queue answer, 503
- * otherwise. Public, and it never shows error details. The training database is reported but never fails the check.
+ * Whether the request comes from a signed-in coordinator or admin: their real role, read from the live database only,
+ * so a session in training mode still sees the training database reported as down when it is.
  */
-export async function GET(): Promise<Response> {
+async function staff(req: Request): Promise<boolean> {
+  if (!req.headers.get("cookie")) return false;
+  try {
+    const session = await withTimeout((await getAuth()).api.getSession({ headers: req.headers }));
+    if (!session) return false;
+    const user = await withTimeout(liveDb.transaction((tx) => loadActiveActor(tx, session.user.id)));
+    return user !== null && isAgencyStaff(user.role);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * For the container health check and uptime monitors: 200 when the live database and the queue answer, 503
+ * otherwise. Public, and it never shows error details. Signed out it shows only that; a staging site also says it is
+ * staging, so screenshot tools can tell demo data from a live site. A signed-in coordinator or admin also sees the app
+ * mode and the training database, which is reported but never fails the check (owner decision 2026-12-21).
+ */
+export async function GET(req: Request): Promise<Response> {
   const live = await check("live");
-  const training = await trainingStatus();
   const ok = live.database === "ok" && live.queue === "ok";
+  const appEnv = appEnvFromProcess();
+  const details = ok && (await staff(req)) ? { appEnv, ...live, training: await trainingStatus() } : { ...(appEnv === "staging" ? { appEnv } : {}), ...live };
   return Response.json(
-    { status: ok ? "ok" : "unavailable", appEnv: appEnvFromProcess(), ...live, training },
+    { status: ok ? "ok" : "unavailable", ...details },
     { status: ok ? 200 : 503, headers: { "cache-control": "no-store" } },
   );
 }

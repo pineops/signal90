@@ -4,7 +4,7 @@ import { files } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { NotFoundError, ValidationError } from "@/domain/errors";
-import { encryptFile, masterKeyFromEnv } from "@/lib/crypto/envelope";
+import { decryptFile, encryptFile, masterKeyFromEnv } from "@/lib/crypto/envelope";
 import { getStorage, type Storage } from "@/lib/storage";
 import { holdUpload } from "./removals";
 import { uuidv7 } from "uuidv7";
@@ -82,18 +82,17 @@ export async function putFile(
   storage: Storage = getStorage(),
 ): Promise<StoredObject> {
   const isW9 = input.kind === "w9";
-  // Only W-9s are encrypted by the app (they always are).
-  const encrypt = isW9;
   const contentType = validateUpload(input.body, input.contentType, opts.only);
   // W-9 filenames can carry names or SSNs: never keep the supplied one.
   const filename = isW9
     ? W9_FILENAME
     : (input.filename.replace(/[\\/\u0000-\u001f]/g, "_").trim().slice(0, MAX_FILENAME) || "file");
   const storageKey = `${input.kind}/${uuidv7()}`;
-  const stored = encrypt ? encryptFile(input.body, masterKeyFromEnv()) : input.body;
+  // Every upload is stored encrypted (owner decision 2026-12-21); W-9s always were.
+  const stored = encryptFile(input.body, masterKeyFromEnv());
   await opts.beforeWrite?.(storageKey);
-  await storage.put(storageKey, stored, encrypt ? "application/octet-stream" : contentType);
-  return { storageKey, filename, contentType, size: input.body.length, encrypted: encrypt, kind: input.kind, ownerUserId: input.ownerUserId ?? null };
+  await storage.put(storageKey, stored, "application/octet-stream");
+  return { storageKey, filename, contentType, size: input.body.length, encrypted: true, kind: input.kind, ownerUserId: input.ownerUserId ?? null };
 }
 
 /** Saves the row of a file putFile wrote, and audits the upload. */
@@ -144,10 +143,16 @@ export async function uploadFile(actor: Actor, tx: Tx, input: UploadInput, stora
   return storeFile(actor, tx, input, {}, storage);
 }
 
+/** A stored file's contents as uploaded: decrypted when the app stored it encrypted. */
+export async function readBody(file: Pick<FileRow, "storageKey" | "encrypted">, storage: Storage = getStorage()): Promise<Buffer> {
+  const stored = await storage.get(file.storageKey);
+  return file.encrypted ? decryptFile(stored, masterKeyFromEnv()) : stored;
+}
+
 /** Generic reader for non-W-9 files. W-9s are read only through readW9 (authorized and audited). No policy check here. */
 export async function readStoredFile(tx: Tx, fileId: string, storage: Storage = getStorage()): Promise<{ row: FileRow; body: Buffer }> {
   const [row] = await tx.select().from(files).where(eq(files.id, fileId));
-  if (!row || row.kind === "w9" || row.encrypted) throw new NotFoundError("File not found.");
+  if (!row || row.kind === "w9") throw new NotFoundError("File not found.");
   if (row.deletedAt) throw new NotFoundError("This file was deleted from the server.");
-  return { row, body: await storage.get(row.storageKey) };
+  return { row, body: await readBody(row, storage) };
 }

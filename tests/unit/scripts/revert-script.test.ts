@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -38,6 +38,7 @@ const FAKE_BACKUP = [
 const SCRIPTS = {
   "scripts/update.sh": readFileSync(resolve("scripts/update.sh"), "utf8"),
   "scripts/revert.sh": readFileSync(resolve("scripts/revert.sh"), "utf8"),
+  "scripts/restore-files.sh": readFileSync(resolve("scripts/restore-files.sh"), "utf8"),
   "scripts/backup.sh": FAKE_BACKUP,
 };
 
@@ -121,6 +122,8 @@ beforeEach(() => {
       'echo "$*" >> "$FAKE_DOCKER_LOG"',
       'case " $* " in *" -T "*) sed "s/^/| /" >> "$FAKE_DOCKER_LOG" ;; esac',
       'if [ -n "$FAKE_DOCKER_FAIL_ON" ]; then case "$*" in *"$FAKE_DOCKER_FAIL_ON"*) exit 1 ;; esac; fi',
+      // The files step prints how many files it moved aside: FAKE_MOVED, or nothing.
+      'case "$*" in *"/backup/files.tar.gz /aside") if [ -n "$FAKE_MOVED" ]; then echo "$FAKE_MOVED"; fi ;; esac',
       "",
     ].join("\n"),
   );
@@ -161,12 +164,17 @@ describe("scripts/revert.sh", () => {
       at("compose up -d postgres"),
       at("compose stop web worker"),
       at("pg_restore"),
-      at("compose run --rm --no-deps --user 0 --entrypoint tar"),
+      at("compose run --rm --no-deps -T --user 0 --entrypoint sh"),
       at("compose up -d --build"),
     ];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(c[at("pg_restore")]).toContain("-d extra_duty_revert");
-    expect(c[at("compose run --rm --no-deps --user 0 --entrypoint tar")]).toMatch(/migrate -C \/data -xzf \/backup\/files\.tar\.gz$/);
+    const files = c[at("compose run --rm --no-deps -T --user 0 --entrypoint sh")];
+    expect(files).toMatch(/migrate -s -- \/data \/backup\/files\.tar\.gz \/aside$/);
+    expect(files).toContain(`-v ${install}/var/set-aside-`);
+    // It runs scripts/restore-files.sh; with nothing moved aside, the empty folder goes again.
+    expect(log()).toContain('| tar -C "$data" -xzf "$archive"');
+    expect(readdirSync(join(install, "var")).filter((n) => n.startsWith("set-aside-"))).toEqual([]);
     // The dump is the one made before the update; the swap keeps the current database under another name.
     expect(log()).toContain("| dump of 1.1.0");
     expect(log()).toMatch(/\| ALTER DATABASE extra_duty RENAME TO extra_duty_before_revert_\d{8}_\d{6};\n\| ALTER DATABASE extra_duty_revert RENAME TO extra_duty;/);
@@ -273,7 +281,7 @@ describe("scripts/revert.sh", () => {
   });
 
   test("a failure before the files are restored says the files are not back yet, and how to restore them", () => {
-    for (const failOn of ["extra_duty_training", "--entrypoint tar"]) {
+    for (const failOn of ["extra_duty_training", "/backup/files.tar.gz"]) {
       rmSync(install, { recursive: true, force: true });
       rmSync(backups, { recursive: true, force: true });
       mkdirSync(install);
@@ -287,9 +295,19 @@ describe("scripts/revert.sh", () => {
     }
   });
 
+  test("files uploaded after the backup are moved to a dated folder only root can read, and the revert names it (owner decision 2026-12-21)", () => {
+    updated();
+    const r = revert(["--yes", "--key", key], "", { FAKE_MOVED: "3" });
+    expect(r.code, r.out).toBe(0);
+    const [aside] = readdirSync(join(install, "var")).filter((n) => n.startsWith("set-aside-"));
+    expect(aside).toMatch(/^set-aside-\d{4}-\d{2}-\d{2}-\d{6}$/);
+    expect(statSync(join(install, "var", aside)).mode & 0o777).toBe(0o700);
+    expect(r.out).toContain(`Moved 3 files uploaded after the backup was made to ${install}/var/${aside}`);
+  });
+
   test("run again after a failure past the swap, it finishes without restoring the database twice", () => {
     updated();
-    const first = revert(["--yes", "--key", key], "", { FAKE_DOCKER_FAIL_ON: "--entrypoint tar" });
+    const first = revert(["--yes", "--key", key], "", { FAKE_DOCKER_FAIL_ON: "/backup/files.tar.gz" });
     expect(first.code).not.toBe(0);
     const kept = fields("var/last-update").reverted_database;
     rmSync(dockerLog, { force: true });
@@ -299,7 +317,7 @@ describe("scripts/revert.sh", () => {
     expect(r.out).toContain(`an earlier run already put back its database; the one before it is kept as ${kept}`);
     expect(log()).not.toContain("pg_restore");
     expect(log()).not.toContain("RENAME");
-    expect(calls().some((l) => l.includes("--entrypoint tar"))).toBe(true);
+    expect(calls().some((l) => l.includes("/backup/files.tar.gz"))).toBe(true);
     expect(read("src/app/kept/page.tsx")).toBe("old body\n");
     expect(fields("var/reverted-update").reverted_database).toBe(kept);
     expect(r.out).toContain(`dropdb -U extra_duty_owner ${kept}`);

@@ -24,7 +24,8 @@ export const GET = apiHandler(routes["GET /jobs"], async ({ actor, query, run })
 });
 
 export const POST = apiHandler(routes["POST /jobs"], async ({ actor, body, run, req, principal }) => {
-  const input = (await parseJobBody(actor, "job.create", body as Parameters<typeof parseJobBody>[2])) as JobInput;
+  const { allowDuplicate, ...fields } = body;
+  const input = (await parseJobBody(actor, "job.create", fields as Parameters<typeof parseJobBody>[2])) as JobInput;
   const source = { ...requestInfo(req.headers, principal?.kind === "apiKey" ? principal.key.name : undefined), via: "api" as const };
-  return run((tx) => createJob(actor, tx, input, source));
+  return run((tx) => createJob(actor, tx, input, source, { refuseDuplicate: allowDuplicate !== true }));
 });

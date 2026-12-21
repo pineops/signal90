@@ -5,7 +5,7 @@ import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { assertCan } from "../auth/policy";
 import { jobVendorId } from "../auth/scope";
-import { NotFoundError, ValidationError } from "../errors";
+import { NotFoundError, RuleViolation, ValidationError } from "../errors";
 import { getSettings } from "../settings/settings";
 import { agencyDayKey } from "../time/agency-time";
 import type { RequestInfo } from "./creation-source";
@@ -56,12 +56,13 @@ async function withLineage(tx: Tx, create: CreateOptions | undefined, fromJobId:
   return { ...create, source: { ...create.source, fromJobNumber: from?.number } };
 }
 
-/** createJobInSeries, with a validation message that names the failing date. */
+/** createJobInSeries, with a validation or duplicate message that names the failing date. */
 async function createOne(actor: Actor, tx: Tx, date: string, input: JobInput, seriesId: string, create?: CreateOptions): Promise<Job> {
   try {
     return await createJobInSeries(actor, tx, input, seriesId, create);
   } catch (e) {
     if (e instanceof ValidationError) throw new ValidationError(`${date}: ${e.message}`);
+    if (e instanceof RuleViolation && e.checks.some((c) => c.check === "job.duplicate")) throw new RuleViolation(e.checks, `${date}: ${e.message}`);
     throw e;
   }
 }

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { beforeAll, describe, expect, test } from "vitest";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { makeUser } from "../users/helpers";
 import { files } from "@/db/schema";
@@ -37,7 +37,11 @@ describe("FILE_MASTER_KEY rotation", () => {
     }
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8)]);
     await db.transaction((tx) => storeFile(owner, tx, { kind: "attachment", filename: "a.png", contentType: "image/png", body: png }, {}, storage));
-    const encrypted = await db.select().from(files).where(eq(files.encrypted, true)).orderBy(asc(files.id));
+    // A deleted file keeps its row but has no object: the rotation passes over it.
+    const gone = await db.transaction((tx) => storeFile(owner, tx, { kind: "attachment", filename: "gone.png", contentType: "image/png", body: png }, {}, storage));
+    await db.update(files).set({ deletedAt: new Date() }).where(eq(files.id, gone.id));
+    await storage.remove(gone.storageKey);
+    const encrypted = await db.select().from(files).where(and(eq(files.encrypted, true), isNull(files.deletedAt))).orderBy(asc(files.id));
     // The third file (in id order) was damaged before the rotation.
     await storage.put(encrypted[2].storageKey, Buffer.from("not an encrypted file"), "application/octet-stream");
 
@@ -60,18 +64,19 @@ describe("FILE_MASTER_KEY rotation", () => {
     await died;
 
     const r = await rotateFileKey(db, storage, oldKey, newKey);
-    expect(r.rotated).toBe(2);
+    // The attachment is encrypted too (owner decision 2026-12-21), so it moves with the W-9s.
+    expect(r.rotated).toBe(3);
     expect(r.alreadyNew).toBe(1);
     expect(r.failed).toEqual([{ fileId: encrypted[2].id, error: expect.stringMatching(/version|malformed|old master key/) }]);
     for (const [i, f] of encrypted.entries()) {
       if (i === 2) continue;
-      expect(decryptFile(await storage.get(f.storageKey), newKey).equals(pdf(i))).toBe(true);
+      expect(decryptFile(await storage.get(f.storageKey), newKey).equals(i === 4 ? png : pdf(i))).toBe(true);
     }
     expect((await readdir(join(dir, "w9"))).filter((n) => n.endsWith(".tmp"))).toEqual([]);
 
     // A third run changes nothing and still reports the damaged file.
     const again = await rotateFileKey(db, storage, oldKey, newKey);
-    expect(again).toMatchObject({ rotated: 0, alreadyNew: 3 });
+    expect(again).toMatchObject({ rotated: 0, alreadyNew: 4 });
     expect(again.failed).toHaveLength(1);
   });
 });

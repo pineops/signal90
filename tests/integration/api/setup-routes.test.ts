@@ -5,6 +5,7 @@ import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { assignments, jobs, users, vendorManagers, vendorUsers } from "@/db/schema";
 import { POST as seriesRoute } from "@/app/api/v1/jobs/series/route";
+import { POST as jobRoute } from "@/app/api/v1/jobs/route";
 import { POST as holdRoute } from "@/app/api/v1/jobs/[id]/hold/route";
 import { POST as assignRoute } from "@/app/api/v1/jobs/[id]/assign/route";
 import { POST as removeRoute } from "@/app/api/v1/assignments/[id]/remove/route";
@@ -55,6 +56,23 @@ describe("setup and migration routes", () => {
       const bad = await send(seriesRoute, "/api/v1/jobs/series", "POST", body);
       expect(bad.status, await bad.clone().text()).toBe(400);
     }
+  });
+
+  test("a repeated create (a retried request) is refused as a duplicate unless allowDuplicate is true (owner decision 2026-12-21)", async () => {
+    const one = { vendorId: f.vendorId, locationId: null, typeId, title: "Retried", startAt: "2035-10-01T23:00:00Z", endAt: "2035-10-02T03:00:00Z", positions: [{ positionTypeId: f.pos["Deputy Sheriff"], count: 1 }] };
+    const first = await send(jobRoute, "/api/v1/jobs", "POST", one);
+    expect(first.status, await first.clone().text()).toBe(201);
+    const again = await send(jobRoute, "/api/v1/jobs", "POST", one);
+    expect(again.status).toBe(409);
+    expect(await again.text()).toContain("already has this vendor, place, start and end");
+    expect((await send(jobRoute, "/api/v1/jobs", "POST", { ...one, allowDuplicate: true })).status).toBe(201);
+    // A series that repeats a live detail on any date is refused whole, and the message names that date.
+    const series = { ...one, title: "Retried series", dates: ["2035-09-28", "2035-10-01"] };
+    const refused = await send(seriesRoute, "/api/v1/jobs/series", "POST", series);
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("2035-10-01: Detail #");
+    expect((await send(seriesRoute, "/api/v1/jobs/series", "POST", { ...series, allowDuplicate: true })).status).toBe(201);
+    expect(await get().db.select({ id: jobs.id }).from(jobs).where(eq(jobs.title, "Retried series"))).toHaveLength(2);
   });
 
   test("POST /jobs/{id}/hold holds one detail, or this and the later ones of its series", async () => {

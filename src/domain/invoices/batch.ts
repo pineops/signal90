@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNull, ne, or } from "drizzle-orm";
+import { redactProviderError } from "@/lib/email/redact";
 import { alertBestEffort, recordSent, recordW9Reads } from "./record-sent";
 import { appLink } from "@/lib/app-link";
 import { errorForLog } from "@/lib/log-error";
@@ -575,35 +576,6 @@ async function buildBatchMessage(
   return { msg: { ...msg, replyTo, attachments: [invoicesPdf, ...first.map((f) => f.attachment)], invoice: true }, w9Ids: ids(first), later: laterParts, tooLarge: names(tooLarge) };
 }
 
-const DELIMITER = /[\s,;<>"']/;
-
-/**
- * The first `limit` characters of a message, cut back to the last delimiter so no token or address is split (a
- * split piece could slip past the redaction patterns). With no delimiter in reach, the whole start reads as redacted.
- */
-function readStart(message: string, limit: number): string {
-  if (message.length <= limit || DELIMITER.test(message[limit])) return message.slice(0, limit);
-  for (let i = limit - 1; i >= 0; i--) if (DELIMITER.test(message[i])) return message.slice(0, i);
-  return "[redacted]";
-}
-
-/**
- * A provider error safe to show staff: email addresses, key or token values and long secret-looking strings are
- * replaced, and it is kept short. Only the start of a very long message is read, so the patterns stay fast.
- */
-export function redactProviderError(message: string): string {
-  const out = readStart(message, 2000)
-    // Starts only where a word starts, and the domain is dot-separated labels: no backtracking on long runs.
-    .replace(/(?<![^\s<>"'@,;])[^\s<>"'@,;]+@[^\s<>"'@,;.]+(?:\.[^\s<>"'@,;.]+)+/g, "[email]")
-    // An Authorization value is dropped whole (scheme and credential), up to the end of its clause.
-    .replace(/\b(authorization)(\s*[=:]\s*)[^\r\n,;]*/gi, "$1$2[redacted]")
-    .replace(/\b(Bearer|Basic|Token)\s+[^\s,;]+/gi, "$1 [redacted]")
-    .replace(/\b(api[_-]?key|access[_-]?key|token|password|passwd|secret|auth)(\s*[=:]\s*)(?!\[redacted\])\S+/gi, "$1$2[redacted]")
-    .replace(/[A-Za-z0-9_+/=-]{24,}/g, "[redacted]")
-    .trim();
-  return out.length > 300 ? `${out.slice(0, 297)}...` : out || "The email provider gave no reason.";
-}
-
 /** After the email went out: the batch and its invoices are marked sent, and `w9Ids` as having had the W-9 sent. */
 async function markBatchSent(batchId: string, w9Ids: string[], w9SentAt: Date): Promise<void> {
   await withTx(async (tx) => {
@@ -724,7 +696,7 @@ async function markBatchFailed(batchId: string, reason: string, summary: string)
       entityType: "invoice_batch",
       entityId: batchId,
       before: { emailStatus: batch.emailStatus },
-      after: { emailStatus: "failed", reason, requeuedInvoiceIds: requeued.map((m) => m.id), keptSentInvoiceIds: reached.map((m) => m.id) },
+      after: { emailStatus: "failed", reason: note, requeuedInvoiceIds: requeued.map((m) => m.id), keptSentInvoiceIds: reached.map((m) => m.id) },
     });
     const [v] = await tx.select({ name: vendors.name }).from(vendors).where(eq(vendors.id, batch.vendorId));
     const recipients = [...new Set([...members.map((m) => m.payeeUserId), ...(await audienceFor(tx, "invoice.email_failed"))])];
