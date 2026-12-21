@@ -338,18 +338,14 @@ and the new one as `SECRETS_KEY`, and they reach it the same way as for `FILE_MA
    read makes the run end with an error; enter that setting again in the app (an admin for the email or map keys,
    the person for their calendar link) or restore it from the backup, and run it again. A queued email or alert
    that the backup holds in the same unreadable form cannot be recovered: run again with
-   `-e ROTATE_DROP_UNREADABLE_QUEUE=yes` to remove only those, each listed by row. Nothing else is removed. Live
-   is saved before training: if only training cannot be reached, the run says live is done and ends with exit
-   code 2. Go on with step 6, and run it again once training is back. Until then, start only the web app and the
-   worker in step 7, with `docker compose up -d --no-deps web worker`: a plain `docker compose up -d` runs the
-   release step first, which waits on training. The worker then runs live only and says so in its log. The rerun
-   needs both keys again: take `SECRETS_KEY_OLD` from the password manager (with `infisical`, add it back there
-   first; with `SECRETS_KEY_FILE`, give both as in step 4). After it, restart the worker so training's queue runs.
+   `-e ROTATE_DROP_UNREADABLE_QUEUE=yes` to remove only those, each listed by row. Nothing else is removed. If the
+   run stops for training, fix training and run it again with both keys: live values already moved are counted
+   as already on the new key.
 6. Make the new key the only one the app sees, as in step 6 above (`SECRETS_KEY` in `app.env`; nothing for `aws`;
    delete `SECRETS_KEY_OLD` from Infisical). Keep the old key in the password manager: older backups still need it,
    and so does `scripts/revert.sh` for an update made before the change (put the old key back before running it;
-   if the revert stops before the restored database takes over, put the current key back and run
-   `docker compose up -d --force-recreate web worker`).
+   if the revert stops before the restored database takes over, it leaves the web app and the worker stopped: put
+   the current key back, then run `docker compose up -d --force-recreate web worker`).
 7. Start the web app and the worker. Send a test email from Management, System, Email, and open a map to confirm.
 
 Values saved before 0.26.0 are read as they are and saved in the 0.26.0 format by the rotation. 0.25.1 and older

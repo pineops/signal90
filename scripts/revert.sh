@@ -7,8 +7,8 @@
 #   sudo scripts/revert.sh [--yes] [--key <secret key file>]
 #
 # The backup is restored into a new database, which then takes the live one's place; the live one is kept, renamed
-# extra_duty_before_revert_<date>_<time>, until you drop it. Until that swap, a failure starts the site again on the
-# version it was on and changes nothing; after it, running this again finishes the revert without restoring the
+# extra_duty_before_revert_<date>_<time>, until you drop it. Until that swap, a failure changes nothing and leaves
+# web and worker stopped, since a key put back for the revert would not match the database still in place; after it, running this again finishes the revert without restoring the
 # database twice. The training database is emptied and rebuilt by the release step, since the update changed it too.
 # Then scripts/update.sh puts back the old release's files and restarts the app. On an install that pulls published
 # images (UPDATE_FROM=image), the old release's image is pulled before anything stops. A revert runs the Postgres and
@@ -81,7 +81,7 @@ SQL
 }
 
 # Restores the backup's dump into a new database, then swaps it in for the live one (kept as keep_db). Until the swap
-# commits, a failure starts the site again on the version it was on and changes nothing.
+# commits, a failure changes nothing and leaves web and worker stopped, with the steps to start them again.
 restore_database() {
   local dump=$1 keep_db=$2 to=$3 failed=""
   local psql=(docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U extra_duty_owner)
@@ -104,9 +104,8 @@ restore_database() {
     } | "${psql[@]}" -d postgres || failed="could not put the restored database in the live one's place."
   fi
   if [[ -n "$failed" ]]; then
-    echo "revert: $failed Starting the site again (docker compose start web worker)." >&2
-    docker compose start web worker || true
-    die "the site is still on $to, and nothing was changed."
+    echo "revert: $failed The web app and the worker are left stopped. If you put back an older FILE_MASTER_KEY or SECRETS_KEY for this revert, put the current one back first, then start them: docker compose up -d --force-recreate web worker" >&2
+    die "the site is still on $to, and the database and files were not changed."
   fi
 }
 

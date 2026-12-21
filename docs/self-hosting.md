@@ -381,9 +381,7 @@ Check `docker compose logs migrate` and the site. If you run a staging copy, upd
 the last update, with the database and files from the backup that update made first. Everything entered on the site
 since that backup is lost, so decide soon after the update. If `FILE_MASTER_KEY` or `SECRETS_KEY` was changed after
 that update, first put the key in use when the backup was made back in `app.env` (or the file or secret store it
-comes from): the restored database and files can be read only with it. If `revert.sh` then says it could not
-restore and is starting the site again, the site is still on the newer database: put the current key back and run
-`docker compose up -d --force-recreate web worker`. Put the backup's secret key back in
+comes from): the restored database and files can be read only with it. Put the backup's secret key back in
 `/root/extra-duty-backup.key` from the password manager, as in section 7, step 2 (`sudo install -m 600`), then:
 
     cd /opt/extra-duty
@@ -396,8 +394,8 @@ restore and is starting the site again, the site is still on the newer database:
   pull that fails changes nothing.
 - It stops `web` and `worker` and restores the backup into a new database, which then takes the live one's place.
   The database as it was is kept as `extra_duty_before_revert_<date>_<time>`; once the site is checked, drop it with
-  the command the script prints. Until that swap, a failure starts the site again on the new version and changes
-  nothing.
+  the command the script prints. Until that swap, a failure changes nothing and leaves `web` and `worker` stopped: put
+  back the current key if you changed it for the revert, then run `docker compose up -d --force-recreate web worker`.
 - It empties the training database, which the release step fills again with demo data, and puts the backup's files
   back. If either step fails, fix the cause and run `sudo scripts/revert.sh` again: it finishes without restoring the
   database a second time.

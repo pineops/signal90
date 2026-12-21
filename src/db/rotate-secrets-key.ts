@@ -175,23 +175,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const dropQueue = process.env.ROTATE_DROP_UNREADABLE_QUEUE === "yes";
     const modes: DataMode[] = trainingConfigured() ? ["live", "training"] : ["live"];
     let failed = 0;
-    let trainingStopped = false;
     // Sequential: each mode is moved and its pool closed before the next starts.
     for (const mode of modes) {
       const opts: RotationOptions = mode === "training" ? { clearUnreadable: true } : { dropUnreadableQueue: dropQueue };
-      const pass = runInMode(mode, () => rotateSecretsKey(dbFor(mode), oldKey, newKey, opts));
-      // Live is already saved when training runs: a training database that cannot be reached must not hold live back.
-      const r =
-        mode === "training"
-          ? await pass.catch((err: unknown) => {
-              console.error("rotate-secrets-key: training: stopped:", errorForLog(err));
-              return null;
-            })
-          : await pass;
-      if (!r) {
-        trainingStopped = true;
-        continue;
-      }
+      const r = await runInMode(mode, () => rotateSecretsKey(dbFor(mode), oldKey, newKey, opts));
       const cleared = r.cleared.length ? `, ${r.cleared.length} unreadable and removed` : "";
       console.log(`rotate-secrets-key: ${mode}: ${r.moved} moved to the new key, ${r.alreadyNew} already on it, ${r.failed.length} failed${cleared}`);
       for (const name of [...r.failed, ...r.cleared]) console.log(`  ${name}`);
@@ -199,13 +186,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       await dbFor(mode).$client.end();
     }
     if (failed) throw new Error(`${failed} value(s) could not be read with either key; they are listed above. Enter a setting or calendar link again in the app, or restore the backup, then run this again. A queued email or alert that the backup cannot restore either is removed by running again with ROTATE_DROP_UNREADABLE_QUEUE=yes.`);
-    return trainingStopped;
   };
   try {
-    if (await run()) {
-      console.error("rotate-secrets-key: live is done; training was not. Go on with the next step. Run this again once training can be reached, for its queued work; the nightly training reset rebuilds the rest of training under the new key.");
-      process.exit(2);
-    }
+    await run();
   } catch (err) {
     console.error("rotate-secrets-key failed:", errorForLog(err));
     process.exit(1);
