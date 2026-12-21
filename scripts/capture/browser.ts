@@ -23,15 +23,21 @@ export type Access =
   | { source: "staging"; baseURL: string; databaseURL: string; secret: string }
   | { source: "training"; baseURL: string; cookie: string };
 
-/** The app mode the site reports: a staging site says so to anyone; a live site only to a signed-in coordinator or admin (`cookie`). */
-export async function siteAppEnv(baseURL: string, cookie?: string): Promise<string | undefined> {
+/** The app mode the health check reports (undefined when it names none), or null when it could not be read. */
+async function probeAppEnv(baseURL: string, cookie?: string): Promise<string | undefined | null> {
   try {
     const res = await fetch(`${baseURL}/api/health`, { signal: AbortSignal.timeout(10_000), ...(cookie ? { headers: { cookie: `${COOKIE}=${cookie}` } } : {}) });
-    const body = (await res.json()) as { appEnv?: unknown };
+    const body = (await res.json()) as { appEnv?: unknown } | null;
+    if (typeof body !== "object" || body === null) return null;
     return typeof body.appEnv === "string" ? body.appEnv : undefined;
   } catch {
-    return undefined;
+    return null;
   }
+}
+
+/** The app mode the site reports: a staging site says so to anyone; a live site only to a signed-in coordinator or admin (`cookie`). */
+export async function siteAppEnv(baseURL: string, cookie?: string): Promise<string | undefined> {
+  return (await probeAppEnv(baseURL, cookie)) ?? undefined;
 }
 
 export class Refused extends Error {}
@@ -48,7 +54,10 @@ function assertSafeForCookie(baseURL: string): void {
 export async function resolveAccess(env: NodeJS.ProcessEnv): Promise<Access> {
   const baseURL = (env.CAPTURE_BASE_URL ?? "http://localhost:3220").replace(/\/$/, "");
   // Signed out first: a staging site says so to anyone, so the live session is never sent to it.
-  let appEnv = await siteAppEnv(baseURL);
+  // A site that cannot be read is never sent the session: it might be staging.
+  const signedOut = await probeAppEnv(baseURL);
+  if (signedOut === null) throw new Refused(`Refusing to capture: the health check at ${baseURL} could not be read.`);
+  let appEnv = signedOut;
   if (appEnv === undefined && env.CAPTURE_SESSION_COOKIE) {
     assertSafeForCookie(baseURL);
     appEnv = await siteAppEnv(baseURL, env.CAPTURE_SESSION_COOKIE);
@@ -66,7 +75,10 @@ export async function resolveAccess(env: NodeJS.ProcessEnv): Promise<Access> {
     }
     return { source: "staging", baseURL, databaseURL: env.CAPTURE_DATABASE_URL, secret: env.BETTER_AUTH_SECRET };
   }
-  if (appEnv === "production" && env.CAPTURE_SESSION_COOKIE) return { source: "training", baseURL, cookie: env.CAPTURE_SESSION_COOKIE };
+  if (appEnv === "production" && env.CAPTURE_SESSION_COOKIE) {
+    assertSafeForCookie(baseURL);
+    return { source: "training", baseURL, cookie: env.CAPTURE_SESSION_COOKIE };
+  }
   throw new Refused(captureRefusal({ appEnv, trainingBanner: false })!);
 }
 

@@ -74,3 +74,26 @@ describe("screenshot capture with a live session cookie", () => {
     expect(sent).toEqual([false]);
   });
 });
+
+describe("screenshot capture fails closed", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const LIVE = { CAPTURE_BASE_URL: "https://live.example.test", CAPTURE_SESSION_COOKIE: "live" } as unknown as NodeJS.ProcessEnv;
+
+  it("never sends the session when the signed-out health check cannot be read", async () => {
+    for (const answer of [() => Promise.reject(new Error("timed out")), () => Promise.resolve(new Response("not json"))]) {
+      let withCookie = 0;
+      vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => {
+        if ((init?.headers as Record<string, string> | undefined)?.cookie) withCookie++;
+        return answer();
+      });
+      await expect(resolveAccess(LIVE)).rejects.toBeInstanceOf(Refused);
+      expect(withCookie).toBe(0);
+    }
+  });
+
+  it("checks the address even when the site says production signed out", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(JSON.stringify({ appEnv: "production" }))));
+    await expect(resolveAccess({ ...LIVE, CAPTURE_BASE_URL: "http://live.example.test" })).rejects.toBeInstanceOf(Refused);
+    await expect(resolveAccess(LIVE)).resolves.toMatchObject({ source: "training" });
+  });
+});
