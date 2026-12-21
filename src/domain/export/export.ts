@@ -187,7 +187,7 @@ export async function readEntity(actor: Actor, tx: Tx, name: string, q: EntityQu
     conds.push(gte(col, q.updatedSince));
   }
   for (const [key, value] of Object.entries(q.filters ?? {})) {
-    const col = e.columns[key];
+    const col = Object.hasOwn(e.columns, key) ? e.columns[key] : undefined;
     if (!col) throw new ValidationError(`${key} is not a column of ${name}.`);
     conds.push(sql`${col}::text = ${value}`);
   }
