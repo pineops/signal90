@@ -40,3 +40,37 @@ describe("screenshot capture against staging", () => {
     await expect(resolveAccess(STAGING)).rejects.toBeInstanceOf(Refused);
   });
 });
+
+describe("screenshot capture with a live session cookie", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A fake site: answers `signedOut` without a cookie and `signedIn` with one, recording which requests carried one. */
+  function site(signedOut: object, signedIn: object): boolean[] {
+    const withCookie: boolean[] = [];
+    vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => {
+      const sent = Boolean((init?.headers as Record<string, string> | undefined)?.cookie);
+      withCookie.push(sent);
+      return Promise.resolve(new Response(JSON.stringify(sent ? signedIn : signedOut)));
+    });
+    return withCookie;
+  }
+
+  it("never sends the session to a staging site", async () => {
+    found = Object.keys(PRACTICE_USER_EMAILS).length;
+    const sent = site({ appEnv: "staging" }, { appEnv: "staging" });
+    await expect(resolveAccess({ ...STAGING, CAPTURE_SESSION_COOKIE: "live" })).resolves.toMatchObject({ source: "staging" });
+    expect(sent).toEqual([false]);
+  });
+
+  it("sends it over HTTPS to a live site and captures training", async () => {
+    const sent = site({}, { appEnv: "production" });
+    await expect(resolveAccess({ CAPTURE_BASE_URL: "https://live.example.test", CAPTURE_SESSION_COOKIE: "live" } as unknown as NodeJS.ProcessEnv)).resolves.toMatchObject({ source: "training" });
+    expect(sent).toEqual([false, true]);
+  });
+
+  it("refuses plain HTTP to another computer before sending the session", async () => {
+    const sent = site({}, { appEnv: "production" });
+    await expect(resolveAccess({ CAPTURE_BASE_URL: "http://live.example.test", CAPTURE_SESSION_COOKIE: "live" } as unknown as NodeJS.ProcessEnv)).rejects.toBeInstanceOf(Refused);
+    expect(sent).toEqual([false]);
+  });
+});

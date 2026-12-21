@@ -36,10 +36,23 @@ export async function siteAppEnv(baseURL: string, cookie?: string): Promise<stri
 
 export class Refused extends Error {}
 
+/** A session cookie goes only over HTTPS, or plain HTTP to this computer itself. */
+function assertSafeForCookie(baseURL: string): void {
+  const url = new URL(baseURL);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol === "https:" || (url.protocol === "http:" && local)) return;
+  throw new Refused(`Refusing to send CAPTURE_SESSION_COOKIE to ${url.origin}: use an https:// address.`);
+}
+
 /** Settles how to reach demo data, or refuses before anything is opened. */
 export async function resolveAccess(env: NodeJS.ProcessEnv): Promise<Access> {
   const baseURL = (env.CAPTURE_BASE_URL ?? "http://localhost:3220").replace(/\/$/, "");
-  const appEnv = await siteAppEnv(baseURL, env.CAPTURE_SESSION_COOKIE);
+  // Signed out first: a staging site says so to anyone, so the live session is never sent to it.
+  let appEnv = await siteAppEnv(baseURL);
+  if (appEnv === undefined && env.CAPTURE_SESSION_COOKIE) {
+    assertSafeForCookie(baseURL);
+    appEnv = await siteAppEnv(baseURL, env.CAPTURE_SESSION_COOKIE);
+  }
   if (appEnv === "staging") {
     if (!env.CAPTURE_DATABASE_URL || !env.BETTER_AUTH_SECRET) throw new Error("Staging capture needs CAPTURE_DATABASE_URL and BETTER_AUTH_SECRET (the staging site's own).");
     const db = new Client({ connectionString: env.CAPTURE_DATABASE_URL });
