@@ -453,11 +453,14 @@ update, use `scripts/revert.sh` instead (section 6, "Undoing an update").
 
    It says what it will do and asks first. It restores the database into a new database in one step that stops at
    the first error, and only then swaps it in for the live one, which it keeps (as
-   `extra_duty_before_restore_<date>_<time>`) until you drop it; it prints the command. A damaged or wrong backup
-   therefore changes nothing. Before it puts the backup's files back, any file uploaded after the backup was made is
+   `extra_duty_before_restore_<date>_<time>`) until you drop it; it prints the command. It reads the files archive
+   through before it changes anything, so a damaged or wrong backup changes nothing. If putting the files back still
+   fails after the swap, the database is restored but the files are not, the site stays stopped, and the restore says
+   so: fix what stopped it and run it again. Before it puts the backup's files back, any file uploaded after the backup was made is
    moved to `var/set-aside-<date>-<time>` in the install folder (readable by root only), and the restore names that
    folder: check those files, then remove it. Last, it starts the site (`docker compose up -d`), which runs the
-   release step first.
+   release step first. With S3 storage it leaves the site stopped instead, so you can put the bucket back
+   from its versioning first; then start the site with `docker compose up -d`.
 
 The files go back into the files folder with their names and owner (the app's user, 1000), `FILES_PATH` included.
 

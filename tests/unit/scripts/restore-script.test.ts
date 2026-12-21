@@ -89,7 +89,7 @@ describe("scripts/restore.sh (owner decision 2026-12-21)", () => {
       expect(i, `${s}\n${c.join("\n")}`).toBeGreaterThanOrEqual(0);
       return i;
     };
-    const order = [at("compose up -d postgres"), at("compose stop web worker"), at("pg_restore"), at("/backup/files.tar.gz /aside")];
+    const order = [at("compose up -d --wait postgres"), at("compose stop web worker"), at("pg_restore"), at("/backup/files.tar.gz /aside")];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(c.at(-1)).toBe("compose up -d");
     // One transaction that stops at the first error, into a database of its own; never --clean over the live one.
@@ -115,6 +115,25 @@ describe("scripts/restore.sh (owner decision 2026-12-21)", () => {
       expect(log(), failOn).not.toContain("/backup/files.tar.gz");
       expect(calls(), failOn).not.toContain("compose up -d");
     }
+  });
+
+  test("a damaged files archive stops the restore before the site or the database changes", () => {
+    const w = join(root, "bad-src");
+    put(w, { "extra_duty.dump": "dump of the night\n", "files.tar.gz": "not a gzip archive\n" });
+    expect(spawnSync("tar", ["-cf", backup, "-C", w, "extra_duty.dump", "files.tar.gz"]).status).toBe(0);
+    const r = restore(["--yes", "--key", key, backup]);
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("files.tar.gz is damaged). Nothing was changed");
+    expect(calls()).toEqual([]);
+  });
+
+  test("with S3 storage the site is left stopped, so the bucket can be put back before it starts", () => {
+    writeFileSync(join(install, "app.env"), "SECRETS_KEY=x\nSTORAGE_DRIVER=s3\n");
+    const r = restore(["--yes", "--key", key, backup]);
+    expect(r.code, r.out).toBe(0);
+    expect(calls()).not.toContain("compose up -d");
+    expect(r.out).toContain("The site is still stopped. Put the bucket back first");
+    expect(r.out).toContain("Then start the site: docker compose up -d");
   });
 
   test("files uploaded after the backup are moved to a dated folder only root can read, and it is named", () => {
