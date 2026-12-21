@@ -207,6 +207,9 @@ describe("stored W-9 files when kept outside", () => {
     // Back in storage before the delete (files restored after a mix-up): nobody has downloaded it, so the delete is
     // refused until a download holds it (owner decision 2026-12-21).
     await expect(run((tx) => deleteStoredW9Files(coord, tx, CHECKED, new Date(), real))).rejects.toThrow(new ValidationError(notDownloaded(1)));
+    // The page counts it the same way, so it warns before the delete is tried.
+    expect(await run((tx) => storedW9sNotDownloaded(tx, real))).toBe(1);
+    expect(await run((tx) => storedW9sNotDownloaded(tx, lost))).toBe(0);
     expect(await run((tx) => storedW9Count(tx))).toBe(2);
     // Still missing at the delete: it goes with the rest.
     const done = await run((tx) => deleteStoredW9Files(coord, tx, CHECKED, new Date(), lost));

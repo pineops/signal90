@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
-import type { Tx, TxRunner } from "@/db/client";
+import { allowLongTransaction, type Tx, type TxRunner } from "@/db/client";
 import { auditLog, files, storageRemovals, users, w9s } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
@@ -192,7 +192,10 @@ async function finishedDownloadCover(tx: Tx): Promise<{ held: Set<string>; named
 async function backSinceNamedMissing(tx: Tx, stored: readonly { id: string; storageKey: string }[], storage: Storage): Promise<number> {
   const { namedMissing } = await finishedDownloadCover(tx);
   let back = 0;
-  for (const f of stored.filter((s) => namedMissing.has(s.id))) {
+  const named = stored.filter((s) => namedMissing.has(s.id));
+  // Slow storage must not hit the 2-minute idle limit while this transaction holds its locks.
+  if (named.length) await allowLongTransaction(tx);
+  for (const f of named) {
     const found = await storage.get(f.storageKey).then(
       () => true,
       (e: unknown) => {
@@ -205,10 +208,10 @@ async function backSinceNamedMissing(tx: Tx, stored: readonly { id: string; stor
   return back;
 }
 
-/** How many stored W-9 files no finished Download all W-9s holds yet. */
-export async function storedW9sNotDownloaded(tx: Tx): Promise<number> {
-  const stored = await tx.select({ id: files.id }).from(w9s).innerJoin(files, storedFile);
-  return (await notInFinishedDownload(tx, stored.map((f) => f.id))).length;
+/** How many stored W-9 files no finished Download all W-9s holds yet, counted as the delete counts them. */
+export async function storedW9sNotDownloaded(tx: Tx, storage: Storage = getStorage()): Promise<number> {
+  const stored = await tx.select({ id: files.id, storageKey: files.storageKey }).from(w9s).innerJoin(files, storedFile);
+  return (await notInFinishedDownload(tx, stored.map((f) => f.id))).length + (await backSinceNamedMissing(tx, stored, storage));
 }
 
 /** Deleted W-9 files whose stored object is still waiting to be removed (the removal failed, or has not run yet). */
