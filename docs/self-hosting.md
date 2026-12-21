@@ -416,6 +416,8 @@ comes from): the restored database and files can be read only with it. Put the b
   time.
 - With S3 storage (`STORAGE_DRIVER=s3`), backups do not hold the stored files, so the revert leaves them as they
   are. To put them back as they were before the update, restore them from the bucket's versioning.
+  The update to 0.27.0 encrypts files already stored and keeps their old copies in the bucket for 14 days, so a
+  revert of that update within 14 days finds them.
 - Then it runs `scripts/update.sh` with the saved release, which restarts the app on the old version. If that step
   fails, the database and files are already back: fix the cause and run the command the script prints.
 
