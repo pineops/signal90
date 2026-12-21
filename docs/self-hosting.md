@@ -459,7 +459,9 @@ none of the stored files does not count, since that points to wrong storage sett
 or `FILES_PATH`) rather than lost files: the W-9s page says so, and deleting stays refused. To bring the files
 back instead, restore the objects from the bucket's older versions before people use the site.
 
-## 8. Rotating the W-9 encryption key
+## 8. Rotating the encryption keys
+
+### The W-9 key
 
 When someone who knew `FILE_MASTER_KEY` leaves, or if it may have leaked, make the new key first with
 `openssl rand -base64 32` and save it in the password manager next to the current one. Then back up, stop the app,
@@ -488,6 +490,27 @@ Manager or Infisical, follow the steps for that source in operations.md, "Rotati
 A file that cannot be decrypted with the key in use (a wrong `FILE_MASTER_KEY`, or a file a rotation missed) stops
 **Download all W-9s** part way every time, so the stored W-9 files cannot be deleted. The web container's log names
 the W-9 and the error.
+
+### The secrets key
+
+`SECRETS_KEY` protects the saved email password and provider key, the Google map keys, calendar links and queued
+emails and alerts. Change it for the same reasons, the same way:
+
+    cd /opt/extra-duty
+    sudo scripts/backup.sh
+    docker compose stop web worker
+    read -rsp 'Current SECRETS_KEY: ' SECRETS_KEY_OLD; export SECRETS_KEY_OLD
+    read -rsp 'New SECRETS_KEY: ' SECRETS_KEY; export SECRETS_KEY
+    docker compose run --rm -e ROLE=rotate-secrets-key -e SECRETS_KEY_OLD -e SECRETS_KEY migrate
+    unset SECRETS_KEY_OLD SECRETS_KEY
+
+If you run Docker through `sudo`, write `sudo --preserve-env=SECRETS_KEY_OLD,SECRETS_KEY docker compose run ...`, since
+`sudo` otherwise drops them. It can be run again after an interruption. When it finishes with no errors, put the new
+key in `app.env` as `SECRETS_KEY`, save it in the password manager, keep the old one for older backups, and start
+again with `docker compose up -d`. If it lists a setting it could not read, enter that setting again in the app and
+run it again. A queued email or alert cannot be entered again: restore it from the backup, as operations.md
+"Rotating SECRETS_KEY" describes, and run it again.
+With the secrets in AWS Secrets Manager or Infisical, follow operations.md, "Rotating SECRETS_KEY".
 
 ## 9. A staging copy
 
@@ -633,8 +656,8 @@ with the same files; these are the usual differences.
 ## Where secrets come from
 
 The app's secrets are `FILE_MASTER_KEY`, `SECRETS_KEY`, `BETTER_AUTH_SECRET`, `VAPID_PUBLIC_KEY`,
-`VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` (and `FILE_MASTER_KEY_OLD` during
-a key rotation). `SECRETS_SOURCE` in `app.env` chooses where they come from:
+`VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` (and `FILE_MASTER_KEY_OLD` or
+`SECRETS_KEY_OLD` during a key rotation). `SECRETS_SOURCE` in `app.env` chooses where they come from:
 
 | `SECRETS_SOURCE` | Where the secrets are |
 | ---------------- | --------------------- |
@@ -680,7 +703,8 @@ The client secret stays in `app.env`, so keep that file private (`chmod 600`) as
 gets it (the entry point removes it after the fetch), but Docker keeps it in each container's settings, where anyone
 who can run `docker inspect` on the server can read it; only trusted admins should have Docker access. The app uses Infisical's
 REST API: it logs in at `/api/v1/auth/universal-auth/login` and reads `/api/v4/secrets`. For a key rotation, the old
-key goes in a secret of its own, `FILE_MASTER_KEY_OLD` (operations.md, "Rotating FILE_MASTER_KEY").
+key goes in a secret of its own, `FILE_MASTER_KEY_OLD` or `SECRETS_KEY_OLD` (operations.md, "Rotating
+FILE_MASTER_KEY" and "Rotating SECRETS_KEY").
 
 ## Running on AWS
 
@@ -799,7 +823,8 @@ plaintext form, holding a JSON object of name and value:
 With S3 storage, add the IAM user's `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` to it too. Then, in `app.env`,
 set `SECRETS_SOURCE=aws`, `SECRETS_AWS_SECRET_ID=signal90/prod` and
 `SECRETS_AWS_REGION=us-east-1`, and leave the secret lines empty. A key rotation stores the new key as a new version
-of this secret; the rotation reads the old key from the version before (operations.md, "Rotating FILE_MASTER_KEY").
+of this secret; the rotation reads the old key from the version before, one key per version (operations.md, "Rotating
+FILE_MASTER_KEY" and "Rotating SECRETS_KEY").
 
 **A secret in another AWS account** (for example a security account that holds secrets for several teams). Set
 `SECRETS_AWS_SECRET_ID` to the secret's full ARN; a name alone is looked up in the instance's own account. Three
@@ -1040,6 +1065,7 @@ the shared Caddy (`docker compose restart` in its folder); the install's own Cad
 | No HTTPS certificate | DNS for `SITE_DOMAIN` must point here, and ports 80 and 443 must reach this machine. `docker compose logs caddy`. |
 | No email arrives | Management, System, Email: send a test. Then `docker compose logs worker`. |
 | "Too many attempts" or "Too many failed sign-ins from this network" for everyone | `TRUSTED_PROXY` must be where Caddy reaches web from: the edge network, `EDGE_SUBNET` (the default, `172.30.27.0/29`, when `TRUSTED_PROXY` is unset), or the shared Caddy's address. Behind Cloudflare, `CADDY_TRUSTED_PROXIES` must list it (see "The visitor's address behind Cloudflare"); Management, System, Blocked addresses shows the address Signal 90 sees for you. After fixing it, an admin lifts any block in Management, System, Blocked addresses. If no admin can sign in, lift every block from the server: `docker compose run --rm -e ROLE=lift-ip-blocks migrate` (add an address at the end to lift only that one). It prints each address it lifted, and each lift is recorded in the audit log. |
+| "Operation not permitted" from a container, or a service of your own in `docker-compose.override.yml` that worked before 0.26.0 | Every service starts with no Linux capabilities and cannot gain any. Postgres, Caddy and `migrate` get back only what they use (listed in `docker-compose.yml`, `cap_add`). A service you added yourself may need its own `cap_add` in the override file. |
 | A container stops with "Cannot start: loading secrets" | The message names the source and the setting or secret that is missing or refused. See "Where secrets come from". |
 | Health | `curl -fsS https://<your domain>/api/health`, or on the server `docker compose exec web node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>r.text()).then(console.log)"`: `"status":"ok"`. With two web processes, `exec web` checks the first; `exec --index 2 web` checks the second. |
 

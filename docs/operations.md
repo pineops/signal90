@@ -61,6 +61,7 @@ The image's entry point picks what to run from `ROLE`:
 | `worker` | Email, alerts and the scheduled jobs, for live and training |
 | `setup-email` | First run only: saves the SMTP server from `SETUP_*` so the first admin can sign in, then exits. Refused once a server is saved, unless run with `--replace` (audited; every admin is alerted in the app and by email). |
 | `rotate-file-key` | Moves encrypted files to a new `FILE_MASTER_KEY`, then exits |
+| `rotate-secrets-key` | Moves saved secrets to a new `SECRETS_KEY`, then exits |
 | `lift-ip-blocks` | Lifts the block on every address blocked after failed sign-ins, or only on the address given at the end, then exits. For when no admin can sign in to lift blocks in the app (self-hosting.md, "Troubleshooting"). Each lift is recorded in the audit log. |
 
 Before any role starts, the entry point loads the secrets from `SECRETS_SOURCE` (self-hosting.md, "Where secrets
@@ -298,9 +299,47 @@ reach it depends on `SECRETS_SOURCE`.
    before the rotation still need it.
 7. Start the web app and the worker, and open a W-9 to confirm.
 
-`SECRETS_KEY` has no rotation tool. Changing it makes the saved email password and provider key unreadable: an admin
-then enters them again (Management, System, Email). The same goes for the Google map keys (Management, Map); until
-then maps use OpenStreetMap.
+## Rotating SECRETS_KEY
+
+Rotate it when someone who had it leaves, or if it may have been exposed. `SECRETS_KEY` protects the saved email
+password and provider key, the Google map keys, each person's calendar link, alerts kept for a retry, and emails and
+alerts queued but not yet sent (failed ones too, since they can be retried). The rotation (`ROLE=rotate-secrets-key`)
+opens each of them with the old key and saves it again under the new one. It needs the old key as `SECRETS_KEY_OLD`
+and the new one as `SECRETS_KEY`, and they reach it the same way as for `FILE_MASTER_KEY` above.
+
+1. Make a fresh backup (database, files and the settings files).
+2. Make a new key: `openssl rand -base64 32`. Save it in the password manager next to the old one.
+3. Stop the web app and the worker, so nothing is saved or queued under the old key during the run.
+4. Give the rotation both keys:
+   - **`env`**:
+
+         cd /opt/extra-duty
+         read -rsp 'Old SECRETS_KEY: ' SECRETS_KEY_OLD; export SECRETS_KEY_OLD
+         read -rsp 'New SECRETS_KEY: ' SECRETS_KEY; export SECRETS_KEY
+         docker compose run --rm -e ROLE=rotate-secrets-key -e SECRETS_KEY_OLD -e SECRETS_KEY migrate
+         unset SECRETS_KEY_OLD SECRETS_KEY
+
+     With Docker through `sudo`, write `sudo --preserve-env=SECRETS_KEY_OLD,SECRETS_KEY docker compose run ...`,
+     since `sudo` otherwise drops them.
+
+   - **`aws`**: store the new key as a new version of the same secret, changing only `SECRETS_KEY`, then run
+     `docker compose run --rm -e ROLE=rotate-secrets-key migrate`. It reads `SECRETS_KEY_OLD` from `AWSPREVIOUS`'s
+     `SECRETS_KEY`. Change one key per new version: rotate `FILE_MASTER_KEY` and `SECRETS_KEY` one after the other,
+     each with its own new version and its own run.
+   - **`infisical`**: add a secret `SECRETS_KEY_OLD` holding the old key, set `SECRETS_KEY` to the new key, then run
+     `docker compose run --rm -e ROLE=rotate-secrets-key migrate`.
+5. The rotation handles live and training. Each table is saved in one step, so if the run stops part way, running it
+   again leaves the values already on the new key as they are. It prints how many moved, how many were already on the
+   new key and which could not be read with either key, by table and row only, never the value. A value it cannot
+   read makes the run end with an error; enter that setting again in the app (an admin for the email or map keys,
+   the person for their calendar link) or restore it from the backup, and run it again.
+6. Make the new key the only one the app sees, as in step 6 above (`SECRETS_KEY` in `app.env`; nothing for `aws`;
+   delete `SECRETS_KEY_OLD` from Infisical). Keep the old key in the password manager: older backups still need it.
+7. Start the web app and the worker. Send a test email from Management, System, Email, and open a map to confirm.
+
+Values saved before 0.26.0 are read as they are and saved in the 0.26.0 format by the rotation. 0.25.1 and older
+cannot read that format: going back to them needs the database backup made before the update (`revert.sh` restores
+it).
 
 ## Updates
 

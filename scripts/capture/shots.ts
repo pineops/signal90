@@ -551,7 +551,7 @@ coord("14-sign-up-history", 1, D, async (page, ctx) => {
 
 // A signed-up row on a past detail, so No-show shows on it (a billed row has none).
 coord("15-no-shows-and-suspensions", 1, D, async (page, ctx) => {
-  const row = await one<{ id: string }>(ctx, "select j.id from jobs j where j.end_at < now() and j.end_at > now() - interval '20 days' and j.state <> 'canceled' and exists (select 1 from assignments a where a.job_id = j.id and a.status = 'signed_up') order by j.end_at desc limit 1");
+  const row = await one<{ id: string }>(ctx, "select j.id from jobs j where j.end_at < now() and j.end_at > now() - interval '60 days' and j.state <> 'canceled' and exists (select 1 from assignments a where a.job_id = j.id and a.status = 'signed_up') order by j.end_at desc limit 1");
   await page.goto(`/jobs/${row.id}?tab=manage`);
 }, { stagingOnly: true, target: card("Staffing") });
 coord("15-no-shows-and-suspensions", 2, D, async (page, ctx) => {
