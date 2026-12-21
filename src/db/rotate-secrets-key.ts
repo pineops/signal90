@@ -3,8 +3,10 @@
  * SECRETS_KEY_OLD and the new one in SECRETS_KEY. Every value SECRETS_KEY protects, live and training, is saved again
  * under the new key in the current format: the settings row (email and map keys), calendar links, alerts kept for a
  * retry, and queued emails and alerts not yet sent. Each table is one transaction. Safe to run again after an
- * interruption: values the new key already opens are left as they are. Values that cannot be read are listed by name
- * only, the rest still move, and the run exits non-zero. Steps: docs/operations.md, "Rotating SECRETS_KEY".
+ * interruption: values the new key already opens are left as they are. Live values that cannot be read are listed by
+ * name only, the rest still move, and the run exits non-zero. Training values that cannot be read are cleared instead
+ * (training is made-up data, reset each night), so live never waits on them. Steps: docs/operations.md, "Rotating
+ * SECRETS_KEY".
  */
 import "../bootstrap/clean-env";
 import { asc, eq, sql } from "drizzle-orm";
@@ -14,9 +16,10 @@ import { calendarFeeds, settings, undeliveredAlerts } from "./schema";
 import { decryptSecretWith, encryptSecretWith, isCurrentFormat, type SecretPurpose } from "../lib/crypto/secrets";
 import { errorForLog } from "../lib/log-error";
 
-export type SecretsRotationResult = { moved: number; alreadyNew: number; failed: string[] };
+export type SecretsRotationResult = { moved: number; alreadyNew: number; failed: string[]; cleared: string[] };
 
-type Keys = { oldKey: Buffer; newKey: Buffer };
+/** `clear`: a value neither key opens is removed (training) instead of listed as failed (live). */
+type Keys = { oldKey: Buffer; newKey: Buffer; clear: boolean };
 
 /** The queues whose jobs carry an encrypted body, and what it is for. */
 const QUEUE_PURPOSE: Readonly<Record<string, SecretPurpose>> = { "email.send": "queue.email", "notify.email": "queue.notify", "notify.push": "queue.notify" };
@@ -44,14 +47,18 @@ function moved(enc: string, purpose: SecretPurpose, keys: Keys): string | null {
   return encryptSecretWith(keys.newKey, plain, purpose);
 }
 
-/** Counts one value into `r`; returns its new text, or undefined when it stays as it is. */
-function step(r: SecretsRotationResult, name: string, enc: string, purpose: SecretPurpose, keys: Keys): string | undefined {
+/** Counts one value into `r`; returns its new text, undefined when it stays as it is, or null when it is to be removed. */
+function step(r: SecretsRotationResult, name: string, enc: string, purpose: SecretPurpose, keys: Keys): string | null | undefined {
   try {
     const next = moved(enc, purpose, keys);
     if (next === null) r.alreadyNew++;
     else r.moved++;
     return next ?? undefined;
   } catch {
+    if (keys.clear) {
+      r.cleared.push(name);
+      return null;
+    }
     r.failed.push(name);
     return undefined;
   }
@@ -70,7 +77,8 @@ async function moveSettings(tx: Tx, r: SecretsRotationResult, keys: Keys): Promi
       if (typeof enc !== "string" || !enc) continue;
       const next = step(r, `setting ${path.join(".")}`, enc, purpose, keys);
       if (next !== undefined && parent) {
-        parent[leaf] = next;
+        if (next === null) delete parent[leaf];
+        else parent[leaf] = next;
         changed = true;
       }
     }
@@ -95,7 +103,8 @@ async function moveUndeliveredAlerts(tx: Tx, r: SecretsRotationResult, keys: Key
     const purpose = QUEUE_PURPOSE[row.queue];
     if (!purpose || typeof row.data?.enc !== "string") continue;
     const next = step(r, `kept alert ${row.id}`, row.data.enc, purpose, keys);
-    if (next !== undefined) await tx.update(undeliveredAlerts).set({ data: { enc: next } }).where(eq(undeliveredAlerts.id, row.id));
+    if (next === null) await tx.delete(undeliveredAlerts).where(eq(undeliveredAlerts.id, row.id));
+    else if (next !== undefined) await tx.update(undeliveredAlerts).set({ data: { enc: next } }).where(eq(undeliveredAlerts.id, row.id));
   }
 }
 
@@ -115,7 +124,8 @@ async function moveQueuedJobs(tx: Tx, r: SecretsRotationResult, keys: Keys): Pro
   for (const row of rows) {
     if (!row.enc) continue;
     const next = step(r, `queued job ${row.id}`, row.enc, QUEUE_PURPOSE[row.name], keys);
-    if (next !== undefined) {
+    if (next === null) await tx.execute(sql`delete from pgboss.job where id = ${row.id}::uuid and name = ${row.name}`);
+    else if (next !== undefined) {
       await tx.execute(sql`update pgboss.job set data = jsonb_set(data, '{enc}', to_jsonb(${next}::text)) where id = ${row.id}::uuid and name = ${row.name}`);
     }
   }
@@ -123,11 +133,12 @@ async function moveQueuedJobs(tx: Tx, r: SecretsRotationResult, keys: Keys): Pro
 
 /**
  * Moves every value SECRETS_KEY protects in `db` to `newKey`. Each table is its own transaction, so a rerun after an
- * interruption starts again only where it stopped. Failures are named by table and row id, never by value.
+ * interruption starts again only where it stopped. Failures are named by table and row id, never by value. With
+ * `clearUnreadable` (training), a value neither key opens is removed and listed under `cleared`.
  */
-export async function rotateSecretsKey(db: Db, oldKey: Buffer, newKey: Buffer): Promise<SecretsRotationResult> {
-  const r: SecretsRotationResult = { moved: 0, alreadyNew: 0, failed: [] };
-  const keys = { oldKey, newKey };
+export async function rotateSecretsKey(db: Db, oldKey: Buffer, newKey: Buffer, clearUnreadable = false): Promise<SecretsRotationResult> {
+  const r: SecretsRotationResult = { moved: 0, alreadyNew: 0, failed: [], cleared: [] };
+  const keys = { oldKey, newKey, clear: clearUnreadable };
   // Sequential: one table per transaction, in a fixed order.
   for (const move of [moveSettings, moveCalendarFeeds, moveUndeliveredAlerts, moveQueuedJobs]) {
     await db.transaction((tx) => move(tx, r, keys));
@@ -151,9 +162,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     let failed = 0;
     // Sequential: each mode is moved and its pool closed before the next starts.
     for (const mode of modes) {
-      const r = await runInMode(mode, () => rotateSecretsKey(dbFor(mode), oldKey, newKey));
-      console.log(`rotate-secrets-key: ${mode}: ${r.moved} moved to the new key, ${r.alreadyNew} already on it, ${r.failed.length} failed`);
-      for (const name of r.failed) console.log(`  ${name}`);
+      const r = await runInMode(mode, () => rotateSecretsKey(dbFor(mode), oldKey, newKey, mode === "training"));
+      const cleared = mode === "training" ? `, ${r.cleared.length} unreadable and cleared` : "";
+      console.log(`rotate-secrets-key: ${mode}: ${r.moved} moved to the new key, ${r.alreadyNew} already on it, ${r.failed.length} failed${cleared}`);
+      for (const name of [...r.failed, ...r.cleared]) console.log(`  ${name}`);
       failed += r.failed.length;
       await dbFor(mode).$client.end();
     }

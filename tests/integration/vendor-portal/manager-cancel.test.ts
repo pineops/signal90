@@ -9,7 +9,7 @@ import type { Actor } from "@/domain/actor";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { signUp } from "@/domain/assignments/signup";
 import { billAssignment } from "@/domain/billing/bill";
-import { cancelJob, reactivateJob } from "@/domain/jobs/jobs";
+import { MANAGER_OWN_LATE_PAY, cancelJob, cancelJobUnchecked, reactivateJob } from "@/domain/jobs/jobs";
 import { updateSettings } from "@/domain/settings/settings";
 import { approveJobChange, cancelOrRequest, declineJobChange, vendorCancelJob } from "@/domain/vendor-portal/requests";
 import { coordinatorTodo } from "@/domain/coordinator/views";
@@ -142,6 +142,17 @@ describe("a vendor-manager deputy's cancel inside the cutoff", () => {
     await f.run((tx) => approveJobChange(f.coord, tx, req.id, before(job, 30)));
     expect(await state(job.id)).toBe("canceled");
     expect((await get().db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, a.id)))[0].s).toBe("late_canceled");
+  });
+
+  // CodeRabbit on 0.26.0: the request decision and the late-pay decision are separate reads of the settings.
+  test("a manager's own cancel that pays them by the time it is saved is refused, not recorded as late pay", async () => {
+    await f.run((tx) => updateSettings(admin, tx, { lateVendorCancelHours: 48 }));
+    const { job, positionId } = await f.mkJob();
+    const a = await f.run((tx) => signUp(manager, tx, positionId, { warningVersion: 1, now: before(job, 72) }));
+    // As if the window widened after the request check passed: the cancel itself is reached directly.
+    await expect(f.run((tx) => cancelJobUnchecked(manager, tx, job.id, "Game moved", { byVendor: true, now: before(job, 36) }))).rejects.toThrow(MANAGER_OWN_LATE_PAY);
+    expect(await state(job.id)).not.toBe("canceled");
+    expect((await get().db.select({ s: assignments.status }).from(assignments).where(eq(assignments.id, a.id)))[0].s).toBe("signed_up");
   });
 
   test("a manager signed up on it cancels at once when the cancel pays nobody", async () => {

@@ -331,7 +331,8 @@ and the new one as `SECRETS_KEY`, and they reach it the same way as for `FILE_MA
      `docker compose run --rm -e ROLE=rotate-secrets-key migrate`.
 5. The rotation handles live and training. Each table is saved in one step, so if the run stops part way, running it
    again leaves the values already on the new key as they are. It prints how many moved, how many were already on the
-   new key and which could not be read with either key, by table and row only, never the value. A value it cannot
+   new key and which could not be read with either key, by table and row only, never the value. In training, which
+   is made-up data reset each night, a value it cannot read is cleared and listed instead. A live value it cannot
    read makes the run end with an error; enter that setting again in the app (an admin for the email or map keys,
    the person for their calendar link) or restore it from the backup, and run it again.
 6. Make the new key the only one the app sees, as in step 6 above (`SECRETS_KEY` in `app.env`; nothing for `aws`;

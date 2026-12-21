@@ -893,14 +893,20 @@ async function isSignedUp(tx: Tx, jobId: string, userId: string): Promise<boolea
 /** The refusal when an assistant coordinator's cancel would pay them late cancellation pay (owner decision 2026-12-11). */
 export const OWN_LATE_PAY = "A coordinator or another assistant coordinator cancels a detail you are on when it pays late cancellation.";
 
+/** The refusal when a vendor manager's own cancel turns out to pay them late cancellation pay at the moment it is saved. */
+export const MANAGER_OWN_LATE_PAY = "This cancel now pays you late cancellation pay, so it goes to a coordinator. Cancel again to send the request.";
+
 /**
  * An assistant coordinator cannot pay themselves: a cancel that keeps late cancellation pay is refused while they are
  * signed up on the detail, however the pay comes about (their choice on a held detail, a vendor cancellation they
- * record, or a detail that has started). A deputy who manages the vendor sends a request (managerCancelIsRequest).
+ * record, or a detail that has started). A deputy who manages the vendor sends a request (managerCancelIsRequest);
+ * should one still reach here with the pay decided differently (the late-pay window changed in between), it is
+ * refused too, so late pay is only ever recorded as decided here.
  */
 async function assertNotPayingThemselves(actor: Actor, tx: Tx, jobId: string): Promise<void> {
-  if (actor.role !== "assistant_coordinator") return;
-  if (await isSignedUp(tx, jobId, actor.userId)) throw new ForbiddenError(OWN_LATE_PAY);
+  if (actor.role !== "assistant_coordinator" && actor.role !== "personnel") return;
+  if (!(await isSignedUp(tx, jobId, actor.userId))) return;
+  throw new ForbiddenError(actor.role === "personnel" ? MANAGER_OWN_LATE_PAY : OWN_LATE_PAY);
 }
 
 /**

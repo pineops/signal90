@@ -72,9 +72,9 @@ describe("SECRETS_KEY change", () => {
       await live.update(settings).set({ value }).where(eq(settings.id, row.id));
 
       const r = await rotateSecretsKey(live, oldKey(), newKey);
-      expect(r).toEqual({ moved: 7, alreadyNew: 0, failed: [] });
+      expect(r).toEqual({ moved: 7, alreadyNew: 0, failed: [], cleared: [] });
       // Training has no job queue yet: its other stores still move.
-      expect(await rotateSecretsKey(training, oldKey(), newKey)).toEqual({ moved: 6, alreadyNew: 0, failed: [] });
+      expect(await rotateSecretsKey(training, oldKey(), newKey)).toEqual({ moved: 6, alreadyNew: 0, failed: [], cleared: [] });
 
       expect(await read(live, newKey, l.admin.userId, l.alert.id)).toEqual(plain);
       expect(await read(training, newKey, t.admin.userId, t.alert.id)).toEqual(plain);
@@ -82,7 +82,7 @@ describe("SECRETS_KEY change", () => {
       expect(JSON.parse(decryptSecretWith(newKey, job.enc, "queue.email"))).toMatchObject({ subject: "Queued" });
       await expect(read(live, oldKey(), l.admin.userId, l.alert.id)).rejects.toThrow();
 
-      expect(await rotateSecretsKey(live, oldKey(), newKey)).toEqual({ moved: 0, alreadyNew: 7, failed: [] });
+      expect(await rotateSecretsKey(live, oldKey(), newKey)).toEqual({ moved: 0, alreadyNew: 7, failed: [], cleared: [] });
     } finally {
       await training.$client.end();
     }
@@ -107,6 +107,26 @@ describe("SECRETS_KEY change", () => {
     expect(JSON.stringify(r)).not.toContain("secret-link");
     expect((await read(db, newKey, admin.userId, alert.id)).feed).toBe(plain.feed);
     await db.delete(calendarFeeds).where(eq(calendarFeeds.id, broken.id));
+    await db.delete(users).where(eq(users.id, other.userId)).catch(() => {});
+  });
+
+  test("in training, a value neither key opens is cleared, not failed, so live never waits on it", async () => {
+    const { db } = get();
+    const { admin } = await fill(db);
+    const stranger = randomBytes(32);
+    const other = (await makeUser(db, "personnel", "rot-train@example.test")).actor;
+    const [feed] = await db
+      .insert(calendarFeeds)
+      .values({ userId: other.userId, urlEnc: encryptSecretWith(stranger, "https://calendar.example.test/t.ics", `calendar.feed:${other.userId}`) })
+      .returning();
+    const [alert] = await db.insert(undeliveredAlerts).values({ userId: admin.userId, queue: NOTIFY_PUSH_QUEUE, data: { enc: encryptSecretWith(stranger, "{}", "queue.notify") } }).returning();
+
+    const r = await rotateSecretsKey(db, oldKey(), newKey, true);
+    expect(r.failed).toEqual([]);
+    expect(r.cleared).toEqual([`calendar feed ${feed.id}`, `kept alert ${alert.id}`]);
+    expect((await db.select().from(calendarFeeds).where(eq(calendarFeeds.id, feed.id)))[0].urlEnc).toBeNull();
+    expect(await db.select().from(undeliveredAlerts).where(eq(undeliveredAlerts.id, alert.id))).toEqual([]);
+    await db.delete(calendarFeeds).where(eq(calendarFeeds.id, feed.id));
     await db.delete(users).where(eq(users.id, other.userId)).catch(() => {});
   });
 });
