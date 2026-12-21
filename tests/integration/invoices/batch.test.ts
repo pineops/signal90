@@ -24,7 +24,8 @@ import { recordW9Received } from "@/domain/w9/received";
 import { uploadW9 } from "@/domain/w9/w9";
 import { approveCurrentW9 } from "../w9/helpers";
 import { invoiceTimeline, vendorMarkPaid } from "@/domain/billing/payments";
-import { deliverInvoiceBatchEmail, redactProviderError } from "@/domain/invoices/batch";
+import { deliverInvoiceBatchEmail } from "@/domain/invoices/batch";
+import { redactProviderError } from "@/lib/email/redact";
 import { MAX_EMAIL_ATTACHMENT_BYTES } from "@/domain/invoices/email-parts";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
@@ -910,9 +911,13 @@ describe("batched invoice sending", () => {
     expect(inv).toMatchObject({ status: "paid", paidSendQueued: true });
     expect(inv.deputyPaidAt).not.toBeNull();
     const r = await db.transaction((tx) => sendInvoiceBatch(fx.coord, tx, fx.vendorId, SEND, FRIDAY));
-    setEmailSender({ send: () => Promise.reject(new Error("421 service unavailable")) });
+    setEmailSender({ send: () => Promise.reject(new Error("421 service unavailable for ap@bills.example.test")) });
     await expect(deliverInvoiceBatchEmail(r.batchId, { finalAttempt: true })).rejects.toThrow("421");
     setEmailSender(mail);
+    // The audit keeps the cleaned reason, as the timeline does.
+    const audit = await db.execute(sql`select after from audit_log where action = 'invoice_batch.email_failed' and entity_id = ${r.batchId}`);
+    expect(JSON.stringify(audit.rows[0].after)).toContain("421 service unavailable");
+    expect(JSON.stringify(audit.rows[0].after)).not.toContain("ap@bills.example.test");
     const back = await row(inv.id);
     expect(back.status).toBe("paid");
     expect(back.sentAt).toBeNull();

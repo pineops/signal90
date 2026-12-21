@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { alertBestEffort, recordSent, recordW9Reads } from "./record-sent";
+import { redactProviderError } from "@/lib/email/redact";
 import { errorForLog } from "@/lib/log-error";
 import { allowLongTransaction, withTx, type Tx } from "@/db/client";
 import { invoices, notifications, users, vendors } from "@/db/schema";
@@ -206,7 +207,7 @@ async function markFailed(invoiceId: string, reason: string, summary: string): P
       entityType: "invoice",
       entityId: invoiceId,
       before: { emailStatus: inv.emailStatus },
-      after: { emailStatus: "failed", reason },
+      after: { emailStatus: "failed", reason: redactProviderError(reason) },
     });
     const { invoiceNumberPrefix } = await getSettings(tx);
     const number = formatInvoiceNumber(invoiceNumberPrefix, inv.number);

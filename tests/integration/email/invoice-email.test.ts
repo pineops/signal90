@@ -256,7 +256,7 @@ describe("invoice email delivery", () => {
     const down = {
       sendMail() {
         attempts++;
-        return Promise.reject(new Error("smtp connect refused: 10.0.0.5 secret-host"));
+        return Promise.reject(new Error("smtp connect refused: 10.0.0.5 secret-host for ap@bills.example.test"));
       },
     };
     setEmailSender(smtpSender("a@b.test", { host: "x", port: 25, secure: false, user: "", password: "" }, down));
@@ -283,6 +283,8 @@ describe("invoice email delivery", () => {
     for (const n of alerts) expect(n.body).not.toContain("secret-host");
     const audit = await db.execute(sql`select after from audit_log where action = 'invoice.email_failed' and entity_id = ${inv.id}`);
     expect(JSON.stringify(audit.rows[0].after)).toContain("secret-host");
+    // The audit keeps the same cleaned reason staff see on the timeline: no addresses or credentials.
+    expect(JSON.stringify(audit.rows[0].after)).not.toContain("ap@bills.example.test");
   });
 
   test("while outgoing email is paused an invoice is not emailed: it fails at once with the reason (owner decision 2026-12-06)", async () => {
