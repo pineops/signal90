@@ -131,6 +131,8 @@ describe("scripts/restore.sh (owner decision 2026-12-21)", () => {
     expect(r.code).not.toBe(0);
     expect(r.out).toContain("the database is restored");
     expect(r.out).toContain("but the files are not");
+    // Nothing was moved, so no empty folder is left.
+    expect(asides()).toEqual([]);
     expect(calls()).not.toContain("compose up -d");
   });
 

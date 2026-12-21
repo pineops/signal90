@@ -6,7 +6,7 @@
  * still move, and the run exits non-zero. Steps: docs/operations.md, "Rotating FILE_MASTER_KEY".
  */
 import "../bootstrap/clean-env";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { dbFor, runInMode, trainingConfigured, type Db, type DataMode } from "./client";
 import { files } from "./schema";
@@ -19,10 +19,10 @@ export type RotationResult = { rotated: number; alreadyNew: number; failed: Arra
 /**
  * Moves every encrypted file to `newKey`, in id order. Files whose key id is already the new key's are skipped, so
  * a rerun after an interruption picks up where it stopped. A file that cannot be read or moved is listed in
- * `failed` and the rest still go on.
+ * `failed` and the rest still go on. A deleted file has no stored object left, so it is not read.
  */
 export async function rotateFileKey(db: Db, storage: Storage, oldKey: Buffer, newKey: Buffer): Promise<RotationResult> {
-  const rows = await db.select({ id: files.id, storageKey: files.storageKey }).from(files).where(eq(files.encrypted, true)).orderBy(asc(files.id));
+  const rows = await db.select({ id: files.id, storageKey: files.storageKey }).from(files).where(and(eq(files.encrypted, true), isNull(files.deletedAt))).orderBy(asc(files.id));
   const result: RotationResult = { rotated: 0, alreadyNew: 0, failed: [] };
   // Sequential: one file at a time, so a failure is recorded for that file and memory stays bounded.
   for (const row of rows) {

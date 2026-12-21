@@ -337,6 +337,11 @@ and break the build. Then it restarts the app on the new version, in one of two 
 
 `--image` or `--build` chooses for one run, whatever `.env` says.
 
+**Updating from a release before 0.27.0:** first run `docker compose stop web worker`. That update encrypts the files
+already stored, and while it does, the old version would answer "File not found" for the ones already done and could
+still save an upload unencrypted. The update starts both again. If you did not stop them, the next update encrypts any
+file left.
+
     cd /opt/extra-duty
     scripts/update.sh --dry-run
     scripts/update.sh

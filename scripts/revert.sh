@@ -117,11 +117,15 @@ restore_files() {
   aside="$dir/var/set-aside-$(date +%Y-%m-%d-%H%M%S)"
   mkdir -p "$aside" && chmod 700 "$dir/var" "$aside" || return 1
   moved=$(docker compose run --rm --no-deps -T --user 0 --entrypoint sh -v "$restore:/backup" -v "$aside:/aside" migrate \
-    -s -- /data /backup/files.tar.gz /aside < "$dir/scripts/restore-files.sh" | tail -n 1) || return 1
+    -s -- /data /backup/files.tar.gz /aside < "$dir/scripts/restore-files.sh" | tail -n 1) || {
+    # Removed only if nothing was moved into it.
+    rmdir "$aside" 2>/dev/null || echo "Files uploaded after the backup was made may already be in $aside. Check that folder before removing it." >&2
+    return 1
+  }
   if [[ "$moved" =~ ^[1-9][0-9]*$ ]]; then
     echo "Moved $moved files uploaded after the backup was made to $aside (they are not in the backup). Check them, then remove that folder."
   else
-    rm -rf "$aside"
+    rmdir "$aside" || echo "Check $aside: it holds files that were moved there." >&2
   fi
 }
 

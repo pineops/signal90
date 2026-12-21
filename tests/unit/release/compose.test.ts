@@ -194,7 +194,7 @@ describe("docker-compose.yml images", () => {
 describe(".dockerignore", () => {
   test("keeps install data, backups and local copies out of a build in the install folder", () => {
     const lines = new Set(readFileSync(".dockerignore", "utf8").split(/\r?\n/).map((l) => l.trim()));
-    for (const path of [".env", ".env.*", "app.env", "var", "files", "backups", "*.local", "docker-compose.override.yml", "tests/multiuser", ".claude"]) {
+    for (const path of [".env", ".env.*", "app.env", "app.env.*", "var", "files", "backups", "*.local", "docker-compose.override.yml", "tests/multiuser", ".claude"]) {
       expect(lines.has(path), path).toBe(true);
     }
   });
