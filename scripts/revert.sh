@@ -109,6 +109,22 @@ restore_database() {
   fi
 }
 
+# Puts the backup's live files back (scripts/restore-files.sh, in the migrate container). Files uploaded since the
+# backup was made are moved to a dated folder in var/ first, readable by root only, and the folder is named; an empty
+# one is removed again (owner decision 2026-12-21).
+restore_files() {
+  local dir=$1 restore=$2 aside moved
+  aside="$dir/var/set-aside-$(date +%Y-%m-%d-%H%M%S)"
+  mkdir -p "$aside" && chmod 700 "$dir/var" "$aside" || return 1
+  moved=$(docker compose run --rm --no-deps -T --user 0 --entrypoint sh -v "$restore:/backup" -v "$aside:/aside" migrate \
+    -s -- /data /backup/files.tar.gz /aside < "$dir/scripts/restore-files.sh" | tail -n 1) || return 1
+  if [[ "$moved" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Moved $moved files uploaded after the backup was made to $aside (they are not in the backup). Check them, then remove that folder."
+  else
+    rm -rf "$aside"
+  fi
+}
+
 main() {
   local yes=0 key=/root/extra-duty-backup.key
   while [[ $# -gt 0 ]]; do
@@ -255,8 +271,7 @@ main() {
   } | "${psql[@]}" -d postgres || die "$db_only Could not empty the training database. Fix what stopped it above, $again"
   grants extra_duty_training | "${psql[@]}" -d extra_duty_training || die "$db_only Could not set up the training database's grants. Fix what stopped it above, $again"
   echo "Restoring the files from the backup."
-  docker compose run --rm --no-deps --user 0 --entrypoint tar -v "$tmp/restore:/backup" migrate -C /data -xzf /backup/files.tar.gz \
-    || die "$db_only Could not restore the files. Fix what stopped it above, $again"
+  restore_files "$dir" "$tmp/restore" || die "$db_only Could not restore the files. Fix what stopped it above, $again"
 
   local finish="The database and files are back as they were before the update, but the revert did not finish."
   # The undone update's record is kept aside, so this revert's own update is not taken for one to undo.

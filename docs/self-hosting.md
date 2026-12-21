@@ -398,8 +398,10 @@ comes from): the restored database and files can be read only with it. Put the b
   the command the script prints. Until that swap, a failure changes nothing and leaves `web` and `worker` stopped: put
   back the current key if you changed it for the revert, then run `docker compose up -d --force-recreate web worker`.
 - It empties the training database, which the release step fills again with demo data, and puts the backup's files
-  back. If either step fails, fix the cause and run `sudo scripts/revert.sh` again: it finishes without restoring the
-  database a second time.
+  back. Files uploaded after the backup was made are first moved to `var/set-aside-<date>-<time>` in the install
+  folder (readable by root only), and the revert names that folder: check those files, then remove it. If either step
+  fails, fix the cause and run `sudo scripts/revert.sh` again: it finishes without restoring the database a second
+  time.
 - With S3 storage (`STORAGE_DRIVER=s3`), backups do not hold the stored files, so the revert leaves them as they
   are. To put them back as they were before the update, restore them from the bucket's versioning.
 - Then it runs `scripts/update.sh` with the saved release, which restarts the app on the old version. If that step
@@ -423,31 +425,22 @@ update, use `scripts/revert.sh` instead (section 6, "Undoing an update").
 3. On a new machine, get the app's image first so the restore does not build it. On Intel or AMD, run the
    `docker pull` and `docker tag` lines from section 3. On ARM, run `docker compose build` in `/opt/extra-duty`
    (not `up --build`, which would start the app before the restore).
-4. Decrypt the backup into a private temporary folder and restore from it. The secret key must already be in
-   `/root/extra-duty-backup.key` (step 2); the last line removes it again:
+4. Restore with `scripts/restore.sh`. The secret key must already be in `/root/extra-duty-backup.key` (step 2); the
+   last line removes it again:
 
        cd /opt/extra-duty
-       restore=$(mktemp -d)
-       sudo age -d -i /root/extra-duty-backup.key /var/backups/extra-duty/2026-11-24.tar.age | tar -C "$restore" -xf -
-       docker compose up -d postgres
-       docker compose stop web worker
-       docker compose exec -T postgres pg_restore -U extra_duty_owner -d extra_duty --clean --if-exists --no-owner \
-         < "$restore/extra_duty.dump"
-       docker compose run --rm --no-deps --user 0 --entrypoint tar -v "$restore:/backup" migrate \
-         -C /data -xzf /backup/files.tar.gz
-       docker compose up -d
-       rm -rf "$restore"
+       sudo scripts/restore.sh /var/backups/extra-duty/2026-11-24.tar.age
        sudo shred -u /root/extra-duty-backup.key
 
-Over an existing database, `pg_restore --clean` prints 3 errors like `cannot drop inherited constraint "..." of
-relation "job_common"` (or of a `queue_stats_<date>` table) and ends with `errors ignored on restore: 3`. They are
-harmless. Those tables belong to the background job queue (pg-boss) and are partitioned, so their constraints cannot
-be dropped one by one; the tables themselves are still dropped and rebuilt from the backup. A restore onto a fresh
-database does not print them.
+   It says what it will do and asks first. It restores the database into a new database in one step that stops at
+   the first error, and only then swaps it in for the live one, which it keeps (as
+   `extra_duty_before_restore_<date>_<time>`) until you drop it; it prints the command. A damaged or wrong backup
+   therefore changes nothing. Before it puts the backup's files back, any file uploaded after the backup was made is
+   moved to `var/set-aside-<date>-<time>` in the install folder (readable by root only), and the restore names that
+   folder: check those files, then remove it. Last, it starts the site (`docker compose up -d`), which runs the
+   release step first.
 
-The second `tar` line puts the live files back into the files folder with their names and owner (the app's user,
-1000). With `FILES_PATH` you can unpack into that folder directly instead
-(`tar -xzf "$restore/files.tar.gz" -C <FILES_PATH>`, then `chown -R 1000:1000 <FILES_PATH>`).
+The files go back into the files folder with their names and owner (the app's user, 1000), `FILES_PATH` included.
 
 Then sign in and open a W-9 to confirm the files decrypt. If they do not, `app.env` does not hold the keys that were
 in use when the backup was made.

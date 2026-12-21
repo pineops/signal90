@@ -238,11 +238,16 @@ every day, which admins cannot turn off, unless its backup tool writes that file
 
 ## Restore
 
+With the Docker install, `scripts/restore.sh` does steps 1 to 3 and 5 (self-hosting.md, section 7). By hand:
+
 1. Stop the web app and the worker. Decrypt the backup into a private temporary folder with the key kept with the
    settings files.
-2. Restore the database dump into an empty database: `pg_restore --clean --if-exists --no-owner --role=<owner role>`
-   (or create a fresh database and restore into it).
-3. Put the files back with the same names: unpack or copy the backed-up folder into `STORAGE_LOCAL_DIR` (owned by
+2. Restore the database dump into a new, empty database, in one transaction that stops at the first error
+   (`pg_restore --no-owner --role=<owner role> --exit-on-error --single-transaction -d <new database>`). Only then
+   rename the live database aside and the new one into its place, and keep the old one until the site is checked.
+   Never restore with `--clean` over the live database: a damaged backup would drop it partway.
+3. Put the files back with the same names. First move any file the backup does not hold (one uploaded after it was
+   made) out of `STORAGE_LOCAL_DIR` to a private folder, then unpack or copy the backed-up folder into it (owned by
    the app's user), or copy the objects into the live bucket.
 4. Put the `.env` and `app.env` from the password manager in place. `FILE_MASTER_KEY` and `SECRETS_KEY` must be the
    ones the backup was made with, in `app.env` or in the secrets source. Delete the decrypted copy when the restore
