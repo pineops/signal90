@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, inArray, isNull, lte, notExists, notInArray, or, gte, isNotNull } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, lte, notExists, notInArray, or, gte, isNotNull, sql } from "drizzle-orm";
 import { tidyAddress } from "@/lib/address-match";
 import type { Tx } from "@/db/client";
 import { assignments, invoices, jobs, users, vendorDocuments, vendorHolds, vendorLocations, vendors, vendorTypes, vendorUsers } from "@/db/schema";
@@ -432,8 +432,11 @@ export async function addLocation(actor: Actor, tx: Tx, vendorId: string, input:
 /**
  * The vendor's active location with this name and address, if there is one: a request sent again with "Add a new
  * location" reuses it, so the retry is refused as a duplicate rather than making a second location and detail.
+ * Holds the vendor's new-location lock to the end of the transaction, so two such requests sent at once run one at a
+ * time and the second finds the first's location.
  */
 export async function sameLocation(tx: Tx, vendorId: string, input: LocationInput): Promise<string | null> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"vendor-location:" + vendorId}, 0))`);
   const address = tidied(cleanText(input.address));
   const [row] = await tx
     .select({ id: vendorLocations.id })

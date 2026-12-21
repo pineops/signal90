@@ -1,3 +1,4 @@
+import { waitForLockWaits } from "../../setup/lock-wait";
 import { byText } from "@/lib/sort";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -222,6 +223,40 @@ describe("vendor portal", () => {
       await expect(run((tx) => submitRequest(vendorUser, tx, several))).rejects.toMatchObject({ checks: [{ check: "job.duplicate" }] });
       const places = await get().db.select({ id: vendorLocations.id }).from(vendorLocations).where(and(eq(vendorLocations.vendorId, fx.vendorId), eq(vendorLocations.name, "Retry Hall")));
       expect(places.map((p) => p.id)).toEqual([first.locationId]);
+    });
+
+    test("a series with a new location sent again is refused, and so is the second of two sent at once", async () => {
+      const start = new Date(Math.ceil(inHours(400).getTime() / 60_000) * 60_000);
+      const days = [agencyDayKey(start), agencyDayKey(new Date(start.getTime() + 24 * HOUR))];
+      const series = baseInput({ title: "Series retry", startAt: start, endAt: new Date(start.getTime() + 4 * HOUR), newLocation: { name: "Series Hall", address: "11 Example Ave" }, dates: { kind: "dates", dates: days } });
+      expect(await run((tx) => submitRequest(vendorUser, tx, series))).toHaveLength(2);
+      await expect(run((tx) => submitRequest(vendorUser, tx, series))).rejects.toMatchObject({ checks: [{ check: "job.duplicate" }] });
+
+      const at = new Date(start.getTime() + 72 * HOUR);
+      const once = baseInput({ title: "Sent twice", startAt: at, endAt: new Date(at.getTime() + 4 * HOUR), newLocation: { name: "Twice Hall", address: "12 Example Ave" } });
+      let made!: () => void;
+      const reached = new Promise<void>((resolve) => (made = resolve));
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const first = run(async (tx) => {
+        await submitRequest(vendorUser, tx, once);
+        made();
+        await gate;
+      });
+      await reached;
+      const second = run((tx) => submitRequest(vendorUser, tx, once)).then(
+        () => "saved",
+        (e: unknown) => e,
+      );
+      try {
+        await waitForLockWaits(get().db);
+      } finally {
+        release();
+        await Promise.allSettled([first, second]);
+      }
+      expect(await second).toMatchObject({ checks: [{ check: "job.duplicate" }] });
+      const places = await get().db.select({ id: vendorLocations.id }).from(vendorLocations).where(and(eq(vendorLocations.vendorId, fx.vendorId), eq(vendorLocations.name, "Twice Hall")));
+      expect(places).toHaveLength(1);
     });
 
     test("a vendor request records that it came from a vendor request, with the address and device (owner decision 2026-12-06)", async () => {
