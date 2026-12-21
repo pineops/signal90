@@ -18,3 +18,11 @@ coverage
 docs
 !docs/manuals
 docs/manuals/pdf
+# Install data and local copies never enter the build context, even when an update builds in the install folder.
+files
+backups
+*.local
+docker-compose.override.yml
+tests/multiuser
+scripts/video
+.claude
