@@ -378,7 +378,8 @@ commit and attaches it to the GitHub release with its SHA-256 checksum: `signal-
 (`UPDATE_SOURCE` in `.env`). `scripts/update.sh --source` checks a tarball against the `.sha256` beside it
 before unpacking and refuses a missing or wrong checksum; `--no-checksum` is only for a source that publishes none.
 
-Rolling back to an older image is safe only when the new version added no migrations; otherwise restore the backup
+Rolling back to an older image is safe only when the new version added no migrations and did not change how files
+are stored (0.27.0 encrypts every stored file, which an older version cannot read); otherwise restore the backup
 taken in step 2. With Docker Compose, `scripts/revert.sh` does both: it puts back the release before the last update
 and the backup `scripts/update.sh` made first (self-hosting.md, section 6, "Undoing an update"). Settings that
 exist only in the newer version are not kept: an older version drops them at its next settings save. Set them
