@@ -651,14 +651,21 @@ export async function watchJob(actor: Actor, tx: Tx, jobId: string, now: Date = 
 /** Ends every open watch the person has on the detail. Returns null when there was none. */
 export async function unwatchJob(actor: Actor, tx: Tx, jobId: string, now: Date = new Date()): Promise<JobWatch | null> {
   assertCan(actor, "job.watch");
+  // Locked first, so the audit keeps each row as it was; a watch another unwatch ended meanwhile drops out here.
+  const open = await tx
+    .select()
+    .from(jobWatches)
+    .where(and(eq(jobWatches.userId, actor.userId), eq(jobWatches.jobId, jobId), isNull(jobWatches.endedAt)))
+    .for("update");
+  if (open.length === 0) return null;
   const ended = await tx
     .update(jobWatches)
     .set({ endedAt: now })
-    .where(and(eq(jobWatches.userId, actor.userId), eq(jobWatches.jobId, jobId), isNull(jobWatches.endedAt)))
+    .where(inArray(jobWatches.id, open.map((w) => w.id)))
     .returning();
   // Sequential: audit writes in this transaction.
   for (const w of ended) {
-    await recordAudit(tx, { actor, action: "job.unwatch", entityType: "job_watch", entityId: w.id, before: { ...w, endedAt: null }, after: w });
+    await recordAudit(tx, { actor, action: "job.unwatch", entityType: "job_watch", entityId: w.id, before: open.find((o) => o.id === w.id) ?? null, after: w });
   }
   return ended[0] ?? null;
 }

@@ -30,4 +30,16 @@ describe("watching a detail twice at once", () => {
     expect((await f.run((tx) => unwatchJob(who, tx, job.id)))?.endedAt).toBeInstanceOf(Date);
     expect(await open()).toEqual([]);
   });
+
+  test("the unwatch audit keeps the watch as it was before it ended", async () => {
+    const f = await setupFixture(get().db, "wu");
+    const { job } = await f.mkJob();
+    const who = await f.person();
+    const watched = await f.run((tx) => watchJob(who, tx, job.id));
+    await f.run((tx) => unwatchJob(who, tx, job.id, new Date(watched.updatedAt.getTime() + 60_000)));
+    const [entry] = await get().db.select().from(auditLog).where(and(eq(auditLog.actorUserId, who.userId), eq(auditLog.action, "job.unwatch")));
+    const before = entry.before as { endedAt: string | null; updatedAt: string };
+    expect(before.endedAt).toBeNull();
+    expect(new Date(before.updatedAt).getTime()).toBe(watched.updatedAt.getTime());
+  });
 });

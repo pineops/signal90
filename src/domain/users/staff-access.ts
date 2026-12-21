@@ -72,7 +72,8 @@ export async function sendStaffPasswordReset(actor: Actor, tx: Tx, userId: strin
 /**
  * Ends every open sign-in session of the account (it signs in again with its password) and removes its push
  * subscriptions, so a lost device stops showing its alerts. No device stays trusted and no emailed code already sent
- * works (owner decision 2026-12-18), so the next sign-in needs a new code. Not for one's own account.
+ * works (owner decision 2026-12-18), so the next sign-in needs a new code when the person's role requires codes. Not
+ * for one's own account.
  * The person's lock comes first, as in deactivation and an email change, so neither runs halfway through this.
  */
 export async function signOutEverywhere(actor: Actor, tx: Tx, userId: string, now: Date = new Date()): Promise<number> {

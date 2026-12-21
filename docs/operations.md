@@ -307,9 +307,10 @@ alerts queued but not yet sent (failed ones too, since they can be retried). The
 opens each of them with the old key and saves it again under the new one. It needs the old key as `SECRETS_KEY_OLD`
 and the new one as `SECRETS_KEY`, and they reach it the same way as for `FILE_MASTER_KEY` above.
 
-1. Make a fresh backup (database, files and the settings files).
-2. Make a new key: `openssl rand -base64 32`. Save it in the password manager next to the old one.
-3. Stop the web app and the worker, so nothing is saved or queued under the old key during the run.
+1. Stop the web app and the worker, so nothing is saved, queued or sent under the old key during the run.
+2. Make a fresh backup (database, files and the settings files) now that they are stopped, so a queued email or
+   alert restored from it is exactly what was waiting.
+3. Make a new key: `openssl rand -base64 32`. Save it in the password manager next to the old one.
 4. Give the rotation both keys:
    - **`env`**:
 

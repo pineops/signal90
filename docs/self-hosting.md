@@ -497,8 +497,8 @@ the W-9 and the error.
 emails and alerts. Change it for the same reasons, the same way:
 
     cd /opt/extra-duty
-    sudo scripts/backup.sh
     docker compose stop web worker
+    sudo scripts/backup.sh
     read -rsp 'Current SECRETS_KEY: ' SECRETS_KEY_OLD; export SECRETS_KEY_OLD
     read -rsp 'New SECRETS_KEY: ' SECRETS_KEY; export SECRETS_KEY
     docker compose run --rm -e ROLE=rotate-secrets-key -e SECRETS_KEY_OLD -e SECRETS_KEY migrate
