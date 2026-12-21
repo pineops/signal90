@@ -355,10 +355,11 @@ and break the build. Then it restarts the app on the new version, in one of two 
 - It keeps the release it replaces as `var/previous-release.tar.gz` and writes `var/last-update`: the two versions,
   the backup, and whether the update finished. Run again after an update that did not finish, it keeps that first
   backup and saved release, since they are still the state before it.
-- It never touches these: `.env`, `app.env`, `docker-compose.override.yml`, the `files` folder (and the
+- It never touches these: `.env`, `app.env` and copies of them (such as `.env.bak` or `app.env.old`, but not the
+  `.example` files, which come with each release), `docker-compose.override.yml`, the `files` folder (and the
   `FILES_PATH` folder when it is inside the install, as `docker compose config` reports it; it stops if Compose
-  cannot read the settings), `backups`, a `--backup-out` folder inside the install, `backup.sh`, `var`, `.git` and
-  any file ending in `.local`. Put any other file of your own outside the install folder, or it is removed.
+  cannot read the settings), `backups`, a `--backup-out` folder inside the install, `backup.sh`, `var` (which only
+  root can read), `.git` and any file ending in `.local`. Put any other file of your own outside the install folder, or it is removed.
 - It refuses to run in a folder that does not look like an install, with a download that is not a release, or with
   a tarball that does not match its checksum. With `UPDATE_FROM=image` it also refuses a release with no published
   image, or one that is not a ghcr.io image pinned by digest; run it with `--build` to build that release instead.

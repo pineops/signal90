@@ -67,6 +67,8 @@ function makeInstall(): void {
     "src/same.ts": "same\n",
     ".env": "FILES_PATH=/placeholder\n",
     "app.env": "SECRETS_KEY=x\n",
+    ".env.bak": "FILES_PATH=/older\n",
+    "app.env.old": "SECRETS_KEY=older\n",
     "docker-compose.override.yml": "services: {}\n",
     "files/live/w9.bin": "encrypted\n",
     "backups/2026-11-01/dump": "dump\n",
@@ -206,7 +208,7 @@ describe("scripts/update.sh", () => {
       .filter((l) => /^[-+~] /.test(l))
       .map((l) => l.slice(2));
     expect(listed.length).toBeGreaterThan(0);
-    for (const kept of [".env", "app.env", "docker-compose.override.yml", "files/", "uploads/", "backups/", "backup.sh", "notes.local", "docker/caddy.local"]) {
+    for (const kept of [".env", "app.env", ".env.bak", "app.env.old", "docker-compose.override.yml", "files/", "uploads/", "backups/", "backup.sh", "notes.local", "docker/caddy.local"]) {
       expect(listed.filter((p) => p === kept || (kept.endsWith("/") && p.startsWith(kept))), kept).toEqual([]);
     }
   });
@@ -230,6 +232,8 @@ describe("scripts/update.sh", () => {
     expect(read("src/app/kept/page.tsx")).toBe("new body\n");
     expect(read(".env.example")).toBe("SITE_DOMAIN=\n");
     expect(read("app.env")).toBe("SECRETS_KEY=x\n");
+    expect(read(".env.bak")).toBe("FILES_PATH=/older\n");
+    expect(read("app.env.old")).toBe("SECRETS_KEY=older\n");
     expect(read(".env")).toContain("FILES_PATH=");
     expect(read("docker-compose.override.yml")).toBe("services: {}\n");
     expect(read("files/live/w9.bin")).toBe("encrypted\n");
@@ -692,11 +696,15 @@ describe("scripts/update.sh", () => {
         expect(listed, p).toContain(p);
       }
       for (const p of listed) {
-        expect(p, p).not.toMatch(/^(\.env|app\.env|docker-compose\.override\.yml|backup\.sh|files\/|uploads\/|backups\/|var\/)|\.local$/);
+        expect(p, p).not.toMatch(/^(\.env|app\.env)(\.(?!example$)[^/]+)?$/);
+        expect(p, p).not.toMatch(/^(docker-compose\.override\.yml|backup\.sh|files\/|uploads\/|backups\/|var\/)|\.local$/);
       }
       const old = spawnSync("tar", ["-xzOf", archive, "./src/app/kept/page.tsx"], { encoding: "utf8" });
       expect(old.stdout || spawnSync("tar", ["-xzOf", archive, "src/app/kept/page.tsx"], { encoding: "utf8" }).stdout).toBe("old body\n");
       expect(read("var/previous-release.tar.gz.sha256").split(/\s+/)[0]).toBe(sha256(archive));
+      // Only root may read the saved release and the record (owner decision 2026-12-21).
+      expect(lstatSync(join(install, "var")).mode & 0o777).toBe(0o700);
+      expect(lstatSync(archive).mode & 0o077).toBe(0);
     });
 
     test("a failed backup stops the update before anything changes", () => {
