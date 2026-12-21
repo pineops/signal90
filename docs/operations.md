@@ -319,6 +319,9 @@ and the new one as `SECRETS_KEY`, and they reach it the same way as for `FILE_MA
          docker compose run --rm -e ROLE=rotate-secrets-key -e SECRETS_KEY_OLD -e SECRETS_KEY migrate
          unset SECRETS_KEY_OLD SECRETS_KEY
 
+     With Docker through `sudo`, write `sudo --preserve-env=SECRETS_KEY_OLD,SECRETS_KEY docker compose run ...`,
+     since `sudo` otherwise drops them.
+
    - **`aws`**: store the new key as a new version of the same secret, changing only `SECRETS_KEY`, then run
      `docker compose run --rm -e ROLE=rotate-secrets-key migrate`. It reads `SECRETS_KEY_OLD` from `AWSPREVIOUS`'s
      `SECRETS_KEY`. Change one key per new version: rotate `FILE_MASTER_KEY` and `SECRETS_KEY` one after the other,

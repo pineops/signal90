@@ -504,9 +504,12 @@ emails and alerts. Change it for the same reasons, the same way:
     docker compose run --rm -e ROLE=rotate-secrets-key -e SECRETS_KEY_OLD -e SECRETS_KEY migrate
     unset SECRETS_KEY_OLD SECRETS_KEY
 
-It can be run again after an interruption. When it finishes with no errors, put the new key in `app.env` as
-`SECRETS_KEY`, save it in the password manager, keep the old one for older backups, and start again with
-`docker compose up -d`. If it lists a value it could not read, enter that setting again in the app and run it again.
+If you run Docker through `sudo`, write `sudo --preserve-env=SECRETS_KEY_OLD,SECRETS_KEY docker compose run ...`, since
+`sudo` otherwise drops them. It can be run again after an interruption. When it finishes with no errors, put the new
+key in `app.env` as `SECRETS_KEY`, save it in the password manager, keep the old one for older backups, and start
+again with `docker compose up -d`. If it lists a setting it could not read, enter that setting again in the app and
+run it again. A queued email or alert cannot be entered again: restore it from the backup, as operations.md
+"Rotating SECRETS_KEY" describes, and run it again.
 With the secrets in AWS Secrets Manager or Infisical, follow operations.md, "Rotating SECRETS_KEY".
 
 ## 9. A staging copy
