@@ -211,6 +211,19 @@ describe("vendor portal", () => {
       expect(made).toHaveLength(1);
     });
 
+    test("a request sent again with the same new location is refused too, on one date or several", async () => {
+      const newLocation = { name: "Retry Hall", address: "9 Example Ave" };
+      // To the minute, as a series takes its wall-clock times.
+      const start = new Date(Math.ceil(inHours(320).getTime() / 60_000) * 60_000);
+      const one = baseInput({ title: "Retry one", startAt: start, endAt: new Date(start.getTime() + 4 * HOUR), newLocation });
+      const [first] = await run((tx) => submitRequest(vendorUser, tx, one));
+      await expect(run((tx) => submitRequest(vendorUser, tx, one))).rejects.toMatchObject({ checks: [{ check: "job.duplicate" }] });
+      const several = { ...one, title: "Retry several", dates: { kind: "dates" as const, dates: [agencyDayKey(start), agencyDayKey(new Date(start.getTime() + 24 * HOUR))] } };
+      await expect(run((tx) => submitRequest(vendorUser, tx, several))).rejects.toMatchObject({ checks: [{ check: "job.duplicate" }] });
+      const places = await get().db.select({ id: vendorLocations.id }).from(vendorLocations).where(and(eq(vendorLocations.vendorId, fx.vendorId), eq(vendorLocations.name, "Retry Hall")));
+      expect(places.map((p) => p.id)).toEqual([first.locationId]);
+    });
+
     test("a vendor request records that it came from a vendor request, with the address and device (owner decision 2026-12-06)", async () => {
       const info = { saveId: "save-vr", ipAddress: "198.51.100.4", userAgent: "Safari/17" };
       const [job] = await run((tx) => submitRequest(vendorUser, tx, baseInput(), new Date(), info));

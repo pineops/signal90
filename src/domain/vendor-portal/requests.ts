@@ -43,7 +43,7 @@ import type { ConflictOverride } from "../jobs/schedule-conflicts";
 import { agencyTimeZone, agencyDayKey } from "../time/agency-time";
 import type { Cents } from "../types";
 import { addVendorContact, type VendorContactInput } from "../vendors/contacts";
-import { addLocation, cleanUrl, type LocationInput } from "../vendors/vendors";
+import { addLocation, cleanUrl, sameLocation, type LocationInput } from "../vendors/vendors";
 import { lockJob } from "../assignments/signup";
 import type { HolderSet } from "../assignments/holder-lock";
 import { isJobLocked } from "./holds";
@@ -209,7 +209,7 @@ export async function submitRequest(actor: Actor, tx: Tx, input: VendorRequestIn
   const positions = await requestablePositions(tx, givenPositions(input.positions, settings));
 
   let locationId = input.locationId ?? null;
-  if (input.newLocation) locationId = (await addLocation(actor, tx, vendorId, input.newLocation)).id;
+  if (input.newLocation) locationId = (await sameLocation(tx, vendorId, input.newLocation)) ?? (await addLocation(actor, tx, vendorId, input.newLocation)).id;
   const contact = input.newContact ? await addVendorContact(actor, tx, vendorId, input.newContact) : null;
 
   const contract = input.contract ? await requestContract(actor, tx, input.contract) : null;

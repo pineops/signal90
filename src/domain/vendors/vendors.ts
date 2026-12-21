@@ -429,6 +429,28 @@ export async function addLocation(actor: Actor, tx: Tx, vendorId: string, input:
   return row;
 }
 
+/**
+ * The vendor's active location with this name and address, if there is one: a request sent again with "Add a new
+ * location" reuses it, so the retry is refused as a duplicate rather than making a second location and detail.
+ */
+export async function sameLocation(tx: Tx, vendorId: string, input: LocationInput): Promise<string | null> {
+  const address = tidied(cleanText(input.address));
+  const [row] = await tx
+    .select({ id: vendorLocations.id })
+    .from(vendorLocations)
+    .where(
+      and(
+        eq(vendorLocations.vendorId, vendorId),
+        eq(vendorLocations.active, true),
+        eq(vendorLocations.name, input.name.trim()),
+        address === null ? isNull(vendorLocations.address) : eq(vendorLocations.address, address),
+      ),
+    )
+    .orderBy(asc(vendorLocations.createdAt))
+    .limit(1);
+  return row?.id ?? null;
+}
+
 /** addLocation for the vendor of a detail (Edit detail's "Add a new location"); a detail never changes vendor there. */
 export async function addLocationForJob(actor: Actor, tx: Tx, jobId: string, input: LocationInput): Promise<VendorLocation> {
   const [job] = await tx.select({ vendorId: jobs.vendorId }).from(jobs).where(eq(jobs.id, jobId));
