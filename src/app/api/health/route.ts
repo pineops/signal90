@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { dbFor, trainingConfigured, type DataMode } from "@/db/client";
 import { appEnvFromProcess } from "@/lib/env";
+import { isAgencyStaff } from "@/domain/auth/roles";
 import { getRequestContext } from "@/domain/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +41,7 @@ async function staff(req: Request): Promise<boolean> {
   if (!req.headers.get("cookie")) return false;
   try {
     const ctx = await withTimeout(getRequestContext(req.headers));
-    return ctx !== null && (ctx.user.role === "coordinator" || ctx.user.role === "admin");
+    return ctx !== null && isAgencyStaff(ctx.user.role);
   } catch {
     return false;
   }
