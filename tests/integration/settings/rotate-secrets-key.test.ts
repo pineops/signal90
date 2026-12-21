@@ -7,7 +7,7 @@ import { useEmailQueue } from "../../setup/email-queue";
 import { makeUser } from "../users/helpers";
 import { createDb, type Db } from "@/db/client";
 import { migrationsFolder } from "@/db/migrate";
-import { calendarFeeds, settings, undeliveredAlerts, users } from "@/db/schema";
+import { calendarBusy, calendarFeeds, settings, undeliveredAlerts, users } from "@/db/schema";
 import { rotateSecretsKey } from "@/db/rotate-secrets-key";
 import { getSettings, updateSettings } from "@/domain/settings/settings";
 import { setCalendarFeed } from "@/domain/planning/calendar";
@@ -117,14 +117,40 @@ describe("SECRETS_KEY change", () => {
     const other = (await makeUser(db, "personnel", "rot-train@example.test")).actor;
     const [feed] = await db
       .insert(calendarFeeds)
-      .values({ userId: other.userId, urlEnc: encryptSecretWith(stranger, "https://calendar.example.test/t.ics", `calendar.feed:${other.userId}`) })
+      .values({ userId: other.userId, urlEnc: encryptSecretWith(stranger, "https://calendar.example.test/t.ics", `calendar.feed:${other.userId}`), lastError: "old" })
       .returning();
+    await db.insert(calendarBusy).values({ feedId: feed.id, startAt: new Date(), endAt: new Date(Date.now() + 3_600_000), title: "Busy" });
     const [alert] = await db.insert(undeliveredAlerts).values({ userId: admin.userId, queue: NOTIFY_PUSH_QUEUE, data: { enc: encryptSecretWith(stranger, "{}", "queue.notify") } }).returning();
 
-    const r = await rotateSecretsKey(db, oldKey(), newKey, true);
+    const r = await rotateSecretsKey(db, oldKey(), newKey, { clearUnreadable: true });
     expect(r.failed).toEqual([]);
     expect(r.cleared).toEqual([`calendar feed ${feed.id}`, `kept alert ${alert.id}`]);
-    expect((await db.select().from(calendarFeeds).where(eq(calendarFeeds.id, feed.id)))[0].urlEnc).toBeNull();
+    const [cleared] = await db.select().from(calendarFeeds).where(eq(calendarFeeds.id, feed.id));
+    expect([cleared.urlEnc, cleared.lastError]).toEqual([null, null]);
+    expect(await db.select().from(calendarBusy).where(eq(calendarBusy.feedId, feed.id))).toEqual([]);
+    expect(await db.select().from(undeliveredAlerts).where(eq(undeliveredAlerts.id, alert.id))).toEqual([]);
+    await db.delete(calendarFeeds).where(eq(calendarFeeds.id, feed.id));
+    await db.delete(users).where(eq(users.id, other.userId)).catch(() => {});
+  });
+
+  test("in live, an unreadable queued alert stays and fails until the operator chooses to drop it; other values still fail", async () => {
+    const { db } = get();
+    const { admin } = await fill(db);
+    const stranger = randomBytes(32);
+    const [alert] = await db.insert(undeliveredAlerts).values({ userId: admin.userId, queue: NOTIFY_PUSH_QUEUE, data: { enc: encryptSecretWith(stranger, "{}", "queue.notify") } }).returning();
+    const other = (await makeUser(db, "personnel", "rot-live@example.test")).actor;
+    const [feed] = await db
+      .insert(calendarFeeds)
+      .values({ userId: other.userId, urlEnc: encryptSecretWith(stranger, "https://calendar.example.test/l.ics", `calendar.feed:${other.userId}`) })
+      .returning();
+
+    const kept = await rotateSecretsKey(db, oldKey(), newKey);
+    expect(kept.failed).toEqual([`calendar feed ${feed.id}`, `kept alert ${alert.id}`]);
+    expect(await db.select().from(undeliveredAlerts).where(eq(undeliveredAlerts.id, alert.id))).toHaveLength(1);
+
+    const dropped = await rotateSecretsKey(db, oldKey(), newKey, { dropUnreadableQueue: true });
+    expect(dropped.failed).toEqual([`calendar feed ${feed.id}`]);
+    expect(dropped.cleared).toEqual([`kept alert ${alert.id}`]);
     expect(await db.select().from(undeliveredAlerts).where(eq(undeliveredAlerts.id, alert.id))).toEqual([]);
     await db.delete(calendarFeeds).where(eq(calendarFeeds.id, feed.id));
     await db.delete(users).where(eq(users.id, other.userId)).catch(() => {});

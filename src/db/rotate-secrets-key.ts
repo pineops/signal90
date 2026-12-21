@@ -5,21 +5,28 @@
  * retry, and queued emails and alerts not yet sent. Each table is one transaction. Safe to run again after an
  * interruption: values the new key already opens are left as they are. Live values that cannot be read are listed by
  * name only, the rest still move, and the run exits non-zero. Training values that cannot be read are cleared instead
- * (training is made-up data, reset each night), so live never waits on them. Steps: docs/operations.md, "Rotating
- * SECRETS_KEY".
+ * (training is made-up data, reset each night), so live never waits on them. A live queued email or alert that cannot
+ * be read cannot be entered again either: with ROTATE_DROP_UNREADABLE_QUEUE=yes, the operator's explicit choice, those
+ * are removed and listed. Steps: docs/operations.md, "Rotating SECRETS_KEY".
  */
 import "../bootstrap/clean-env";
 import { asc, eq, sql } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { dbFor, runInMode, trainingConfigured, type Db, type DataMode, type Tx } from "./client";
-import { calendarFeeds, settings, undeliveredAlerts } from "./schema";
+import { calendarBusy, calendarFeeds, settings, undeliveredAlerts } from "./schema";
 import { decryptSecretWith, encryptSecretWith, isCurrentFormat, type SecretPurpose } from "../lib/crypto/secrets";
 import { errorForLog } from "../lib/log-error";
 
 export type SecretsRotationResult = { moved: number; alreadyNew: number; failed: string[]; cleared: string[] };
 
-/** `clear`: a value neither key opens is removed (training) instead of listed as failed (live). */
-type Keys = { oldKey: Buffer; newKey: Buffer; clear: boolean };
+/**
+ * A value neither key opens is removed and listed as cleared, instead of listed as failed: `clear` for every value
+ * (training), `clearQueue` for queued and kept emails and alerts only (live, when the operator chose it).
+ */
+type Keys = { oldKey: Buffer; newKey: Buffer; clear: boolean; clearQueue?: boolean };
+
+/** What to do with a value neither key opens. */
+export type RotationOptions = { clearUnreadable?: boolean; dropUnreadableQueue?: boolean };
 
 /** The queues whose jobs carry an encrypted body, and what it is for. */
 const QUEUE_PURPOSE: Readonly<Record<string, SecretPurpose>> = { "email.send": "queue.email", "notify.email": "queue.notify", "notify.push": "queue.notify" };
@@ -48,14 +55,14 @@ function moved(enc: string, purpose: SecretPurpose, keys: Keys): string | null {
 }
 
 /** Counts one value into `r`; returns its new text, undefined when it stays as it is, or null when it is to be removed. */
-function step(r: SecretsRotationResult, name: string, enc: string, purpose: SecretPurpose, keys: Keys): string | null | undefined {
+function step(r: SecretsRotationResult, name: string, enc: string, purpose: SecretPurpose, keys: Keys, queued = false): string | null | undefined {
   try {
     const next = moved(enc, purpose, keys);
     if (next === null) r.alreadyNew++;
     else r.moved++;
     return next ?? undefined;
   } catch {
-    if (keys.clear) {
+    if (keys.clear || (queued && keys.clearQueue)) {
       r.cleared.push(name);
       return null;
     }
@@ -64,24 +71,26 @@ function step(r: SecretsRotationResult, name: string, enc: string, purpose: Secr
   }
 }
 
+/** Moves one encrypted field of a settings value in place; true when it changed (new text, or removed when cleared). */
+function moveSettingField(value: Record<string, unknown>, path: readonly string[], purpose: SecretPurpose, r: SecretsRotationResult, keys: Keys): boolean {
+  const parent = path.slice(0, -1).reduce<Record<string, unknown> | undefined>((o, k) => o?.[k] as Record<string, unknown> | undefined, value);
+  const leaf = path.at(-1)!;
+  const enc = parent?.[leaf];
+  if (!parent || typeof enc !== "string" || !enc) return false;
+  const next = step(r, `setting ${path.join(".")}`, enc, purpose, keys);
+  if (next === undefined) return false;
+  if (next === null) delete parent[leaf];
+  else parent[leaf] = next;
+  return true;
+}
+
 async function moveSettings(tx: Tx, r: SecretsRotationResult, keys: Keys): Promise<void> {
   const rows = await tx.select().from(settings).orderBy(asc(settings.id)).for("update");
   // Sequential: one row at a time, in this transaction.
   for (const row of rows) {
     const value = structuredClone(row.value) as Record<string, unknown>;
     let changed = false;
-    for (const { path, purpose } of SETTING_PATHS) {
-      const parent = path.slice(0, -1).reduce<Record<string, unknown> | undefined>((o, k) => o?.[k] as Record<string, unknown> | undefined, value);
-      const leaf = path.at(-1)!;
-      const enc = parent?.[leaf];
-      if (typeof enc !== "string" || !enc) continue;
-      const next = step(r, `setting ${path.join(".")}`, enc, purpose, keys);
-      if (next !== undefined && parent) {
-        if (next === null) delete parent[leaf];
-        else parent[leaf] = next;
-        changed = true;
-      }
-    }
+    for (const { path, purpose } of SETTING_PATHS) changed = moveSettingField(value, path, purpose, r, keys) || changed;
     if (changed) await tx.update(settings).set({ value }).where(eq(settings.id, row.id));
   }
 }
@@ -92,7 +101,11 @@ async function moveCalendarFeeds(tx: Tx, r: SecretsRotationResult, keys: Keys): 
   for (const row of rows) {
     if (!row.urlEnc) continue;
     const next = step(r, `calendar feed ${row.id}`, row.urlEnc, `calendar.feed:${row.userId}`, keys);
-    if (next !== undefined) await tx.update(calendarFeeds).set({ urlEnc: next }).where(eq(calendarFeeds.id, row.id));
+    if (next === null) {
+      // Cleared as removing the link does (setCalendarFeed): its imported busy times go with it.
+      await tx.delete(calendarBusy).where(eq(calendarBusy.feedId, row.id));
+      await tx.update(calendarFeeds).set({ urlEnc: null, lastFetchedAt: null, lastError: null }).where(eq(calendarFeeds.id, row.id));
+    } else if (next !== undefined) await tx.update(calendarFeeds).set({ urlEnc: next }).where(eq(calendarFeeds.id, row.id));
   }
 }
 
@@ -102,7 +115,7 @@ async function moveUndeliveredAlerts(tx: Tx, r: SecretsRotationResult, keys: Key
   for (const row of rows) {
     const purpose = QUEUE_PURPOSE[row.queue];
     if (!purpose || typeof row.data?.enc !== "string") continue;
-    const next = step(r, `kept alert ${row.id}`, row.data.enc, purpose, keys);
+    const next = step(r, `kept alert ${row.id}`, row.data.enc, purpose, keys, true);
     if (next === null) await tx.delete(undeliveredAlerts).where(eq(undeliveredAlerts.id, row.id));
     else if (next !== undefined) await tx.update(undeliveredAlerts).set({ data: { enc: next } }).where(eq(undeliveredAlerts.id, row.id));
   }
@@ -123,7 +136,7 @@ async function moveQueuedJobs(tx: Tx, r: SecretsRotationResult, keys: Keys): Pro
   // Sequential: one job at a time, in this transaction.
   for (const row of rows) {
     if (!row.enc) continue;
-    const next = step(r, `queued job ${row.id}`, row.enc, QUEUE_PURPOSE[row.name], keys);
+    const next = step(r, `queued job ${row.id}`, row.enc, QUEUE_PURPOSE[row.name], keys, true);
     if (next === null) await tx.execute(sql`delete from pgboss.job where id = ${row.id}::uuid and name = ${row.name}`);
     else if (next !== undefined) {
       await tx.execute(sql`update pgboss.job set data = jsonb_set(data, '{enc}', to_jsonb(${next}::text)) where id = ${row.id}::uuid and name = ${row.name}`);
@@ -134,11 +147,12 @@ async function moveQueuedJobs(tx: Tx, r: SecretsRotationResult, keys: Keys): Pro
 /**
  * Moves every value SECRETS_KEY protects in `db` to `newKey`. Each table is its own transaction, so a rerun after an
  * interruption starts again only where it stopped. Failures are named by table and row id, never by value. With
- * `clearUnreadable` (training), a value neither key opens is removed and listed under `cleared`.
+ * `clearUnreadable` (training), a value neither key opens is removed and listed under `cleared`; with
+ * `dropUnreadableQueue`, only queued and kept emails and alerts are.
  */
-export async function rotateSecretsKey(db: Db, oldKey: Buffer, newKey: Buffer, clearUnreadable = false): Promise<SecretsRotationResult> {
+export async function rotateSecretsKey(db: Db, oldKey: Buffer, newKey: Buffer, opts: RotationOptions = {}): Promise<SecretsRotationResult> {
   const r: SecretsRotationResult = { moved: 0, alreadyNew: 0, failed: [], cleared: [] };
-  const keys = { oldKey, newKey, clear: clearUnreadable };
+  const keys = { oldKey, newKey, clear: opts.clearUnreadable === true, clearQueue: opts.dropUnreadableQueue === true };
   // Sequential: one table per transaction, in a fixed order.
   for (const move of [moveSettings, moveCalendarFeeds, moveUndeliveredAlerts, moveQueuedJobs]) {
     await db.transaction((tx) => move(tx, r, keys));
@@ -158,18 +172,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const oldKey = key("SECRETS_KEY_OLD");
     const newKey = key("SECRETS_KEY");
     if (oldKey.equals(newKey)) throw new Error("SECRETS_KEY_OLD and SECRETS_KEY are the same key.");
+    const dropQueue = process.env.ROTATE_DROP_UNREADABLE_QUEUE === "yes";
     const modes: DataMode[] = trainingConfigured() ? ["live", "training"] : ["live"];
     let failed = 0;
     // Sequential: each mode is moved and its pool closed before the next starts.
     for (const mode of modes) {
-      const r = await runInMode(mode, () => rotateSecretsKey(dbFor(mode), oldKey, newKey, mode === "training"));
-      const cleared = mode === "training" ? `, ${r.cleared.length} unreadable and cleared` : "";
+      const opts: RotationOptions = mode === "training" ? { clearUnreadable: true } : { dropUnreadableQueue: dropQueue };
+      const r = await runInMode(mode, () => rotateSecretsKey(dbFor(mode), oldKey, newKey, opts));
+      const cleared = r.cleared.length ? `, ${r.cleared.length} unreadable and removed` : "";
       console.log(`rotate-secrets-key: ${mode}: ${r.moved} moved to the new key, ${r.alreadyNew} already on it, ${r.failed.length} failed${cleared}`);
       for (const name of [...r.failed, ...r.cleared]) console.log(`  ${name}`);
       failed += r.failed.length;
       await dbFor(mode).$client.end();
     }
-    if (failed) throw new Error(`${failed} value(s) could not be read with either key; they are listed above. Enter them again in the app, or restore the backup, then run this again.`);
+    if (failed) throw new Error(`${failed} value(s) could not be read with either key; they are listed above. Enter a setting or calendar link again in the app, or restore the backup, then run this again. A queued email or alert that the backup cannot restore either is removed by running again with ROTATE_DROP_UNREADABLE_QUEUE=yes.`);
   };
   try {
     await run();
