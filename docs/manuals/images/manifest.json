@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-16",
+  "capturedAt": "2026-12-21",
   "source": "staging",
   "shots": [
     {
@@ -222,7 +222,7 @@
       "file": "coordinator-admin/11-canceling-and-reactivating-2-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/jobs/190",
+      "path": "/jobs/192",
       "size": "desktop",
       "width": 1280,
       "height": 800
@@ -285,7 +285,7 @@
       "file": "coordinator-admin/15-no-shows-and-suspensions-2-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/admin/users/01a27a1c-6d60-7c36-9af2-30d7646f0df2",
+      "path": "/admin/users/01a295e9-6b8e-7015-a00c-6009ca8eff0d",
       "size": "desktop",
       "width": 1280,
       "height": 800
@@ -465,7 +465,7 @@
       "file": "coordinator-admin/24-users-and-ranks-3-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/admin/users/01a27849-041f-7bdc-89f7-b69a56e0c1a8",
+      "path": "/admin/users/01a295e9-6b8d-76b5-affc-45f1e5dc8e93",
       "size": "desktop",
       "width": 511,
       "height": 988
@@ -483,7 +483,7 @@
       "file": "coordinator-admin/24-users-and-ranks-5-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/admin/users/01a27849-041f-7bdc-89f7-b69576b88fdc",
+      "path": "/admin/users/01a295e9-6b8d-76b5-affc-45ec56f84a9c",
       "size": "desktop",
       "width": 664,
       "height": 621
@@ -492,7 +492,7 @@
       "file": "coordinator-admin/24-users-and-ranks-6-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/admin/users/01a27849-0420-70e0-a468-55a8e87ec4df",
+      "path": "/admin/users/01a295e9-6b8d-76b5-affc-45f1e5dc8e93",
       "size": "desktop",
       "width": 1280,
       "height": 800
@@ -699,7 +699,7 @@
       "file": "coordinator-admin/34-vendor-managers-1-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/admin/users/01a24c49-4631-7949-ad15-4d6a21cdc567",
+      "path": "/admin/users/01a295e9-6b8d-76b5-affc-45ec56f84a9c",
       "size": "desktop",
       "width": 664,
       "height": 669
