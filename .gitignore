@@ -21,3 +21,16 @@ docker-compose.override.yml
 # Written by scripts/pdf-samples.ts for the PDF/UA check.
 pdf-samples/
 verapdf.txt
+
+# Secrets, backups, keys and certificates never go in git (the examples above are the only settings files kept).
+.env.*
+!.env.example
+app.env.*
+!app.env.example
+*.age
+backups/
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
