@@ -340,7 +340,9 @@ and the new one as `SECRETS_KEY`, and they reach it the same way as for `FILE_MA
    that the backup holds in the same unreadable form cannot be recovered: run again with
    `-e ROTATE_DROP_UNREADABLE_QUEUE=yes` to remove only those, each listed by row. Nothing else is removed. Live
    is saved before training: if only training cannot be reached, the run says live is done and ends with exit
-   code 2. Go on with step 6, and run it again once training is back.
+   code 2. Go on with step 6, and run it again once training is back. Until then, start only the web app and the
+   worker in step 7, with `docker compose up -d --no-deps web worker`: a plain `docker compose up -d` runs the
+   release step first, which waits on training.
 6. Make the new key the only one the app sees, as in step 6 above (`SECRETS_KEY` in `app.env`; nothing for `aws`;
    delete `SECRETS_KEY_OLD` from Infisical). Keep the old key in the password manager: older backups still need it,
    and so does `scripts/revert.sh` for an update made before the change (put the old key back before running it;
