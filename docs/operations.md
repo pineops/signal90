@@ -163,7 +163,8 @@ Google places as people type. "Open in Maps" links do not change and need no key
      the server key.
 4. **A budget cap.** In Billing, set a budget with email alerts, and under each API's Quotas set a daily request
    limit, so a leaked key or unexpected use cannot run up a large bill. Address checks are cached for a day and
-   limited to 20 a minute per person; suggestions are asked for once the person has typed three characters and
+   limited to 20 a minute per person and 1,000 a day for the whole agency (past that, OpenStreetMap answers until
+   the day is up); suggestions are asked for once the person has typed three characters and
    paused.
 5. **Pricing changes.** Google sets and changes its prices and free allowances. Check Google's Maps Platform pricing
    page before turning Google on, and again from time to time.

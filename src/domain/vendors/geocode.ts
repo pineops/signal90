@@ -12,6 +12,8 @@ export const GEOCODE_ANSWER_WITHIN_MS = 7000;
 const MAX_TURN_WAIT_MS = 5000;
 /** Lookups one person may send to Nominatim per minute (cached answers do not count). */
 export const GEOCODE_PER_USER_PER_MINUTE = 20;
+/** Google lookups the whole agency may send per day (paid past Google's free tier); past it, OpenStreetMap answers. */
+export const GEOCODE_GOOGLE_PER_DAY = 1000;
 /** Most web processes the pace is scaled for. */
 const MAX_WEB_PROCESSES = 8;
 const MATCH_TTL_MS = 24 * 3_600_000;
@@ -48,6 +50,8 @@ let lastStart = 0;
 let waiting = 0;
 let queue: Promise<void> = Promise.resolve();
 const perUser = new Map<string, number[]>();
+/** This process's Google lookups in the current day-long window: when it began, and how many. */
+let googleDay = { start: 0, count: 0 };
 /**
  * The last time Google refused the server key, for the staff warning; cleared by an answer it accepts. Kept per process:
  * with two web processes the warning may show only on requests served by the process that saw the refusal, until that
@@ -78,6 +82,7 @@ export function resetGeocoder(opts: { intervalMs?: number; processes?: number } 
   waiting = 0;
   queue = Promise.resolve();
   perUser.clear();
+  googleDay = { start: 0, count: 0 };
 }
 
 /** How long a caller arriving now would wait for its turn. */
@@ -93,6 +98,15 @@ function takeUserLookup(user: string): boolean {
   if (ok) recent.push(now);
   perUser.set(user, recent);
   return ok;
+}
+
+/** Takes one of this process's Google lookups for the day (the agency's allowance split across the web processes). */
+function takeGoogleLookup(): boolean {
+  const now = Date.now();
+  if (now - googleDay.start >= 86_400_000) googleDay = { start: now, count: 0 };
+  if (googleDay.count >= Math.max(1, Math.floor(GEOCODE_GOOGLE_PER_DAY / processes))) return false;
+  googleDay.count++;
+  return true;
 }
 
 /** Waits for this caller's turn so requests start at least intervalMs apart. */
@@ -173,6 +187,8 @@ async function googleLookup(address: string, key: string, signal: AbortSignal): 
  */
 async function lookupGoogle(address: string, cacheKey: string, apiKey: string, user: string | undefined, started: number): Promise<Lookup> {
   if (user !== undefined && !takeUserLookup(user)) return { status: "unavailable" };
+  // Past the day's allowance, OpenStreetMap answers instead (the person's allowance was already taken).
+  if (!takeGoogleLookup()) return lookupAddress(address, { started });
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), GEOCODE_TIMEOUT_MS);
   try {
@@ -196,7 +212,8 @@ async function lookupGoogle(address: string, cacheKey: string, apiKey: string, u
  * "unavailable" and is not cached: the address field shows Not verified and saving still goes ahead.
  *
  * With `provider` Google, it asks Google Geocoding instead: no one-a-second spacing (Google's limits are per key), the
- * same per-person allowance, cache and time limit, and a key Google refuses falls back to OpenStreetMap for that
+ * same per-person allowance, cache and time limit, at most GEOCODE_GOOGLE_PER_DAY a day for the agency (then
+ * OpenStreetMap answers), and a key Google refuses falls back to OpenStreetMap for that
  * lookup (googleKeyProblem then says why, for staff). Nothing about the person goes to either service.
  */
 export async function lookupAddress(address: string, opts: { user?: string; provider?: GeocodeProvider; started?: number } = {}): Promise<Lookup> {
