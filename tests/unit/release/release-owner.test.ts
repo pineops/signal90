@@ -16,7 +16,7 @@ describe("release file owners", () => {
     expect(revert).toContain('tar -xzf "$archive" --no-same-owner -C "$tmp/release"');
     // Uploaded files in a backup belong to the app's user (uid 1000) and are restored as they are.
     expect(revert).toContain('tar -C "$tmp/restore" -xf -');
-    expect(revert).toMatch(/migrate \\\n    -s -- \/data \/backup\/files\.tar\.gz \/aside < "\$dir\/scripts\/restore-files\.sh"/);
+    expect(revert).toMatch(/migrate \\\n {4}-s -- \/data \/backup\/files\.tar\.gz \/aside < "\$dir\/scripts\/restore-files\.sh"/);
     expect(readFileSync("scripts/restore.sh", "utf8")).toContain('tar -C "$tmp/restore" -xf -');
     expect(readFileSync("scripts/restore-files.sh", "utf8")).toContain('tar -C "$data" -xzf "$archive"');
     expect(`${update}\n${revert}`.match(/tar [^\n]*--no-same-owner/g)).toHaveLength(3);

@@ -70,7 +70,7 @@ describe("setup and migration routes", () => {
     const series = { ...one, title: "Retried series", dates: ["2035-10-01", "2035-10-05"] };
     expect((await send(seriesRoute, "/api/v1/jobs/series", "POST", series)).status).toBe(409);
     expect((await send(seriesRoute, "/api/v1/jobs/series", "POST", { ...series, allowDuplicate: true })).status).toBe(201);
-    expect((await get().db.select({ id: jobs.id }).from(jobs).where(eq(jobs.title, "Retried series"))).length).toBe(2);
+    expect(await get().db.select({ id: jobs.id }).from(jobs).where(eq(jobs.title, "Retried series"))).toHaveLength(2);
   });
 
   test("POST /jobs/{id}/hold holds one detail, or this and the later ones of its series", async () => {
