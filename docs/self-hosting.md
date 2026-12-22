@@ -370,8 +370,9 @@ file left.
   skips the backup; the update then cannot be undone with `scripts/revert.sh`. Delete old `pre-update-` backups on
   the same schedule as the nightly ones.
 - It keeps the release it replaces as `var/previous-release.tar.gz` and writes `var/last-update`: the two versions,
-  the backup, and whether the update finished. Run again after an update that did not finish, it keeps that first
-  backup and saved release, since they are still the state before it.
+  the backup, and whether the update finished. Run again after an update that did not finish, it keeps the saved
+  release, since it is still the state before that update. It backs up again when that update never changed the
+  database, so a revert keeps what was entered since; when it did, the first backup stays the one a revert puts back.
 - It never touches these: `.env`, `app.env` and copies of them (such as `.env.bak` or `app.env.old`, but not the
   `.example` files, which come with each release), `docker-compose.override.yml`, the `files` folder (and the
   `FILES_PATH` folder when it is inside the install, as `docker compose config` reports it; it stops if Compose

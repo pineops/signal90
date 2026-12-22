@@ -155,7 +155,7 @@ beforeEach(() => {
   chmodSync(join(fakeBin, "sudo"), 0o755);
   writeFileSync(
     join(fakeBin, "docker"),
-    '#!/bin/sh\nif [ "$1 $2" = "compose config" ]; then cat "$FAKE_COMPOSE_CONFIG" 2>/dev/null; exit; fi\ncase "$*" in *" config --services") printf "%s\\n" ${FAKE_COMPOSE_SERVICES:-postgres caddy web worker migrate}; exit ;; esac\necho "$*" >> "$FAKE_DOCKER_LOG"\ncase "$*" in *" pull postgres caddy") for a in $*; do case "$a" in */docker-compose.yml) grep -o "caddy:[0-9][^ ]*" "$a" | head -n 1 >> "$FAKE_PULL_LOG" ;; esac; done ;; esac\nif [ -n "$FAKE_DOCKER_FAIL_ON" ]; then case "$*" in *"$FAKE_DOCKER_FAIL_ON"*) exit 1 ;; esac; fi\nif [ -n "$FAKE_DOCKER_FAIL" ] && [ "$*" = "$FAKE_DOCKER_FAIL" ]; then exit 1; fi\n',
+    '#!/bin/sh\nif [ "$1 $2" = "compose config" ]; then cat "$FAKE_COMPOSE_CONFIG" 2>/dev/null; exit; fi\ncase "$*" in *" config --services") printf "%s\\n" ${FAKE_COMPOSE_SERVICES:-postgres caddy web worker migrate}; exit ;; esac\ncase "$*" in *" psql "*) [ -n "$FAKE_MIGRATIONS" ] && echo "$FAKE_MIGRATIONS"; exit ;; esac\necho "$*" >> "$FAKE_DOCKER_LOG"\ncase "$*" in *" pull postgres caddy") for a in $*; do case "$a" in */docker-compose.yml) grep -o "caddy:[0-9][^ ]*" "$a" | head -n 1 >> "$FAKE_PULL_LOG" ;; esac; done ;; esac\nif [ -n "$FAKE_DOCKER_FAIL_ON" ]; then case "$*" in *"$FAKE_DOCKER_FAIL_ON"*) exit 1 ;; esac; fi\nif [ -n "$FAKE_DOCKER_FAIL" ] && [ "$*" = "$FAKE_DOCKER_FAIL" ]; then exit 1; fi\n',
   );
   chmodSync(join(fakeBin, "docker"), 0o755);
 });
@@ -770,6 +770,49 @@ describe("scripts/update.sh", () => {
       expect(record()).toEqual({ ...before, status: "finished" });
       const listed = spawnSync("tar", ["-tzf", join(install, "var/previous-release.tar.gz")], { encoding: "utf8" }).stdout;
       expect(listed).toContain("src/app/old-page/page.tsx");
+    });
+
+    describe("a retry after an update that did not finish (owner decision 2026-12-21)", () => {
+      const MIGRATIONS = { "src/db/migrations/0000_first.sql": "select 1;\n", "src/db/migrations/0001_second.sql": "select 2;\n" };
+      const failFirst = (tarball: string) => {
+        const first = run(["--yes", "--source", tarball], "", install, { FAKE_DOCKER_FAIL: "compose up -d --build" });
+        expect(first.code).not.toBe(0);
+        return record();
+      };
+
+      test("backs up again when the database still holds only the old release's migrations", () => {
+        makeInstall();
+        put(install, MIGRATIONS);
+        const tarball = makeTarball();
+        const before = failFirst(tarball);
+        const again = run(["--yes", "--source", tarball], "", install, { FAKE_MIGRATIONS: "2" });
+        expect(again.code, again.out).toBe(0);
+        expect(again.out).toContain("it did not change the database, so it is backed up again");
+        const calls = backupCalls();
+        expect(calls).toHaveLength(2);
+        // The retry's backup is of the install as the first attempt left it.
+        const [, name] = /^sudo --install \S+ --out \/var\/backups\/extra-duty --name (pre-update-\S+) state=updated$/.exec(calls[1])!;
+        expect(record()).toMatchObject({ from_version: before.from_version, backup: `/var/backups/extra-duty/${name}.tar.age`, status: "finished" });
+        const listed = spawnSync("tar", ["-tzf", join(install, "var/previous-release.tar.gz")], { encoding: "utf8" }).stdout;
+        expect(listed).toContain("src/app/old-page/page.tsx");
+      });
+
+      test("keeps the first backup when the database was migrated, could not be read, or --no-backup is given", () => {
+        for (const [env, args] of [[{ FAKE_MIGRATIONS: "3" }, []], [{}, []], [{ FAKE_MIGRATIONS: "2" }, ["--no-backup"]]] as const) {
+          rmSync(install, { recursive: true, force: true });
+          rmSync(backupLog, { force: true });
+          mkdirSync(install);
+          makeInstall();
+          put(install, MIGRATIONS);
+          const tarball = makeTarball();
+          const before = failFirst(tarball);
+          const again = run(["--yes", ...args, "--source", tarball], "", install, env);
+          expect(again.code, again.out).toBe(0);
+          expect(again.out).toContain("its backup and the release before it stay the ones scripts/revert.sh puts back");
+          expect(backupCalls(), JSON.stringify(env)).toHaveLength(1);
+          expect(record()).toEqual({ ...before, status: "finished" });
+        }
+      });
     });
 
     test("a backup folder inside the install is never removed as a file the release lacks, even on a later retry", () => {
