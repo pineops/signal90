@@ -577,13 +577,23 @@ export async function setVendorEmailApprovedAction(input: { vendorId: string; on
   });
 }
 
-export async function sendInvoiceBatchAction(input: { vendorId: string; attachW9ForAll: boolean; missingW9: "send" | "hold"; includeWaiting: boolean; reason: string }): Promise<ActionResult> {
+/** `w9PayeeIds`: the payees whose W-9 the confirm line counted; no other W-9 goes. */
+export async function sendInvoiceBatchAction(input: {
+  vendorId: string;
+  attachW9ForAll: boolean;
+  missingW9: "send" | "hold";
+  includeWaiting: boolean;
+  reason: string;
+  w9PayeeIds: string[];
+}): Promise<ActionResult> {
   return act(async (actor, tx) => {
     const r = await sendInvoiceBatch(actor, tx, input.vendorId, {
       attachW9ForAll: input.attachW9ForAll === true,
       missingW9: input.missingW9 === "hold" ? "hold" : "send",
       includeWaiting: input.includeWaiting === true,
       reason: input.reason,
+      // Nothing confirmed unless the page said which W-9s go.
+      w9PayeeIds: Array.isArray(input.w9PayeeIds) ? input.w9PayeeIds.filter((v) => typeof v === "string") : [],
     });
     const held = r.held ? ` ${plural(r.held, "invoice stays", "invoices stay")} queued.` : "";
     const own = r.skipped.length ? ` ${r.skipped[0].reason}` : "";

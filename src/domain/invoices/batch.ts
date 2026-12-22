@@ -110,6 +110,11 @@ export type SendBatchInput = {
   includeWaiting: boolean;
   /** Required when sending before the send day or while deputies are still waiting. */
   reason?: string;
+  /**
+   * The payees whose W-9 the page showed as going, which the coordinator confirmed. Another that can go now is refused
+   * (reload to confirm), and one approved before the email is built stays off it. Left out, every W-9 that can go goes.
+   */
+  w9PayeeIds?: string[];
 };
 
 /** An assistant coordinator never sends their own invoice (owner decision 10). */
@@ -339,6 +344,7 @@ export async function dueInvoiceBatches(tx: Tx, s: AgencySettings, now: Date): P
 }
 
 const ALL_WAITING = "Every invoice in this batch is waiting on its detail. Send them early with a reason, or wait.";
+const W9_BATCH_UNCONFIRMED = "A W-9 can now go with this batch. Reload Send invoices to confirm sending it.";
 const EARLY_NEEDS_REASON = "Give a reason for sending early.";
 
 /**
@@ -377,6 +383,29 @@ async function lockChosen(tx: Tx, s: AgencySettings, now: Date, vendorId: string
 }
 
 /**
+ * As a single send, a W-9 goes only when the coordinator saw that it goes: `w9PayeeIds` names the payees whose W-9
+ * the page showed as going (left out, every one that can go). One that can go now but was not shown is refused, so
+ * the page is reloaded to confirm it. Returns whether an invoice's payee was shown.
+ */
+function shownW9s(included: BatchInvoice[], wantsW9: (i: BatchInvoice) => boolean, w9PayeeIds: string[] | undefined): (i: BatchInvoice) => boolean {
+  const confirmed = w9PayeeIds ? new Set(w9PayeeIds) : null;
+  const shown = (i: BatchInvoice) => !confirmed || confirmed.has(i.payeeUserId);
+  if (included.some((i) => wantsW9(i) && i.hasW9 && !shown(i))) throw new ValidationError(W9_BATCH_UNCONFIRMED);
+  return shown;
+}
+
+/**
+ * Whether a batch invoice attaches its payee's W-9. A coordinator's "attach for all" adds it only where one is on file
+ * and was shown going; a missing one is sent without. One the page showed as not going is taken off the invoice, so a
+ * W-9 approved before the email is built stays off it.
+ */
+function batchW9(i: BatchInvoice, before: Invoice, attachAll: boolean, shown: boolean): { attachW9: boolean; addW9: boolean } {
+  const addW9 = attachAll && !before.attachW9 && i.hasW9 && shown;
+  const dropW9 = i.attachW9 && !shown;
+  return { attachW9: (before.attachW9 && !dropW9) || addW9, addW9 };
+}
+
+/**
  * Sends one vendor's batch: every included invoice becomes sent at `now` (the vendor's response clock starts),
  * and one email goes to the vendor with a cover summary, each invoice PDF and the W-9s asked for. Sending before
  * the send day, or with details still waiting on deputies, needs a reason; it is kept on the batch and audited.
@@ -402,6 +431,7 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
   const { current, included } = await lockChosen(tx, s, now, vendorId, chosen, input.includeWaiting);
   const early = !batch.due || included.some((i) => i.waiting);
   if (early && !reason) throw new ValidationError(EARLY_NEEDS_REASON);
+  const shown = shownW9s(included, wantsW9, input.w9PayeeIds);
   await assertInvoiceEmailReady(tx, { vendorName: vendor.name, billingEmails: vendor.billingEmails });
 
   const [row] = await tx
@@ -411,8 +441,7 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
   // Sequential: updates, events and audit rows for each invoice are written in order in this transaction.
   for (const i of included) {
     const before = current.get(i.id)!;
-    // A coordinator's "attach for all" adds the W-9 only where one is on file; a missing one is sent without.
-    const addW9 = input.attachW9ForAll && !before.attachW9 && i.hasW9;
+    const { attachW9, addW9 } = batchW9(i, before, input.attachW9ForAll, shown(i));
     const [after] = await tx
       .update(invoices)
       .set({
@@ -421,7 +450,7 @@ export async function sendInvoiceBatch(actor: Actor, tx: Tx, vendorId: string, i
         sentAt: now,
         batchId: row.id,
         emailStatus: "queued",
-        attachW9: before.attachW9 || addW9,
+        attachW9,
         w9RequestedBy: addW9 ? actor.userId : before.w9RequestedBy,
       })
       .where(and(eq(invoices.id, i.id), QUEUED))

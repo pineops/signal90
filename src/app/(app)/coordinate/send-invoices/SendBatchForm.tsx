@@ -12,7 +12,7 @@ import { sendInvoiceBatchAction } from "../_coordinator/actions";
 import { useCoordAction } from "../_coordinator/status";
 import { totalDue } from "./batch-total";
 
-export type BatchFormInvoice = { totalCents: number; paid: boolean; waiting: boolean; attachW9: boolean; hasW9: boolean };
+export type BatchFormInvoice = { payeeUserId: string; totalCents: number; paid: boolean; waiting: boolean; attachW9: boolean; hasW9: boolean };
 
 /** The reason an early send needs: the batch is before its send day, or invoices on hold go now. */
 function EarlyReason({ due, value, onChange, error }: Readonly<{ due: boolean; value: string; onChange: (v: string) => void; error: string | undefined }>) {
@@ -119,7 +119,10 @@ export function SendBatchForm({
   const going = invoices.filter((i) => (includeWaiting || !i.waiting) && !(missing === "hold" && wantsW9(i) && !i.hasW9));
   const count = going.length;
   const total = totalDue(going);
-  const w9s = going.filter((i) => wantsW9(i) && i.hasW9).length;
+  const withW9 = going.filter((i) => wantsW9(i) && i.hasW9);
+  const w9s = withW9.length;
+  // The payees whose W-9 the confirm line counts: the server sends no other, and refuses one that could go now.
+  const w9PayeeIds = [...new Set(withW9.map((i) => i.payeeUserId))];
   const reasonMissing = early && !reason.trim();
   const reasonError = error && !error.ok && error.error === "Give a reason for sending early." ? error.error : undefined;
   const change = <T,>(set: (v: T) => void) => (v: T) => {
@@ -138,7 +141,7 @@ export function SendBatchForm({
           setConfirming(true);
           return;
         }
-        run(() => sendInvoiceBatchAction({ vendorId, attachW9ForAll: attachAll, missingW9: missing, includeWaiting, reason }), () => setConfirming(false));
+        run(() => sendInvoiceBatchAction({ vendorId, attachW9ForAll: attachAll, missingW9: missing, includeWaiting, reason, w9PayeeIds }), () => setConfirming(false));
       }}
     >
       <AttachAllSwitch show={useW9s} checked={attachAll} onChange={change(setAttachAll)} />

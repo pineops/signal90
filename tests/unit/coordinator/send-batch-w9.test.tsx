@@ -9,7 +9,7 @@ const { SendBatchForm } = await import("@/app/(app)/coordinate/send-invoices/Sen
 const { W9_EMAIL_RISK } = await import("@/domain/w9/email-warning");
 
 type Props = Parameters<typeof SendBatchForm>[0];
-const inv = (o: Partial<Props["invoices"][number]> = {}) => ({ totalCents: 10000, paid: false, waiting: false, attachW9: false, hasW9: true, ...o });
+const inv = (o: Partial<Props["invoices"][number]> = {}) => ({ payeeUserId: "u-1", totalCents: 10000, paid: false, waiting: false, attachW9: false, hasW9: true, ...o });
 const props = (o: Partial<Props> = {}): Props => ({ vendorId: "v-1", vendorName: "Harborview Bank", due: true, invoices: [inv({ attachW9: true })], hasWaiting: false, missingW9: [], askedMissing: false, useW9s: true, ...o });
 const show = (o: Partial<Props>) => mount(SendBatchForm, props(o), ["ConfirmSend", "AttachAllSwitch"]);
 const hint = (s: ReturnType<typeof show>) => String(s.elements().find((e) => e.props.label === "Attach W-9s for every deputy in this batch")?.props.hint);
