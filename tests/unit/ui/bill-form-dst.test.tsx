@@ -52,3 +52,19 @@ describe("a planned end in the repeated fall-back hour", () => {
     expect(s.text()).not.toContain("Submit for review");
   });
 });
+
+describe("planned times with seconds (API-made details)", () => {
+  test("the preview bills the times to the minute, as the bill does, not the planned seconds", () => {
+    // Planned 8:00:50 AM to 12:00 PM on an ordinary day; the form shows 08:00, which bills as 8:00:00, so 4 hours.
+    const start = agencyInstant(2026, 6, 1, 8, 0).getTime() + 50_000;
+    const end = agencyInstant(2026, 6, 1, 12, 0).getTime();
+    const s = mount(BillForm, props({
+      plannedStart: "2026-06-01T08:00",
+      plannedEnd: "2026-06-01T12:00",
+      allowed: { start: "2026-06-01T08:00", end: "2026-06-01T12:00", minutes: 30 },
+      instants: { plannedStart: start, plannedEnd: end, allowedStart: start, allowedEnd: end },
+    }), ["BillPreview"]);
+    expect(s.text()).toContain("Worked4 h");
+    expect(s.text()).not.toContain("3 h 59 m");
+  });
+});

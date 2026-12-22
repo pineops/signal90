@@ -164,9 +164,14 @@ function MailingAddressNotice({ p }: Readonly<{ p: Readonly<Props> }>) {
   );
 }
 
-/** A typed start or end in milliseconds: the planned instant while it still reads as the prefilled time, as bill.ts bills it. */
-const startMs = (p: Readonly<Props>, v: string) => (p.instants && v === p.plannedStart ? p.instants.plannedStart : instant(v));
-const endMs = (p: Readonly<Props>, v: string) => (p.instants && v === p.plannedEnd ? p.instants.plannedEnd : instant(v));
+/**
+ * A typed start or end in milliseconds, as bill.ts bills it: the planned instant only when the prefilled time is in the
+ * repeated hour (it reads an hour off), otherwise the time as typed, to the minute (planned seconds are dropped).
+ */
+const asBilled = (typed: number, planned: number | undefined, prefilled: boolean) =>
+  prefilled && planned !== undefined && Math.abs(typed - planned) >= 60_000 ? planned : typed;
+const startMs = (p: Readonly<Props>, v: string) => asBilled(instant(v), p.instants?.plannedStart, v === p.plannedStart);
+const endMs = (p: Readonly<Props>, v: string) => asBilled(instant(v), p.instants?.plannedEnd, v === p.plannedEnd);
 
 /** Whether the times start earlier or end later than the allowed times by more than the agency allowance. */
 function beyondAllowance(p: Readonly<Props>, start: string, end: string): boolean {
