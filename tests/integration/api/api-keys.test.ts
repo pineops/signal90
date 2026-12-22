@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { useApiDb, bearer, call } from "./helpers";
 import { makeUser } from "../users/helpers";
-import { apiKeys, auditLog, rateLimits, vendors } from "@/db/schema";
+import { apiKeys, auditLog, auditRecords, rateLimits, vendors } from "@/db/schema";
 import { closeDb, createDb } from "@/db/client";
 import { seed } from "@/db/seed";
 import type { Actor } from "@/domain/actor";
@@ -17,6 +17,7 @@ import { POST as runSavedRoute } from "@/app/api/v1/reports/saved/[id]/run/route
 import { POST as saveReportRoute } from "@/app/api/v1/reports/saved/route";
 import { GET as myW9 } from "@/app/api/v1/me/w9/route";
 import { GET as userW9 } from "@/app/api/v1/users/[id]/w9/route";
+import { POST as printAudit } from "@/app/api/v1/audit/print/route";
 
 describe("API keys", () => {
   const get = useApiDb();
@@ -123,6 +124,20 @@ describe("API keys", () => {
     // A read-only POST still needs a real report: an unknown id is 404, not a scope refusal.
     const missing = "0190a7a4-0000-7000-8000-0000000000aa";
     expect((await call(runSavedRoute, `/api/v1/reports/saved/${missing}/run`, { method: "POST", headers: json, body: "{}", params: { id: missing } })).status).toBe(404);
+  });
+
+  test("printing an Audit Record keeps a record, so it needs the write scope (audit 2026-12-21)", async () => {
+    const { db } = get();
+    const [entry] = await db.select({ id: auditLog.id }).from(auditLog).limit(1);
+    const print = async (key: string) =>
+      call(printAudit, "/api/v1/audit/print", { method: "POST", headers: { ...bearer(key), "content-type": "application/json" }, body: JSON.stringify({ query: {}, ids: [entry.id] }) });
+    const kept = async () => (await db.select({ id: auditRecords.id }).from(auditRecords)).length;
+    const before = await kept();
+    expect((await print((await make(["read"], { name: "Print reader" })).key)).status).toBe(403);
+    expect(await kept()).toBe(before);
+    const ok = await print((await make(["write"], { name: "Print writer" })).key);
+    expect(ok.status, await ok.clone().text()).toBe(200);
+    expect(await kept()).toBe(before + 1);
   });
 
   test("a write key goes through the same domain services, so rules and audit apply", async () => {

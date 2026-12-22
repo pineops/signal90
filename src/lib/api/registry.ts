@@ -576,8 +576,7 @@ export const routes = define({
   "POST /audit/print": {
     tag: "Audit",
     summary: "Print an Audit Record PDF",
-    description: `The same selection as the export. Over ${LARGE_PRINT} entries it needs \`confirmLarge\`. The record is kept with its ID and SHA-256 integrity code for verification. Audited.`,
-    readOnly: true,
+    description: `The same selection as the export. Over ${LARGE_PRINT} entries it needs \`confirmLarge\`. The record is kept with its ID and SHA-256 integrity code for verification, so an API key needs the write scope. Audited.`,
     body: auditSelection.extend({ confirmLarge: z.boolean().optional() }),
     response: file("application/pdf", "The Audit Record."),
   },
