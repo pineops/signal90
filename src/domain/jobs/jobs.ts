@@ -374,6 +374,12 @@ async function positionUse(tx: Tx, jobId: string): Promise<{ used: Map<string, n
   return { used, occupied };
 }
 
+/** A position already on the detail keeps its own rules when the editor may not set them. */
+function keptRules(given: Normalized, match: JobPosition | undefined, keepRules: boolean): Normalized {
+  if (!match || !keepRules) return given;
+  return { ...given, eligibleRankIdsOverride: match.eligibleRankIdsOverride, requiredQualificationIdsOverride: match.requiredQualificationIdsOverride };
+}
+
 /** `keepRules`: the editor may not set position rules, so a position already on the detail keeps its own. */
 async function syncPositions(tx: Tx, jobId: string, wanted: Normalized[], keepRules: boolean): Promise<boolean> {
   const existing = await positionRows(tx, jobId);
@@ -395,7 +401,7 @@ async function syncPositions(tx: Tx, jobId: string, wanted: Normalized[], keepRu
   let changed = false;
   // Sequential: position writes in this transaction, in plan order.
   for (const { w: given, match } of plan) {
-    const w = match && keepRules ? { ...given, eligibleRankIdsOverride: match.eligibleRankIdsOverride, requiredQualificationIdsOverride: match.requiredQualificationIdsOverride } : given;
+    const w = keptRules(given, match, keepRules);
     if (!match) {
       await tx.insert(jobPositions).values({ jobId, ...w });
       changed = true;

@@ -81,13 +81,19 @@ export class ScheduleConflictError extends RuleViolation {
   }
 }
 
-/** Why a planned shift no longer fits the detail's (new) length, or null when it fits. */
-function plannedLengthProblem(job: Job, planned: { startAt: Date; endAt: Date }): string | null {
+/**
+ * Why a flexible detail's planned shift no longer fits: outside the new window, or breaking the sign-up's length rule
+ * (validatePlannedTimes): never longer than the detail, and shorter only when the detail allows shorter shifts.
+ */
+function plannedShiftProblems(job: Job, planned: { startAt: Date; endAt: Date }): string[] {
+  const shift = `Planned shift ${CLOCK.format(planned.startAt)} to ${CLOCK.format(planned.endAt)}`;
+  const out: string[] = [];
+  if (planned.startAt.getTime() < job.flexEarliestStartAt!.getTime() || planned.endAt.getTime() > job.flexLatestEndAt!.getTime()) out.push(`${shift} is outside the new flexible window`);
   const full = job.endAt.getTime() - job.startAt.getTime();
   const length = planned.endAt.getTime() - planned.startAt.getTime();
-  if (length > full) return "is longer than the detail";
-  if (length < full && !job.flexAllowShorter) return "is shorter than the detail, which does not allow a shorter shift";
-  return null;
+  if (length > full) out.push(`${shift} is longer than the detail`);
+  else if (length < full && !job.flexAllowShorter) out.push(`${shift} is shorter than the detail, which does not allow a shorter shift`);
+  return out;
 }
 
 /** Overlap and cap conflicts for the people holding a spot if `job` ran at its (new) times. */
@@ -104,24 +110,10 @@ export async function conflictsAt(tx: Tx, job: Job, settings: AgencySettings, no
   for (const { a, name } of rows) {
     // A flexible detail keeps each person's planned shift; a fixed one moves everyone to the new times.
     const planned = flex && a.plannedStartAt && a.plannedEndAt ? { startAt: a.plannedStartAt, endAt: a.plannedEndAt } : { startAt: job.startAt, endAt: job.endAt };
-    if (flex && (planned.startAt.getTime() < job.flexEarliestStartAt!.getTime() || planned.endAt.getTime() > job.flexLatestEndAt!.getTime())) {
-      out.push({
-        assignmentId: a.id,
-        userId: a.userId,
-        name,
-        jobId: job.id,
-        jobNumber: job.number,
-        title: job.title,
-        startAt: job.startAt,
-        check: "schedule.window",
-        message: `Planned shift ${CLOCK.format(planned.startAt)} to ${CLOCK.format(planned.endAt)} is outside the new flexible window`,
-      });
-    }
-    // The same length rule as a sign-up (validatePlannedTimes): a planned shift is never longer than the detail, and
-    // shorter only when the detail allows shorter shifts.
-    const lengthProblem = flex ? plannedLengthProblem(job, planned) : null;
-    if (lengthProblem) {
-      out.push({ assignmentId: a.id, userId: a.userId, name, jobId: job.id, jobNumber: job.number, title: job.title, startAt: job.startAt, check: "schedule.window", message: `Planned shift ${CLOCK.format(planned.startAt)} to ${CLOCK.format(planned.endAt)} ${lengthProblem}` });
+    if (flex) {
+      for (const message of plannedShiftProblems(job, planned)) {
+        out.push({ assignmentId: a.id, userId: a.userId, name, jobId: job.id, jobNumber: job.number, title: job.title, startAt: job.startAt, check: "schedule.window", message });
+      }
     }
     const position = await loadPosition(tx, a.jobPositionId);
     const ctx = await buildContext(tx, { userId: a.userId, job, position, free: 1, planned, now, settings, includePending: true, excludeAssignmentId: a.id });
