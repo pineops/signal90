@@ -123,6 +123,19 @@ describe("ops plans", () => {
     expect(await get().db.select().from(opsPlanVersions).where(eq(opsPlanVersions.opsPlanId, plan.id))).toHaveLength(3);
   });
 
+  test("a deputy uploading to a confidential detail they cannot see gets the same answer as for a missing detail", async () => {
+    const m = await mkOpsJob();
+    const { ic } = await mkIc(m);
+    await get().db.update(jobs).set({ confidential: true }).where(eq(jobs.id, m.job.id));
+    const other = await fx.person();
+    const answer = (jobId: string) => submit(other, jobId).then(() => "saved", (e: Error) => ({ type: e.constructor.name, message: e.message }));
+    const hidden = await answer(m.job.id);
+    expect(hidden).toEqual(await answer("01a29b17-0000-7000-8000-000000000000"));
+    expect(hidden).toMatchObject({ type: NotFoundError.name });
+    // The commander assigned to it still submits.
+    await submit(ic, m.job.id);
+  });
+
   test("the file is stored before the detail is held; someone who is not the commander stores nothing", async () => {
     const m = await mkOpsJob();
     const { ic } = await mkIc(m);
