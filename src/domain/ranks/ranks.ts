@@ -284,7 +284,10 @@ export async function deactivateRank(actor: Actor, tx: Tx, id: string): Promise<
   return setRankActive(actor, tx, id, false);
 }
 
-/** Where a rank is used. A rank with any use is kept forever (turned off at most); `reason` says why in plain words. */
+/**
+ * Where a rank is used. A rank with any use is kept forever (turned off at most); `reason` says why in plain words.
+ * `records` is looked for only when no person or position type uses it.
+ */
 export type Usage = { people: number; positions: number; records: boolean; reason: string | null };
 
 /**
@@ -321,11 +324,15 @@ export async function rankUsage(tx: Tx, id: string): Promise<Usage> {
   const types = await tx.select({ list: positionTypes.eligibleRankIds }).from(positionTypes).where(sql`${id} = any(${positionTypes.eligibleRankIds})`);
   const positions = { n: types.filter((t) => relinkRanks(t.list, all, outside).includes(id)).length };
   const [overrides] = await tx.select({ n: count() }).from(jobPositions).where(sql`${id} = any(${jobPositions.eligibleRankIdsOverride})`);
-  const records = overrides.n > 0 || (await mentionedElsewhere(tx, id, "rank"));
   let reason: string | null = null;
+  let records = false;
   if (people.n > 0) reason = people.n === 1 ? "Used by 1 person" : `Used by ${people.n} people`;
   else if (positions.n > 0) reason = positions.n === 1 ? "Used by 1 position type" : `Used by ${positions.n} position types`;
-  else if (records) reason = "Used in past records";
+  else {
+    // Looked for only when nothing above decides: it searches the whole audit log, and the Ranks page asks for every rank.
+    records = overrides.n > 0 || (await mentionedElsewhere(tx, id, "rank"));
+    if (records) reason = "Used in past records";
+  }
   return { people: people.n, positions: positions.n, records, reason };
 }
 

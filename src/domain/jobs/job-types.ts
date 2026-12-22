@@ -287,18 +287,20 @@ export async function setNotePresetActive(actor: Actor, tx: Tx, id: string, acti
   return after;
 }
 
-/** Where a position type is used; `reason` says why it cannot be deleted, in plain words. */
+/**
+ * Where a position type is used; `reason` says why it cannot be deleted, in plain words. `records` is looked for only
+ * when no detail uses it.
+ */
 export async function positionTypeUsage(tx: Tx, id: string): Promise<{ details: number; records: boolean; reason: string | null }> {
   const [used] = await tx
     .select({ n: sql<number>`count(distinct ${jobPositions.jobId}) filter (where ${jobPositions.retiredAt} is null)::int`, retired: sql<number>`count(*) filter (where ${jobPositions.retiredAt} is not null)::int` })
     .from(jobPositions)
     .where(eq(jobPositions.positionTypeId, id));
-  // A retired position keeps its type for the history, so it counts as a past record.
+  if (used.n > 0) return { details: used.n, records: false, reason: used.n === 1 ? "Used on 1 detail" : `Used on ${used.n} details` };
+  // A retired position keeps its type for the history, so it counts as a past record. The audit log is searched only
+  // when nothing else decides: it reads the whole log, and the Position types page asks for every type.
   const records = used.retired > 0 || (await mentionedElsewhere(tx, id, "position_type"));
-  let reason: string | null = null;
-  if (used.n > 0) reason = used.n === 1 ? "Used on 1 detail" : `Used on ${used.n} details`;
-  else if (records) reason = "Used in past records";
-  return { details: used.n, records, reason };
+  return { details: 0, records, reason: records ? "Used in past records" : null };
 }
 
 /** Deletes a position type added by mistake: one no detail, report, setting or record has used. */
