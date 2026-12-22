@@ -40,7 +40,8 @@ describe("access review date", () => {
   });
 
   test("a date saved before the rule still runs, on the month's last day, and never blocks another save", async () => {
-    // Written past the save checks, as 0.27.0 allowed.
+    // Written past the save checks, as 0.27.0 allowed. A save first makes sure the settings row exists.
+    expect((await save("03-01")).ok).toBe(true);
     await get().db.execute(`update settings set value = jsonb_set(value, '{accessReviewMonthDay}', '"04-31"')`);
     expect(await get().db.transaction((tx) => accessReviewDue(tx, agencyInstant(2027, 4, 30, 6, 0)))).toBe(true);
     expect(await get().db.transaction((tx) => updateSettings(coordinator, tx, { accessReviewEveryMonths: 6 }))).toMatchObject({ accessReviewMonthDay: "04-31" });
