@@ -728,13 +728,14 @@ function repeatRecurrence(kind: "daily" | "weekly" | "monthly", every: number, e
 }
 
 /** Adds later dates to this detail's series on a pattern. */
-export function RepeatDetail({ jobId, weekday, dayOfMonth }: Readonly<{ jobId: string; weekday: number; dayOfMonth: number }>) {
+export function RepeatDetail({ jobId, weekday, dayOfMonth, schedule }: Readonly<{ jobId: string; weekday: number; dayOfMonth: number; schedule: string }>) {
   const [kind, setKind] = useState<"daily" | "weekly" | "monthly">("weekly");
   const [every, setEvery] = useState("1");
   const [count, setCount] = useState("4");
   const { run, busy, error } = useCoordAction();
-  const pattern = [kind, every, count].join();
-  // A duplicate warning belongs to the pattern it was given for: another pattern must be checked again.
+  const pattern = [kind, every, count, schedule].join();
+  // A duplicate warning belongs to the pattern and the detail's times it was given for: a change to either (an edit to
+  // the detail moves the dates) must be checked again.
   const [savedPattern, setSavedPattern] = useState("");
   const repeat = (allowDuplicate: boolean) => {
     const n = Number(count) || 1;
