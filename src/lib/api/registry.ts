@@ -213,7 +213,8 @@ export const routes = define({
     ownPages: true,
     tag: "Data",
     summary: "Export every table as a zip",
-    description: "Admins and API keys with read scope. A zip with one JSON or CSV file per table, streamed. W-9 and other files are listed by id in the files table, not included.",
+    description:
+      "Admins and API keys with read scope. A zip with one JSON or CSV file per table, streamed. W-9 and other files are listed by id in the files table, not included. CSV is for spreadsheets: a value starting with =, +, - (not a plain negative number), @, a tab or a carriage return gets a leading ', so a value that already starts with ' reads back the same. JSON keeps every value exactly: use it to move data.",
     query: z.object({ format: z.enum(["json", "csv"]) }),
     response: file("application/zip", "A zip of every table."),
   },
