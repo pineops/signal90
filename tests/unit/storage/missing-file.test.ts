@@ -34,3 +34,15 @@ test("S3 storage: a missing object is a not-found error; other failures are unch
   const other = await store.get("attachment/locked").catch((e: unknown) => e);
   expect(other).not.toBeInstanceOf(NotFoundError);
 });
+
+// 0.28.0 answered every not-found the same on routes that hide forbidden records, which also hid this message from
+// people allowed to open the file. A missing file is only found after the access check, so it keeps its words.
+test("a route that hides forbidden records still says a file is missing from storage", async () => {
+  const { missingFile } = await import("@/lib/storage/storage");
+  const { errorResponse } = await import("@/lib/api/handler");
+  const missing = errorResponse(missingFile(), { hideForbidden: true });
+  expect(missing.status).toBe(404);
+  expect(await missing.json()).toEqual({ error: { code: "not_found", message: MISSING } });
+  const record = errorResponse(new NotFoundError("Invoice ED-000004 was not found."), { hideForbidden: true });
+  expect(await record.json()).toEqual({ error: { code: "not_found", message: "Not found." } });
+});

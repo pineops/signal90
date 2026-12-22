@@ -7,7 +7,7 @@ import { RateLimitedError, authenticateApiKey, type ApiKeyScope } from "@/domain
 import { assertCan } from "@/domain/auth/policy";
 import { getRequestContext } from "@/domain/auth/session";
 import { contextForSession, type RequestContext } from "@/domain/training/mode";
-import { DomainError, ForbiddenError, NotFoundError, RuleViolation, UnauthenticatedError, ValidationError } from "@/domain/errors";
+import { DomainError, ForbiddenError, MissingFileError, NotFoundError, RuleViolation, UnauthenticatedError, ValidationError } from "@/domain/errors";
 import { sessions } from "@/db/schema";
 import { and, eq, gt } from "drizzle-orm";
 import type { RouteDef } from "./registry";
@@ -131,7 +131,8 @@ export function errorResponse(e: unknown, opts: { hideForbidden?: boolean; route
   let status = STATUS[err.code] ?? 400;
   if (status === 403 && opts.hideForbidden && !(err instanceof KeyScopeError)) status = 404;
   // Where a forbidden read is hidden, every 404 says the same words, so the message cannot tell the two apart either.
-  if (status === 404) return json(404, { error: { code: "not_found", message: err instanceof NotFoundError && !opts.hideForbidden ? err.message : "Not found." } });
+  // A file missing from storage keeps its words: it is found only after the access check.
+  if (status === 404) return json(404, { error: { code: "not_found", message: err instanceof NotFoundError && (!opts.hideForbidden || err instanceof MissingFileError) ? err.message : "Not found." } });
   const body: { code: string; message: string; checks?: unknown; fields?: unknown } = { code: err.code, message: err.message };
   if (err instanceof RuleViolation) {
     body.checks = err.checks;
