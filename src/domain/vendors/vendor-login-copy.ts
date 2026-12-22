@@ -8,7 +8,7 @@ export function turnOnNote(s: { vendorActive: boolean; hasPassword: boolean }): 
   return "They sign in with their password, or reset it.";
 }
 
-/** A login that has not signed in yet: whether its invite was used (a password set), so staff know not to re-invite. */
+/** A login that has not signed in yet: whether it has set a password (by its invite or a reset), so staff know not to re-invite. */
 export function notSignedInNote(hasPassword: boolean): string {
   return hasPassword ? "Password set, not signed in yet" : "Not signed in yet";
 }

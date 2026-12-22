@@ -17,7 +17,7 @@ export default async function AcceptInvitePage({ searchParams }: Readonly<Props>
     <AuthShell agencyName={agency.name} logo={logo} title="Set up your account">
       {token ? (
         <>
-          <p className="m-0 text-muted">Choose a password. Each time you sign in, enter this password, then a 6-digit code we send in a separate email.</p>
+          <p className="m-0 text-muted">Choose a password. You need no code to set it. Each time you sign in, enter this password, then a 6-digit code we send in a separate email.</p>
           <AcceptInviteForm token={token} minLength={security.passwordMinLength} />
         </>
       ) : (
