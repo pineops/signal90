@@ -12,4 +12,4 @@ In training mode, on the staging site, and while an admin has paused outgoing em
 
 Nothing in the Outbox was sent to anyone. On the live site, the Outbox is not shown and email is sent normally, except while outgoing email is paused: then admins see the Outbox, and it holds what was kept instead of sent. Invoices are never kept there: each one fails with the reason and can be sent again (see [Email server and security](31-email-server-and-security.md)).
 
-On the staging site only admins see the Outbox, because it also holds everyone's sign-in codes, password reset links and invites.
+On the staging site only admins see the Outbox, because it also holds everyone's sign-in codes, password reset links and invites. Outside training mode, each time the Outbox is opened it is kept in the audit log as "Outbox opened".

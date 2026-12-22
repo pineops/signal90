@@ -13,7 +13,7 @@ import { closeDb, currentMode, dbFor, liveDb, runInMode, runnerFor, type Db } fr
 import { buildDemoData, seedDemo } from "@/db/demo-seed";
 import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
-import { assignments, files, invoices, jobPositions, jobs, jobTypes, positionTypes, pushSubscriptions, ranks, sessions, trainingOutbox, users, vendors } from "@/db/schema";
+import { assignments, auditLog, files, invoices, jobPositions, jobs, jobTypes, positionTypes, pushSubscriptions, ranks, sessions, trainingOutbox, users, vendors } from "@/db/schema";
 import { dropOwnPushAction } from "@/ui/shell/device-actions";
 import { runInRequest } from "@/ui/shell/request";
 import type { Actor } from "@/domain/actor";
@@ -449,6 +449,10 @@ describe("training mode", () => {
     expect([canOpenOutbox(coordinator, "live"), canOpenOutbox(admin, "live"), canOpenOutbox(coordinator, "training"), canOpenOutbox(personnel, "training")]).toEqual([false, true, true, false]);
     const asCoord = await practice("coordinator");
     expect(Array.isArray(await runInMode("training", () => asCoord.run((tx) => listOutbox(asCoord.actor, tx))))).toBe(true);
+    // AUD-ADM-P2-2: opening the live outbox is audited; the training outbox holds practice email only.
+    const reads = (db: Db) => db.select().from(auditLog).where(eq(auditLog.action, "outbox.read"));
+    expect(await reads(liveDb)).toEqual([expect.objectContaining({ actorUserId: admin.userId, entityType: "outbox", after: expect.objectContaining({ shown: expect.any(Number) }) })]);
+    expect(await reads(dbFor("training"))).toEqual([]);
   });
 
   test("invoice PDFs made in training carry TRAINING; live ones do not", async () => {
