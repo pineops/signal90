@@ -133,5 +133,10 @@ describe("the API contract", () => {
     await db.update(users).set({ active: false }).where(eq(users.id, gone.row.id));
     expect((await call(listJobs, "/api/v1/jobs", { headers: bearer(goneToken) })).status).toBe(401);
     expect((await call(listJobs, "/api/v1/jobs", { headers: bearer("not-a-real-token") })).status).toBe(401);
+    // Only the signed value works: the token alone, or with another signature, is refused (audit 2026-12-21).
+    const [raw] = token.split(".");
+    expect((await call(listJobs, "/api/v1/jobs", { headers: bearer(raw) })).status).toBe(401);
+    expect((await call(listJobs, "/api/v1/jobs", { headers: bearer(`${raw}.${"A".repeat(43)}=`) })).status).toBe(401);
+    expect((await call(listJobs, "/api/v1/jobs", { headers: bearer(encodeURIComponent(token)) })).status).toBe(200);
   });
 });

@@ -120,7 +120,7 @@ describe("full data access", () => {
       const all = [...zip.values()].join("\n");
       expect(all).toContain("Paged Vendor 0");
       expect(all).not.toContain("very-secret-password-hash");
-      expect(all).not.toContain(adminSecretMarker);
+      expect(all).not.toContain(adminSecretMarker.split(".")[0]);
       expect(all).not.toMatch(/hashed_?key|token_?hash|url_?enc/i);
       expect(zip.get("files.txt")).toMatch(/W-9 and other files are not included/);
     }

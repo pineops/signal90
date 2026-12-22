@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { unstable_rethrow } from "next/navigation";
 import type { z } from "zod";
 import { runInMode, runnerFor, type DataMode, type TxRunner } from "@/db/client";
@@ -43,8 +44,30 @@ function isMalformedId(value: string): boolean {
 }
 
 /**
- * Who is calling: an API key (`Authorization: Bearer ed_live_...`), a session token sent as a bearer token (the
- * native app), or the session cookie. Null when there is none. A key that is not valid is an error, not anonymous.
+ * The session token from a signed `token.signature` value, as the session cookie holds it, or null when the
+ * signature does not match. The token alone is refused: a script that read it from a page could replay it from
+ * anywhere (audit 2026-12-21).
+ */
+function signedSessionToken(value: string): string | null {
+  let signed: string;
+  try {
+    // A value copied from the cookie as stored is URL-encoded.
+    signed = decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+  const dot = signed.lastIndexOf(".");
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (dot <= 0 || !secret) return null;
+  const token = signed.slice(0, dot);
+  const given = Buffer.from(signed.slice(dot + 1));
+  const expected = Buffer.from(createHmac("sha256", secret).update(token).digest("base64"));
+  return given.length === expected.length && timingSafeEqual(given, expected) ? token : null;
+}
+
+/**
+ * Who is calling: an API key (`Authorization: Bearer ed_live_...`), a signed session token sent as a bearer token
+ * (the native app), or the session cookie. Null when there is none. A key that is not valid is an error, not anonymous.
  */
 async function authenticate(req: Request, path: string): Promise<Principal | null> {
   const header = req.headers.get("authorization") ?? "";
@@ -55,12 +78,13 @@ async function authenticate(req: Request, path: string): Promise<Principal | nul
       const { key, actor } = await live((tx) => authenticateApiKey(tx, token, { method: req.method, path }));
       return { kind: "apiKey", actor, mode: "live", key };
     }
-    // A signed cookie value is `token.signature`; the token alone is the credential.
-    const raw = token.split(".")[0];
-    const s = await live(async (tx) => {
-      const [row] = await tx.select({ id: sessions.id, userId: sessions.userId }).from(sessions).where(and(eq(sessions.token, raw), gt(sessions.expiresAt, new Date())));
-      return row ?? null;
-    });
+    const raw = signedSessionToken(token);
+    const s = !raw
+      ? null
+      : await live(async (tx) => {
+          const [row] = await tx.select({ id: sessions.id, userId: sessions.userId }).from(sessions).where(and(eq(sessions.token, raw), gt(sessions.expiresAt, new Date())));
+          return row ?? null;
+        });
     const context = s ? await contextForSession(s) : null;
     if (!context) throw new UnauthenticatedError("The session has ended. Sign in again.");
     return sessionPrincipal(context);
