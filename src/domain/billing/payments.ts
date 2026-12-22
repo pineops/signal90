@@ -180,7 +180,9 @@ export async function finishIssue(
 async function closeInvoice(tx: Tx, inv: Invoice, outcome: "paid" | "written_off", now: Date, actor: Actor | "system", reason?: string): Promise<void> {
   // A closed invoice never sent leaves any queue for good; sending its paid version later queues it explicitly.
   const unqueue = inv.sentAt ? {} : { readyAt: null, paidSendQueued: false };
-  await tx.update(invoices).set({ status: outcome, closedReason: reason ?? inv.closedReason, ...unqueue }).where(eq(invoices.id, inv.id));
+  // A queued email for a written-off invoice is skipped when its job runs (deliverInvoiceEmail), so it is not shown as queued.
+  const email = outcome === "written_off" && inv.emailStatus === "queued" ? { emailStatus: "not_queued" as const } : {};
+  await tx.update(invoices).set({ status: outcome, closedReason: reason ?? inv.closedReason, ...unqueue, ...email }).where(eq(invoices.id, inv.id));
   if (outcome === "paid") await tx.update(assignments).set({ status: "paid" }).where(eq(assignments.id, inv.assignmentId));
   const open = await tx
     .select({ id: paymentIssues.id })

@@ -342,6 +342,7 @@ describe("invoice review", () => {
     await get().db.transaction((tx) => coordinatorCloseInvoice(fx.coord, tx, inv.id, { outcome: "written_off", reason: "Vendor closed" }));
     await drain();
     expect(mail.sent).toHaveLength(0);
+    expect((await row(inv.id)).emailStatus).toBe("not_queued");
 
     const revised = await held({ mode: "immediate" });
     await drain();
