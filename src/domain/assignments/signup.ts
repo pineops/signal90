@@ -263,7 +263,8 @@ export async function buildContext(tx: Tx, a: ContextArgs): Promise<EligibilityC
   if (!user) throw new NotFoundError("User not found.");
   const [vendor] = await tx.select({ paymentHold: vendors.paymentHold }).from(vendors).where(eq(vendors.id, job.vendorId));
   const quals = await heldFlagIds(tx, a.userId);
-  // Month caps reach back up to 31 days, so load a margin either side of the candidate.
+  // Month caps reach back up to 31 days, so load a margin either side of the candidate. A detail lasts at most a day
+  // with a flexible window at most a day either side (assertTimes), so this also holds every detail that can overlap.
   const lo = new Date(planned.startAt.getTime() - 32 * DAY_MS);
   const hi = new Date(planned.endAt.getTime() + 32 * DAY_MS);
   const rows = await tx

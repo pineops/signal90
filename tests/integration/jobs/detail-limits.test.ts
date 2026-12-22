@@ -119,3 +119,24 @@ describe("detail text limits on every path", () => {
     expect((await get().db.select().from(jobs).where(eq(jobs.id, job.id)))[0].title).toBe("Renamed");
   });
 });
+
+describe("detail times on every path", () => {
+  const get = useTestDb();
+  useEmailQueue(get);
+
+  // AUD-DET-P2-1 and P2-2: an impossible year is a clear refusal, and a detail lasts at most a day like the forms.
+  test("start years outside 2000 to 2099, details over 24 hours and wider flexible windows are refused", async () => {
+    const f = await setupFixture(get().db, "tbound");
+    const { job } = await f.mkJob();
+    const edit = (patch: Partial<JobInput>) => f.run((tx) => updateJob(f.coord, tx, job.id, patch, "one"));
+    const at = (y: number, h = 18) => new Date(Date.UTC(y, 5, 1, h));
+    await expect(edit({ startAt: at(9999), endAt: at(9999, 22) })).rejects.toThrow("Choose a start date between 2000 and 2099.");
+    await expect(edit({ startAt: at(1999), endAt: at(1999, 22) })).rejects.toBeInstanceOf(ValidationError);
+    const start = job.startAt;
+    const hours = (n: number) => new Date(start.getTime() + n * 3_600_000);
+    await expect(edit({ endAt: hours(24 * 3650) })).rejects.toThrow("A detail can last at most 24 hours.");
+    await expect(edit({ endAt: hours(25) })).rejects.toThrow("A detail can last at most 24 hours.");
+    await expect(edit({ endAt: hours(6), flex: { earliestStartAt: hours(-25), latestEndAt: hours(6), allowShorter: false } })).rejects.toThrow("The flexible window can reach at most 24 hours");
+    await edit({ endAt: hours(24), flex: { earliestStartAt: hours(-24), latestEndAt: hours(48), allowShorter: false } });
+  });
+});
