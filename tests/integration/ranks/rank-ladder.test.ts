@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { auditLog, positionTypes, ranks } from "@/db/schema";
 import { loadPosition } from "@/domain/assignments/signup";
@@ -117,5 +117,33 @@ describe("the rank ladder", () => {
     await f.run((tx) => deletePositionType(f.coord, tx, added.id));
     expect(await get().db.select().from(positionTypes).where(eq(positionTypes.id, added.id))).toHaveLength(0);
     expect(await get().db.select().from(auditLog).where(and(eq(auditLog.action, "position_type.delete"), eq(auditLog.entityId, added.id)))).toHaveLength(1);
+  });
+
+  test("AUD-ADM-P2-3: a rank or position type in use is answered without searching the audit log", async () => {
+    const f = await setupFixture(get().db, "ladder6");
+    await f.person("Deputy Sheriff");
+    await f.mkJob();
+    // Another connection holds the audit log, so any read of it here fails at the lock timeout.
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let locked = () => {};
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const holder = get().db.transaction(async (tx) => {
+      await tx.execute(sql`lock table audit_log in access exclusive mode`);
+      locked();
+      await held;
+    });
+    await isLocked;
+    try {
+      const [rank, type] = await get().db.transaction(async (tx) => {
+        await tx.execute(sql`set local lock_timeout = '500ms'`);
+        return [await rankUsage(tx, f.rank["Deputy Sheriff"]), await positionTypeUsage(tx, f.pos["Deputy Sheriff"])];
+      });
+      expect(rank.reason).toMatch(/^Used by \d+ (person|people)$/);
+      expect(type.reason).toMatch(/^Used on \d+ details?$/);
+    } finally {
+      release();
+      await holder;
+    }
   });
 });

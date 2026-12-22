@@ -23,7 +23,7 @@ export async function resetMessageAction(input: { key: string }): Promise<Action
 
 export async function sendTestMessageAction(input: { key: string; subject: string; body: string }): Promise<ActionResult> {
   return agencyActOutsideTx(async (actor) => {
-    const to = await sendTestMessage(actor, withTx, input.key, { subject: input.subject, body: input.body });
-    return { ok: true, message: `Test sent to ${to}.` };
+    const { to, kept } = await sendTestMessage(actor, withTx, input.key, { subject: input.subject, body: input.body });
+    return { ok: true, message: kept ? `Outgoing email is paused, so the test to ${to} was kept in the Outbox.` : `Test sent to ${to}.` };
   });
 }
