@@ -164,6 +164,13 @@ function SettingField({
   );
 }
 
+/** The fields whose value differs from the saved one; a list compares row by row. */
+function changedValues(fields: readonly Field[], saved: GroupValues, values: GroupValues): GroupValues {
+  const out: GroupValues = {};
+  for (const f of fields) if (JSON.stringify(values[f.key]) !== JSON.stringify(saved[f.key])) out[f.key] = values[f.key];
+  return out;
+}
+
 /**
  * One settings group as a form: every field with its hint, one Save, and the server's field errors shown under
  * each field. The page's status line announces the result.
@@ -185,6 +192,9 @@ export function SettingsForm({
   options?: Choices;
 }>) {
   const [values, setValues] = useState(initial);
+  // What this form last loaded or saved. Only fields changed since are sent, so a tab opened before another admin
+  // changed a setting (here or on another page) never puts the old value back.
+  const [saved, setSaved] = useState(initial);
   const { run, busy, error } = useCoordAction();
   const errors = error && !error.ok ? (error.fields ?? {}) : {};
   const formRef = useFocusFirstInvalid(error);
@@ -197,7 +207,11 @@ export function SettingsForm({
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => save(slug, values));
+        const changed = changedValues(fields, saved, values);
+        run(
+          () => save(slug, changed),
+          () => setSaved((cur) => ({ ...cur, ...changed })),
+        );
       }}
     >
       <div className="grid gap-x-5 gap-y-4 md:grid-cols-2">
