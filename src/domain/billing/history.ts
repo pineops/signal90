@@ -109,9 +109,10 @@ export async function billingHistory(actor: Actor, tx: Tx, filter: HistoryFilter
 
 const HEADER = ["Invoice", "Job", "Vendor", "Job date", "Minutes", "Rate", "Total", "Status", "Deputy paid", "Vendor paid", "Reference"];
 
-/** The billing history as CSV: a person's own, or for staff everyone's or one payee's. Audited. */
+/** The billing history as CSV: a person's own, or for staff everyone's or one payee's, with a Payee column saying whose each invoice is. Audited. */
 export async function exportBillingCsv(actor: Actor, tx: Tx, filter: HistoryFilter = {}): Promise<string> {
   const rows = await loadRows(actor, tx, filter);
+  const staff = isStaff(actor.role);
   await recordAudit(tx, {
     actor,
     action: "report.export",
@@ -123,13 +124,14 @@ export async function exportBillingCsv(actor: Actor, tx: Tx, filter: HistoryFilt
       from: filter.from ?? null,
       to: filter.to ?? null,
       vendorId: filter.vendorId ?? null,
-      payeeUserId: isStaff(actor.role) ? (filter.payeeUserId ?? null) : actor.userId,
+      payeeUserId: staff ? (filter.payeeUserId ?? null) : actor.userId,
       rows: rows.length,
     },
   });
   const { invoiceNumberPrefix } = await getSettings(tx);
   const lines = rows.map((r) => [
     formatInvoiceNumber(invoiceNumberPrefix, r.number),
+    ...(staff ? [r.payeeName] : []),
     String(r.jobNumber),
     r.vendorName,
     agencyDayKey(r.jobStartAt),
@@ -141,5 +143,5 @@ export async function exportBillingCsv(actor: Actor, tx: Tx, filter: HistoryFilt
     r.vendorPaidAt ? agencyDayKey(r.vendorPaidAt) : "",
     r.reference ?? "",
   ]);
-  return toCsv(HEADER, lines);
+  return toCsv(staff ? [HEADER[0], "Payee", ...HEADER.slice(1)] : HEADER, lines);
 }

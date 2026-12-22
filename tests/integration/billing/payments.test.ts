@@ -4,7 +4,7 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
-import { assignments, auditLog, invoiceEvents, invoices, notifications, paymentIssues, paymentMethods } from "@/db/schema";
+import { assignments, auditLog, invoiceEvents, invoices, notifications, paymentIssues, paymentMethods, users } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { exportBillingCsv, billingHistory } from "@/domain/billing/history";
 import {
@@ -395,5 +395,12 @@ describe("billing history", () => {
     expect(csv).toContain("'=cmd");
     expect(csv).not.toContain("$");
     expect(lines[1]).toMatch(/^[A-Z-]*\d{6},\d+,/);
+  });
+
+  test("staff get a Payee column saying whose each invoice is; a person's own CSV has none", async () => {
+    const lines = (await get().db.transaction((t) => exportBillingCsv(coord, t, {}))).trim().split("\r\n");
+    expect(lines[0]).toBe("Invoice,Payee,Job,Vendor,Job date,Minutes,Rate,Total,Status,Deputy paid,Vendor paid,Reference");
+    const [payee] = await get().db.select({ name: users.name }).from(users).where(eq(users.id, person.userId));
+    expect(lines.filter((l) => l.split(",")[1] === payee.name).length).toBeGreaterThan(0);
   });
 });
