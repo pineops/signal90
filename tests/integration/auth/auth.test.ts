@@ -412,6 +412,20 @@ describe("authentication", () => {
       expect((await passwordStep(auth, email, PASSWORD)).response.twoFactorRedirect).toBe(true);
     });
 
+    test("verify-password is not reachable, even signed in, so a session cannot be used to guess the password", async () => {
+      const email = "verify-pw@example.test";
+      await makeUser(email);
+      const jar = await fullSignIn(email);
+      const res = await auth.handler(
+        new Request(`${BASE}/api/auth/verify-password`, {
+          method: "POST",
+          headers: jar.headers({ "content-type": "application/json", origin: BASE, "x-forwarded-for": "10.9.9.6" }),
+          body: JSON.stringify({ password: "not the password" }),
+        }),
+      );
+      expect(res.status).toBe(404);
+    });
+
     test("a page's script cannot read session tokens: the session reply leaves the token out, and the session list is off", async () => {
       const email = "no-token@example.test";
       await makeUser(email);

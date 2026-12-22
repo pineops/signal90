@@ -67,6 +67,8 @@ const DISABLED_PATHS = [
   "/update-user",
   "/change-email",
   "/change-password",
+  // Unused by the screens, and a stolen session could guess the password through it with no per-account limit.
+  "/verify-password",
   "/delete-user",
   "/two-factor/enable",
   "/two-factor/disable",
