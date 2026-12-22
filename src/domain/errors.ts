@@ -51,6 +51,12 @@ export class NotFoundError extends DomainError {
   }
 }
 
+/**
+ * A stored file whose record exists but whose bytes are gone. Raised only after the access check, so a route that hides
+ * forbidden records still shows its message: it names the fix and reveals nothing about records the caller cannot open.
+ */
+export class MissingFileError extends NotFoundError {}
+
 export class ValidationError extends DomainError {
   constructor(message: string) {
     super("validation", message);

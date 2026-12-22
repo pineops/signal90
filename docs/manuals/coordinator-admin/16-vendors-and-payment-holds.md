@@ -18,7 +18,7 @@ A restricted deputy no longer sees this vendor's details at all: they leave the 
 
 ## Vendor logins
 
-The **Vendor logins** card lists each person who signs in for the vendor, with their email and last sign-in. Vendor logins are not on **Users**; you fix them here. Each login has:
+The **Vendor logins** card lists each person who signs in for the vendor, with their email and last sign-in. **Password set, not signed in yet** means they have set a password but have not signed in yet: they sign in with that password, or use **Forgot password** on the sign-in page, and need no new invite. Vendor logins are not on **Users**; you fix them here. Each login has:
 
 - **Edit name**: type the **Name**, choose **Continue**, then **Save name**.
 - **Change email** (coordinators and admins, while the login is on): the same steps and rules as on a person's page. See [Changing a sign-in email](24-users-and-ranks.md#changing-a-sign-in-email).

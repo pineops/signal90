@@ -26,6 +26,7 @@ import { EditLocation } from "../../../vendor/locations/LocationForms";
 import { AddDocumentLink, AddLocation, AddLogin, EditVendor, LiftRestriction, LocationActive, NoteTools, PaymentHold, Restrict, VendorActive } from "../VendorActions";
 import { VendorLoginTools } from "../VendorLoginTools";
 import { hasPassword } from "@/domain/auth/invites";
+import { notSignedInNote } from "@/domain/vendors/vendor-login-copy";
 import { mayChangeEmail } from "@/domain/users/email-change";
 import { vendorUpcomingDetails } from "@/domain/vendors/deactivate";
 import type { CancelItem } from "../../../_shared/CancelChecklist";
@@ -307,7 +308,7 @@ export default async function VendorPage({ params, searchParams }: Readonly<Prop
                         {l.name}
                       </span>
                       <span className="text-sm text-muted">
-                        {l.email}. {l.lastSignInAt ? `Last sign-in ${dateLabel(l.lastSignInAt)}` : "Not signed in yet"}
+                        {l.email}. {l.lastSignInAt ? `Last sign-in ${dateLabel(l.lastSignInAt)}` : notSignedInNote(data.withPassword.has(l.userId))}
                         {l.active ? "" : ", deactivated"}.
                       </span>
                     </span>
