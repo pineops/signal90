@@ -521,6 +521,18 @@ describe("vendor portal", () => {
       expect(await alertsOf(backup.userId, "job.changed")).toHaveLength(1);
     });
 
+    // AUD-DET-03: a vendor's text is held to the form limits before anything is saved or anyone is alerted.
+    test("a request or edit with text longer than the forms allow is refused", async () => {
+      const coordAlerts = (await alertsOf(fx.coord.userId, "vendor.request_submitted")).length;
+      await expect(run((tx) => submitRequest(vendorUser, tx, baseInput({ title: "T".repeat(201) })))).rejects.toThrow("Keep the title to 200 characters.");
+      await expect(run((tx) => submitRequest(vendorUser, tx, baseInput({ description: "D".repeat(4001) })))).rejects.toThrow("Keep the description to 4000 characters.");
+      await expect(run((tx) => submitRequest(vendorUser, tx, baseInput({ safety: { notes: "S".repeat(4001), addresses: [] } })))).rejects.toThrow("Keep the officer safety notes to 4000 characters.");
+      expect(await alertsOf(fx.coord.userId, "vendor.request_submitted")).toHaveLength(coordAlerts);
+      const { job } = await mkJob(210, { count: 1 });
+      await expect(run((tx) => vendorEditJob(vendorUser, tx, job.id, { notes: "N".repeat(4001) }))).rejects.toThrow("Keep the notes to 4000 characters.");
+      expect(await get().db.select().from(jobChangeRequests).where(eq(jobChangeRequests.jobId, job.id))).toEqual([]);
+    });
+
     test("a description edit is refused once someone is signed up when edits after sign-up are none", async () => {
       const { job } = await signedUp(200, 1);
       await expect(run((tx) => vendorEditJob(vendorUser, tx, job.id, { description: "x" }))).rejects.toBeInstanceOf(RuleViolation);

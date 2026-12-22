@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
-import { jobPositions, jobTypes, qualifications } from "@/db/schema";
+import { jobPositions, jobs, jobTypes, qualifications } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { loadActiveActor } from "@/domain/auth/sign-in-policy";
 import { ValidationError } from "@/domain/errors";
@@ -91,5 +91,31 @@ describe("position counts and rules on every path", () => {
     // A coordinator still sets them.
     await f.run((tx) => updateJob(f.coord, tx, set.id, { positions: [{ positionTypeId: pos, count: 4, requiredQualificationIdsOverride: [] }] }, "one"));
     expect(await rules(set.id)).toEqual([{ count: 4, ranks: null, quals: [] }]);
+  });
+});
+
+describe("detail text limits on every path", () => {
+  const get = useTestDb();
+  useEmailQueue(get);
+
+  // AUD-DET-03: the forms' limits hold for API callers too; text saved before the limit never blocks another edit.
+  test("title, description, notes, site contact and safety text are held to the forms' limits", async () => {
+    const f = await setupFixture(get().db, "tlimit");
+    const { job } = await f.mkJob();
+    const edit = (patch: Partial<JobInput>) => f.run((tx) => updateJob(f.coord, tx, job.id, patch, "one"));
+    await expect(edit({ title: "T".repeat(201) })).rejects.toThrow("Keep the title to 200 characters.");
+    await expect(edit({ description: "D".repeat(4001) })).rejects.toThrow("Keep the description to 4000 characters.");
+    await expect(edit({ notes: "N".repeat(4001) })).rejects.toThrow("Keep the notes to 4000 characters.");
+    await expect(edit({ contactName: "C".repeat(201) })).rejects.toThrow("Keep the site contact name to 200 characters.");
+    await expect(edit({ safety: { notes: "S".repeat(4001), addresses: [] } })).rejects.toThrow("Keep the officer safety notes to 4000 characters.");
+    const address = { address: "1 Main St, Town, TX 75001", description: "W".repeat(501), lat: 30, lng: -97 };
+    await expect(edit({ safety: { notes: "", addresses: [address] } })).rejects.toThrow("Keep the address description to 500 characters.");
+    await expect(edit({ safety: { notes: "", addresses: [{ ...address, address: "A".repeat(301), description: "" }] } })).rejects.toThrow("Keep the safety address to 300 characters.");
+    await edit({ title: "T".repeat(200), description: "D".repeat(4000) });
+
+    // A description saved longer before the limit is kept through an edit that sends it back unchanged.
+    await get().db.update(jobs).set({ description: "L".repeat(4500) }).where(eq(jobs.id, job.id));
+    await edit({ title: "Renamed", description: "L".repeat(4500) });
+    expect((await get().db.select().from(jobs).where(eq(jobs.id, job.id)))[0].title).toBe("Renamed");
   });
 });

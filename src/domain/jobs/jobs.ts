@@ -128,6 +128,18 @@ function assertTimes(startAt: Date, endAt: Date, flex: { earliestStartAt: Date |
   }
 }
 
+/** The detail forms' limits, kept on every path so an API caller or vendor cannot flood pages and alerts with text. */
+const TEXT_LIMITS = { title: 200, description: 4000, notes: 4000, contactName: 200 } as const;
+const TEXT_LABELS = { title: "title", description: "description", notes: "notes", contactName: "site contact name" } as const;
+
+/** Refuses detail text longer than the forms allow; fields left out are not checked. */
+export function assertDetailText(fields: Partial<Record<keyof typeof TEXT_LIMITS, string | null | undefined>>): void {
+  for (const key of Object.keys(TEXT_LIMITS) as Array<keyof typeof TEXT_LIMITS>) {
+    const v = fields[key];
+    if (typeof v === "string" && v.trim().length > TEXT_LIMITS[key]) throw new ValidationError(`Keep the ${TEXT_LABELS[key]} to ${TEXT_LIMITS[key]} characters.`);
+  }
+}
+
 function assertRate(rate: Cents): void {
   if (!Number.isInteger(rate) || rate <= 0) throw new ValidationError("The hourly rate must be a whole number of cents greater than zero.");
 }
@@ -271,6 +283,7 @@ export async function createJobInSeries(actor: Actor, tx: Tx, input: JobInput, s
   if (!opts.authorized) assertCan(actor, "job.create", { vendorId: input.vendorId });
   const title = input.title?.trim();
   if (!title) throw new ValidationError("A title is required.");
+  assertDetailText(input);
   const settings = await getSettings(tx);
   const vendor = await assertRefs(tx, input.vendorId, input.locationId, input.typeId);
   assertTimes(input.startAt, input.endAt, input.flex ?? null);
@@ -460,6 +473,10 @@ type Flex = ReturnType<typeof patchedFlex>;
 
 /** The text and flag columns an edit sets directly. */
 function setPlainFields(set: JobSet, patch: Partial<JobInput>, before: Job): void {
+  // Only changed text is checked, so text saved before the limit (a vendor request form once allowed more) never
+  // blocks an unrelated edit.
+  const changed = (next: string | null | undefined, saved: string | null) => (next?.trim() === (saved ?? "") ? undefined : next);
+  assertDetailText({ title: changed(patch.title, before.title), description: changed(patch.description, before.description), notes: changed(patch.notes, before.notes), contactName: changed(patch.contactName, before.contactName) });
   if (patch.locationId !== undefined) set.locationId = patch.locationId;
   if (patch.typeId !== undefined) set.typeId = patch.typeId;
   if (patch.title !== undefined) {

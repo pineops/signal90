@@ -295,7 +295,7 @@ export function RequestForm({
             </FormField>
           </div>
           <FormField label="What the deputies will do" hint="Where to check in, who to report to and anything they should know.">
-            <TextArea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={5000} />
+            <TextArea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={4000} />
           </FormField>
           <FormField label="Notes" hint="Optional">
             <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />

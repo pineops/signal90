@@ -46,7 +46,7 @@ export function SafetyAddressFields({ addresses, onAddresses }: Readonly<{ addre
           <AddressField label={`Address of concern ${i + 1}`} value={a.value} onChange={(value) => set(i, { value })} pin />
           <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
             <FormField label="What to know">
-              <Input value={a.description} onChange={(e) => set(i, { description: e.target.value })} />
+              <Input value={a.description} onChange={(e) => set(i, { description: e.target.value })} maxLength={500} />
             </FormField>
             <Button variant="secondary" onClick={() => onAddresses(addresses.filter((_, j) => j !== i))} aria-label={`Remove address ${i + 1}`}>
               Remove
