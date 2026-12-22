@@ -43,7 +43,7 @@ describe("the assistant coordinator role in the API", () => {
   });
 
   test("the OpenAPI document lists assistant_coordinator in the user role enums", async () => {
-    const doc = await (await call(openapi, "/api/v1/openapi.json")).json();
+    const doc = await (await call(openapi, "/api/v1/openapi.json", { headers: bearer(adminKey) })).json();
     const text = JSON.stringify(doc.paths["/api/v1/users"].post.requestBody);
     expect(text).toContain("assistant_coordinator");
     expect(JSON.stringify(doc.paths["/api/v1/users/{id}"].patch.requestBody)).toContain("assistant_coordinator");

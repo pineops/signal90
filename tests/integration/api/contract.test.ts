@@ -46,7 +46,9 @@ describe("the API contract", () => {
   });
 
   test("every route under /api/v1 uses the handler and is in the OpenAPI document", async () => {
-    const res = await call(openapi, "/api/v1/openapi.json");
+    // Signed out, the document is refused like every other route (audit 2026-12-21).
+    expect((await call(openapi, "/api/v1/openapi.json")).status).toBe(401);
+    const res = await call(openapi, "/api/v1/openapi.json", { headers: bearer(token) });
     expect(res.status).toBe(200);
     const doc = (await res.json()) as { openapi: string; paths: Record<string, Record<string, unknown>> };
     expect(doc.openapi).toBe("3.1.0");

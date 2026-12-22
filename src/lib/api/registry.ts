@@ -191,7 +191,7 @@ const audience = z.union([
 
 export const routes = define({
   // API description and full data access
-  "GET /openapi.json": { tag: "API", summary: "This OpenAPI document", public: true, response: anything("OpenAPI 3.1 document.") },
+  "GET /openapi.json": { tag: "API", summary: "This OpenAPI document", description: "Needs sign-in or an API key, like every other route.", response: anything("OpenAPI 3.1 document.") },
   "GET /data/{entity}": {
     can: "data.readAll",
     tag: "Data",
