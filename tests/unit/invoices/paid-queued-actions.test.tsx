@@ -35,7 +35,7 @@ const show = (o: Partial<Props>) =>
       queued: true,
       ...o,
     },
-    ["ActionButtons", "SendBackFields", "TakeOutFields"],
+    ["ActionButtons", "SendBackFields", "TakeOutFields", "EditFields"],
   );
 const hintOf = (s: ReturnType<typeof show>, label: string) => s.elements().find((e) => e.props.label === label)?.props.hint;
 
@@ -75,8 +75,18 @@ describe("an edit saved from a queued invoice", () => {
     expect(save({ lateCancel: true })).toMatchObject({ invoiceId: "inv-1", start: "", end: "" });
   });
 
-  test("worked hours send both times", () => {
-    expect(save({ lateCancel: false })).toMatchObject({ invoiceId: "inv-1", start: "2026-03-02T17:00", end: "2026-03-02T23:00" });
+  test("worked hours left as prefilled send no times, so a rate-only edit keeps the billed times", () => {
+    expect(save({ lateCancel: false })).toMatchObject({ invoiceId: "inv-1", start: "", end: "" });
+  });
+
+  test("a changed time is sent, and only that one", () => {
+    const s = show({ status: "ready_to_send" });
+    s.click("Edit");
+    const endInput = s.elements().find((e) => e.props.type === "datetime-local" && e.props.value === "2026-03-02T23:00");
+    (endInput?.props.onChange as (e: unknown) => void)({ target: { value: "2026-03-03T00:30" } });
+    s.redraw();
+    s.submit();
+    expect(vi.mocked(actions.editInvoiceAction).mock.calls[0][0]).toMatchObject({ start: "", end: "2026-03-03T00:30" });
   });
 
   test("a late cancellation paid on the spot sends no times either", () => {

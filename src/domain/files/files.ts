@@ -7,6 +7,7 @@ import { isStaff } from "@/domain/auth/roles";
 import { NotFoundError, ValidationError } from "@/domain/errors";
 import { decryptFile, encryptFile, masterKeyFromEnv } from "@/lib/crypto/envelope";
 import { getStorage, type Storage } from "@/lib/storage";
+import { fitName, nameForType } from "./filename";
 import { holdUpload } from "./removals";
 import { uuidv7 } from "uuidv7";
 
@@ -104,10 +105,10 @@ export async function putFile(
 ): Promise<StoredObject> {
   const isW9 = input.kind === "w9";
   const contentType = validateUpload(input.body, input.contentType, opts.only);
-  // W-9 filenames can carry names or SSNs: never keep the supplied one.
+  // W-9 filenames can carry names or SSNs: never keep the supplied one. Others end in their checked type's extension.
   const filename = isW9
     ? W9_FILENAME
-    : (input.filename.replace(/[\\/\u0000-\u001f]/g, "_").trim().slice(0, MAX_FILENAME) || "file");
+    : fitName(nameForType(input.filename.replace(/[\\/\u0000-\u001f]/g, "_").trim() || "file", contentType), MAX_FILENAME);
   const storageKey = `${input.kind}/${uuidv7()}`;
   // Every upload is stored encrypted (owner decision 2026-12-21); W-9s always were.
   const stored = encryptFile(input.body, masterKeyFromEnv());

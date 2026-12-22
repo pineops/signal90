@@ -1,15 +1,28 @@
 import { DomainError } from "@/domain/errors";
+import { fitName, nameForType } from "@/domain/files/filename";
+
+/** RFC 8187 filename*: encodeURIComponent leaves ' ( ) * as they are, and browsers then ignore the whole value. */
+function encodeFilename(name: string): string {
+  return encodeURIComponent(name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+/** The plain filename= fallback: safe characters only, short, and still ending in its extension. */
+function fallbackName(name: string, empty: string): string {
+  return fitName(name.replace(/[^\w.\- ]+/g, "_"), 120) || empty;
+}
 
 /**
  * A file download: always an attachment (never rendered in the app's origin), with `nosniff` so a browser
  * cannot guess a different type, and not cached.
  */
 export function attachment(body: Buffer, contentType: string, filename: string): Response {
-  const safe = filename.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "download";
+  // Files saved before 0.28.0 may still carry the uploader's extension.
+  const name = nameForType(filename, contentType);
+  const safe = fallbackName(name, "download");
   return new Response(new Uint8Array(body), {
     headers: {
       "content-type": contentType,
-      "content-disposition": `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      "content-disposition": `attachment; filename="${safe}"; filename*=UTF-8''${encodeFilename(name)}`,
       "x-content-type-options": "nosniff",
       "cache-control": "no-store",
     },
@@ -47,11 +60,12 @@ const SHOWN_INLINE = new Set(["application/pdf", "image/png", "image/jpeg", "ima
  */
 export function inlineFile(body: Buffer, contentType: string, filename: string): Response {
   if (!SHOWN_INLINE.has(contentType)) return attachment(body, contentType, filename);
-  const safe = filename.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file";
+  const name = nameForType(filename, contentType);
+  const safe = fallbackName(name, "file");
   return new Response(new Uint8Array(body), {
     headers: {
       "content-type": contentType,
-      "content-disposition": `inline; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      "content-disposition": `inline; filename="${safe}"; filename*=UTF-8''${encodeFilename(name)}`,
       "x-content-type-options": "nosniff",
       "cache-control": "no-store, private, max-age=0",
       // Kept the same as FILE_VIEW_CSP in next.config.mjs (a unit test checks).

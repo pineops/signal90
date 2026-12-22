@@ -180,6 +180,7 @@ export default async function BillPage({ params, searchParams }: Readonly<Props>
       onBehalf={onBehalf}
       rebill={data.rebill}
       allowed={{ start: localInput(row.flexStart ?? row.jobStart), end: localInput(row.flexEnd ?? row.jobEnd), minutes: settings.billedHoursAllowanceMinutes }}
+      instants={{ plannedStart: item.startAt.getTime(), plannedEnd: item.endAt.getTime(), allowedStart: (row.flexStart ?? row.jobStart).getTime(), allowedEnd: (row.flexEnd ?? row.jobEnd).getTime() }}
       overlaps={data.overlaps.flatMap((o) => (o.start && o.end ? [{ start: o.start.getTime(), end: o.end.getTime() }] : []))}
     />
   );

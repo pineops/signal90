@@ -10,6 +10,7 @@ import { makeUser } from "../users/helpers";
 import { assignments, auditLog, invoiceEvents, invoices, jobs, notifications, users, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { signUp } from "@/domain/assignments/signup";
+import { RuleViolation } from "@/domain/errors";
 import { billAssignment } from "@/domain/billing/bill";
 import { cancelJob } from "@/domain/jobs/jobs";
 import { billedInvoicesOf, sendBackInvoice } from "@/domain/invoices/review";
@@ -169,6 +170,57 @@ describe("canceling the invoices of a billed detail", () => {
     expect((await b.assignmentOf(b.waiting)).status).toBe("late_canceled");
   });
 
+
+  test("a worked invoice on a canceled or declined detail is not sent back: the coordinator is pointed to Edit", async () => {
+    const { db } = get();
+    const b = await billedThree();
+    await f.run((tx) => cancelJob(f.coord, tx, b.job.id, "Event moved", { now: b.after }));
+    await expect(db.transaction((tx) => sendBackInvoice(f.coord, tx, b.waiting, "Wrong hours", b.after))).rejects.toThrow(
+      "This detail was canceled, so a sent-back invoice could not be billed again. Edit the invoice instead.",
+    );
+    expect((await b.inv(b.waiting)).status).toBe("pending_review");
+    expect((await b.assignmentOf(b.waiting)).status).toBe("billed");
+
+    await db.update(jobs).set({ state: "declined" }).where(eq(jobs.id, b.job.id));
+    await expect(db.transaction((tx) => sendBackInvoice(f.coord, tx, b.sent, "Wrong hours", b.after))).rejects.toThrow("This detail was declined");
+    expect((await b.inv(b.sent)).status).toBe("sent");
+  });
+
+  test("a late cancellation invoice on a canceled detail can still be sent back", async () => {
+    const { db } = get();
+    const b = await billedThree();
+    await f.run((tx) => cancelJob(f.coord, tx, b.job.id, "Event moved", { now: b.after, cancelInvoices: true }));
+    const before = await b.inv(b.sent);
+    await db.transaction((tx) => billAssignment(b.people[1], tx, before.assignmentId, { startAt: b.job.startAt, endAt: b.job.endAt, attachW9: false }, b.after));
+    const out = await db.transaction((tx) => sendBackInvoice(f.coord, tx, b.sent, "Wrong minimum", b.after));
+    expect(out.status).toBe("returned");
+    expect((await b.assignmentOf(b.sent)).status).toBe("late_canceled");
+  });
+
+  test("a send-back waiting on a cancel that saves first is refused, and the invoice stays billed", async () => {
+    const { db } = get();
+    const b = await billedThree();
+    let reached!: () => void;
+    const holding = new Promise<void>((resolve) => (reached = resolve));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const cancel = db.transaction(async (tx) => {
+      await cancelJob(f.coord, tx, b.job.id, "Event moved", { now: b.after });
+      reached();
+      await gate;
+    });
+    await holding;
+    const sendBack = db.transaction((tx) => sendBackInvoice(f.coord, tx, b.waiting, "Wrong hours", b.after)).then(
+      () => "sent back",
+      (e: unknown) => (e instanceof RuleViolation ? "refused" : String(e)),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    release();
+    await cancel;
+    expect(await sendBack).toBe("refused");
+    expect((await b.inv(b.waiting)).status).toBe("pending_review");
+    expect((await b.assignmentOf(b.waiting)).status).toBe("billed");
+  });
   test("a sent invoice the vendor already reported paid stays as it is", async () => {
     const { db } = get();
     const b = await billedThree();

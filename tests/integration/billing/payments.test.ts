@@ -4,7 +4,7 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setupFixture } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
-import { assignments, auditLog, invoiceEvents, invoices, notifications, paymentIssues, paymentMethods } from "@/db/schema";
+import { assignments, auditLog, invoiceEvents, invoices, notifications, paymentIssues, paymentMethods, users } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { exportBillingCsv, billingHistory } from "@/domain/billing/history";
 import {
@@ -373,6 +373,15 @@ describe("billing history", () => {
     expect(none.rows).toHaveLength(0);
   });
 
+  test("an invoice paid on the spot and still held for review counts as paid, as it does in Earnings", async () => {
+    const payee = await fx.person();
+    const { created } = await inv(payee, { status: "pending_review", minutes: 240 });
+    await get().db.update(invoices).set({ deputyPaidAt: NOW }).where(eq(invoices.id, created.id));
+    const h = await get().db.transaction((t) => billingHistory(payee, t, {}));
+    expect(h.totals).toMatchObject({ earnedCents: 30000, paidCents: 30000, waitingCents: 0 });
+    expect(h.rows[0].paidAt).toEqual(NOW);
+  });
+
   test("every export is audited with who it covers and how many rows, never the rows", async () => {
     const logged = (userId: string) => get().db.select().from(auditLog).where(and(eq(auditLog.action, "report.export"), eq(auditLog.actorUserId, userId)));
     const before = (await logged(person.userId)).length;
@@ -395,5 +404,12 @@ describe("billing history", () => {
     expect(csv).toContain("'=cmd");
     expect(csv).not.toContain("$");
     expect(lines[1]).toMatch(/^[A-Z-]*\d{6},\d+,/);
+  });
+
+  test("staff get a Payee column saying whose each invoice is; a person's own CSV has none", async () => {
+    const lines = (await get().db.transaction((t) => exportBillingCsv(coord, t, {}))).trim().split("\r\n");
+    expect(lines[0]).toBe("Invoice,Payee,Job,Vendor,Job date,Minutes,Rate,Total,Status,Deputy paid,Vendor paid,Reference");
+    const [payee] = await get().db.select({ name: users.name }).from(users).where(eq(users.id, person.userId));
+    expect(lines.filter((l) => l.split(",")[1] === payee.name).length).toBeGreaterThan(0);
   });
 });

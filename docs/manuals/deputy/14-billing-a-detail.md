@@ -30,7 +30,7 @@ If a coordinator sends back an invoice you marked **Paid at the detail** before 
 
 > Nothing can be billed before the detail's scheduled end time, and the end time you bill cannot be later than now. Times well past the schedule, or times that overlap another detail you billed, go to a coordinator for review, and the button reads **Submit for review**.
 
-> On the night clocks fall back, 1:00 to 1:59 AM happens twice, so a start or end in that hour cannot be billed. Enter 2:00 AM or later (or 12:59 AM or earlier) and say why in the reason.
+> On the night clocks fall back, 1:00 to 1:59 AM happens twice. A scheduled start or end in that hour bills as scheduled when you leave it as filled in. A time you type in that hour cannot be billed: enter 2:00 AM or later (or 12:59 AM or earlier) and say why in the reason.
 
 ## If you did not work it
 

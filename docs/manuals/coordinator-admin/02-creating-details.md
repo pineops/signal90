@@ -41,6 +41,8 @@
 
 Open the detail and choose **Manage this detail**. **Copy to other dates** makes copies. Pick the dates and choose **Make copy**. A copy onto a date that already has the same detail is held back the same way; choose **Make copy anyway** when it is meant. **Copy and change details** opens a new detail filled in from this one.
 
+**Repeat this detail** on the same tab adds later dates to the detail's series. Choose how it repeats and how many more dates, then **Add to series**. A date that already has the same detail is held back the same way, so pressing it twice adds nothing; choose **Add to series anyway** when it is meant.
+
 A copy carries the detail itself: the vendor, location and pin, title, description, notes, positions with their rate differentials, the rate, flexible times, officer safety notes and addresses with their pins, the site contact, the reminder times and note, and the attachments, contract included. It never carries people. Nobody signed up, on the backup list or working the original is copied, and nobody gets an alert. A copy also keeps **Ops plan required** and the hold, and a copy of a confidential detail stays confidential. An approved rate exception is not copied. Each copy starts with an empty roster and releases under the normal rules unless it is held or confidential. The same holds for the later dates of a **Repeat** series.
 
 ![Copy to other dates](../images/coordinator-admin/02-creating-details-7-desktop.webp)

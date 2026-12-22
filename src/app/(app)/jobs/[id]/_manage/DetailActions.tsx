@@ -728,25 +728,34 @@ function repeatRecurrence(kind: "daily" | "weekly" | "monthly", every: number, e
 }
 
 /** Adds later dates to this detail's series on a pattern. */
-export function RepeatDetail({ jobId, weekday, dayOfMonth }: Readonly<{ jobId: string; weekday: number; dayOfMonth: number }>) {
+export function RepeatDetail({ jobId, weekday, dayOfMonth, schedule }: Readonly<{ jobId: string; weekday: number; dayOfMonth: number; schedule: string }>) {
   const [kind, setKind] = useState<"daily" | "weekly" | "monthly">("weekly");
   const [every, setEvery] = useState("1");
   const [count, setCount] = useState("4");
-  const { run, busy } = useCoordAction();
+  const { run, busy, error } = useCoordAction();
+  const pattern = [kind, every, count, schedule].join();
+  // A duplicate warning belongs to the pattern and the detail's times it was given for: a change to either (an edit to
+  // the detail moves the dates) must be checked again.
+  const [savedPattern, setSavedPattern] = useState("");
+  const repeat = (allowDuplicate: boolean) => {
+    const n = Number(count) || 1;
+    const end = { count: n + 1 };
+    const ev = Number(every) || 1;
+    setSavedPattern(pattern);
+    run(() =>
+      repeatDetailAction({
+        jobId,
+        recurrence: repeatRecurrence(kind, ev, end, weekday, dayOfMonth),
+        allowDuplicate,
+      }),
+    );
+  };
   return (
     <form
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        const n = Number(count) || 1;
-        const end = { count: n + 1 };
-        const ev = Number(every) || 1;
-        run(() =>
-          repeatDetailAction({
-            jobId,
-            recurrence: repeatRecurrence(kind, ev, end, weekday, dayOfMonth),
-          }),
-        );
+        repeat(false);
       }}
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -764,6 +773,7 @@ export function RepeatDetail({ jobId, weekday, dayOfMonth }: Readonly<{ jobId: s
           <Input type="number" min={1} max={365} value={count} onChange={(e) => setCount(e.target.value)} />
         </FormField>
       </div>
+      <DuplicateNotice result={savedPattern === pattern ? error : null} busy={busy} label="Add to series anyway" onSave={() => repeat(true)} />
       <Button type="submit" variant="secondary" busy={busy} className="w-fit">
         Add to series
       </Button>

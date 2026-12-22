@@ -6,6 +6,7 @@ import type { Actor } from "@/domain/actor";
 import { ownRecord, recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
 import { assertNotOwnRecord } from "@/domain/auth/roles";
+import { AMBIGUOUS_TIME, assertWorkedTimes, workedTimeReasons } from "@/domain/billing/bill";
 import { applyResponsibility, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } from "@/domain/billing/payments";
 import { appliedMinimumMinutes, billableMinutes, invoiceTotal, lateCancelMinutes, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
@@ -32,7 +33,12 @@ export type EditInvoiceInput = {
   reason: string;
   /** A reason for a new rate outside the agency rate range, for this invoice only (as a detail's rate override). */
   rateOverrideReason?: string | null;
+  /** A typed time falls in the repeated hour when clocks fall back: refused, as billing refuses it. */
+  ambiguousTime?: boolean;
 };
+
+/** The corrected invoice, with why its new worked times need a look (as billing would hold them), if they do. */
+export type EditedInvoice = Invoice & { reviewReasons: string[] };
 
 export type ReviewRow = {
   id: string;
@@ -241,6 +247,8 @@ function assertEditable(inv: Invoice, input: EditInvoiceInput): void {
     throw violation("not_editable", "Only an invoice waiting for review, approved, ready to send or already sent can be edited.");
   }
   if (inv.kind === "late_cancel" && (input.startAt || input.endAt)) throw new ValidationError("A late cancellation has fixed times.");
+  // The repeated hour has two meanings; refuse it rather than record the wrong one.
+  if (input.ambiguousTime && (input.startAt || input.endAt)) throw new ValidationError(AMBIGUOUS_TIME);
   if (!isWholeNonNegative(input.rateCents)) throw new ValidationError("Rate must be a non-negative integer number of cents.");
   if (!isWholeNonNegative(input.minimumBillableMinutes)) throw new ValidationError("Minimum must be a non-negative integer number of minutes.");
 }
@@ -266,9 +274,40 @@ function vendorPaidReset(inv: Invoice, totalCents: Cents): { clear: boolean; set
   return { clear, set: clear ? NO_VENDOR_PAID : {} };
 }
 
-/** What an edit adds to its audit entry: a rate override's reason, a cleared vendor paid mark, the own-record mark. */
-function editMarks(actor: Actor, inv: Invoice, rateOverrideReason: string | null, vendorPaidCleared: boolean) {
-  return { ...(rateOverrideReason ? { rateOverrideReason } : {}), ...(vendorPaidCleared ? { vendorPaidCleared } : {}), ...ownRecord(actor, inv.payeeUserId) };
+/**
+ * What an edit adds to its audit entry: a rate override's reason, a cleared vendor paid mark, why the new times need a
+ * look, the own-record mark.
+ */
+function editMarks(actor: Actor, inv: Invoice, marks: { rateOverrideReason: string | null; vendorPaidCleared: boolean; reviewReasons: string[] }) {
+  const { rateOverrideReason, vendorPaidCleared, reviewReasons } = marks;
+  return {
+    ...(rateOverrideReason ? { rateOverrideReason } : {}),
+    ...(vendorPaidCleared ? { vendorPaidCleared } : {}),
+    ...(reviewReasons.length ? { reviewReasons } : {}),
+    ...ownRecord(actor, inv.payeeUserId),
+  };
+}
+
+/**
+ * New worked times meet billing's rules, with the clock read once the rows are locked: nothing in the future, nothing
+ * before the detail's scheduled end. Billing's review reasons (far past the schedule, overlapping another billed
+ * detail) come back to be reported, not held: a coordinator is making this change. Nothing applies to unchanged times.
+ */
+async function editedTimeReasons(
+  tx: Tx,
+  t: { changed: boolean; a: typeof assignments.$inferSelect; job: typeof jobs.$inferSelect; startAt: Date; endAt: Date },
+  settings: AgencySettings,
+  now: Date | undefined,
+): Promise<string[]> {
+  if (!t.changed) return [];
+  assertWorkedTimes(t.job, t, now ?? new Date());
+  return workedTimeReasons(tx, t, settings);
+}
+
+/** An edited invoice still in review says on its timeline why its new times need a look, as a held bill does. */
+async function noteReviewReasons(tx: Tx, actor: Actor, inv: Invoice, reasons: string[]): Promise<void> {
+  if (!reasons.length || inv.status !== "pending_review") return;
+  await tx.insert(invoiceEvents).values({ invoiceId: inv.id, actorUserId: actor.userId, event: "review_required", note: reasons.join(" "), vendorVisible: false });
 }
 
 /** Billed minutes from the times and minimum rules, with the minimum that raised them (0 when none did). */
@@ -287,7 +326,7 @@ function recomputedMinutes(
  * separately). A sent invoice gets the next revision and is emailed again as Revised. One paid on the spot and
  * queued stays paid and queued: the vendor gets the corrected copy with the batch.
  */
-export async function editInvoice(actor: Actor, tx: Tx, id: string, input: EditInvoiceInput, confirm: SendConfirm = {}): Promise<Invoice> {
+export async function editInvoice(actor: Actor, tx: Tx, id: string, input: EditInvoiceInput, confirm: SendConfirm = {}, now?: Date): Promise<EditedInvoice> {
   assertCan(actor, "invoice.review");
   const reason = input.reason?.trim();
   if (!reason) throw new ValidationError("Give a reason for the change");
@@ -321,6 +360,7 @@ export async function editInvoice(actor: Actor, tx: Tx, id: string, input: EditI
   const curStart = a.actualStartAt ?? a.plannedStartAt ?? job.startAt;
   const curEnd = a.actualEndAt ?? a.plannedEndAt ?? job.endAt;
   const timesChanged = !lateCancel && (startAt.getTime() !== curStart.getTime() || endAt.getTime() !== curEnd.getTime());
+  const reviewReasons = await editedTimeReasons(tx, { changed: timesChanged, a, job, startAt, endAt }, settings, now);
   const minimumChanged = overrideMinutes !== inv.minimumOverrideMinutes;
   // Minutes are recomputed only when the times or this invoice's minimum change. Otherwise they stay as billed:
   // a rate-only correction never picks up rounding or a minimum that changed in the settings since billing.
@@ -361,10 +401,11 @@ export async function editInvoice(actor: Actor, tx: Tx, id: string, input: EditI
     entityType: "invoice",
     entityId: id,
     before: { ...snapshot(inv), startAt: a.actualStartAt, endAt: a.actualEndAt },
-    after: { ...snapshot(updated), startAt, endAt, ...editMarks(actor, inv, rateOverrideReason, paidMark.clear) },
+    after: { ...snapshot(updated), startAt, endAt, ...editMarks(actor, inv, { rateOverrideReason, vendorPaidCleared: paidMark.clear, reviewReasons }) },
     reason,
   });
   await tx.insert(invoiceEvents).values({ invoiceId: id, actorUserId: actor.userId, event: "edited", note: reason });
+  await noteReviewReasons(tx, actor, inv, reviewReasons);
   const { invoiceNumberPrefix } = await getSettings(tx);
   await emit(tx, {
     recipients: [inv.payeeUserId],
@@ -377,9 +418,9 @@ export async function editInvoice(actor: Actor, tx: Tx, id: string, input: EditI
     await tx.insert(invoiceEvents).values({ invoiceId: id, actorUserId: actor.userId, event: "revised", vendorVisible: vendorEvent("revised") });
     await queueInvoiceEmail(tx, id, confirm);
     const [final] = await tx.select().from(invoices).where(eq(invoices.id, id));
-    return final;
+    return { ...final, reviewReasons };
   }
-  return updated;
+  return { ...updated, reviewReasons };
 }
 
 /**
@@ -482,12 +523,18 @@ export async function sendBackInvoice(actor: Actor, tx: Tx, id: string, comment?
   // The detail first, as cancels and bills take it: a cancel saving at the same time waits for this send-back and
   // then decides pay from the assignment as it left it, not from the billed row it saw before.
   const [owner] = await tx.select({ jobId: assignments.jobId }).from(invoices).innerJoin(assignments, eq(assignments.id, invoices.assignmentId)).where(eq(invoices.id, id));
-  if (owner) await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, owner.jobId)).for("update");
+  const [job] = owner ? await tx.select({ state: jobs.state }).from(jobs).where(eq(jobs.id, owner.jobId)).for("update") : [];
   const inv = await lockInvoice(tx, id);
   assertNotOwnRecord(actor, inv.payeeUserId, "A coordinator or another assistant coordinator sends back your invoice.");
   const paid = paidQueued(inv);
   if (inv.status !== "pending_review" && inv.status !== "ready_to_send" && inv.status !== "approved_unsent" && inv.status !== "sent" && !paid) {
     throw violation("not_returnable", "Only an invoice waiting for review, approved, ready to send or already sent can be sent back.");
+  }
+  // Worked hours on a canceled or declined detail cannot be billed again, so a send-back would leave them unbilled
+  // (owner decision 2026-12-21). Read from the locked row: a cancel that saved first is seen. A late cancellation
+  // re-bills at its fixed times, so it can still go back.
+  if (inv.kind === "detail" && (job?.state === "canceled" || job?.state === "declined")) {
+    throw violation("detail_closed", `This detail was ${job.state}, so a sent-back invoice could not be billed again. Edit the invoice instead.`);
   }
   const [a] = await tx.select().from(assignments).where(eq(assignments.id, inv.assignmentId)).for("update");
   if (!a) throw new NotFoundError("Assignment not found.");

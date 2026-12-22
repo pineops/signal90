@@ -5,7 +5,7 @@ import { makeUser } from "../users/helpers";
 import { assignments, auditLog, files, notifications, vendorLocations, jobAttachments, jobPositions, jobSafetyAddresses, jobSeries, jobs, jobTypes, positionTypes, ranks, users, vendors } from "@/db/schema";
 import { seed } from "@/db/seed";
 import type { Actor } from "@/domain/actor";
-import { ForbiddenError, ValidationError } from "@/domain/errors";
+import { ForbiddenError, RuleViolation, ValidationError } from "@/domain/errors";
 import { copyJob, createJobsOnDates, createRecurringJobs } from "@/domain/jobs/copy";
 import { createJob, getJob, updateJob, type JobInput } from "@/domain/jobs/jobs";
 import { updateSettings } from "@/domain/settings/settings";
@@ -227,6 +227,21 @@ describe("bulk dates, copy and series", () => {
     expect(await db.select().from(jobs)).toHaveLength(before);
   });
 
+  // AUD-DET-04: a second Add to series (or a retried request) adds nothing until the coordinator saves anyway.
+  test("Repeat refuses dates that repeat a live detail unless saved anyway", async () => {
+    const { db } = get();
+    const src = await run((tx) => createJob(coord, tx, base({ title: "Repeat twice", startAt: agencyInstant(2036, 2, 4, 17, 0), endAt: agencyInstant(2036, 2, 4, 23, 0) })));
+    const daily = { kind: "daily" as const, every: 1, end: { count: 3 } };
+    expect(await run((tx) => createRecurringJobs(coord, tx, src.id, daily, NOW))).toHaveLength(2);
+    const before = (await db.select().from(jobs)).length;
+    const err = await run((tx) => createRecurringJobs(coord, tx, src.id, daily, NOW)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RuleViolation);
+    expect((err as RuleViolation).checks.map((c) => c.check)).toEqual(["job.duplicate"]);
+    expect((err as RuleViolation).message).toMatch(/^2036-02-05: Detail #\d+ already has this vendor, place, start and end\.$/);
+    expect(await db.select().from(jobs)).toHaveLength(before);
+    expect(await run((tx) => createRecurringJobs(coord, tx, src.id, daily, NOW, undefined, { refuseDuplicate: false }))).toHaveLength(2);
+  });
+
   test("a copy never carries people: signed-up, backup and billed people stay on the source, and nobody gets an alert", async () => {
     const { db } = get();
     const [signed, backup, billed] = [await deputyUser("np-a@example.test"), await deputyUser("np-b@example.test"), await deputyUser("np-c@example.test")];
@@ -241,7 +256,7 @@ describe("bulk dates, copy and series", () => {
     const alertsBefore = (await db.select().from(notifications).where(inArray(notifications.userId, people))).length;
     // Even a caller still sending the old "copy the people" flag gets an empty roster.
     const legacy = { now: NOW, copyAssignments: true };
-    const single = await run((tx) => copyJob(coord, tx, src.id, { kind: "dates", dates: ["2035-09-01", "2035-09-02"] }, legacy));
+    const single = await run((tx) => copyJob(coord, tx, src.id, { kind: "dates", dates: ["2035-09-03", "2035-09-04"] }, legacy));
     const repeated = await run((tx) => createRecurringJobs(coord, tx, src.id, { kind: "weekly", every: 1, weekdays: [6], end: { count: 2 } }));
     for (const j of [...single.jobs, ...repeated]) expect(await db.select().from(assignments).where(eq(assignments.jobId, j.id))).toEqual([]);
     expect(await db.select().from(assignments).where(eq(assignments.jobId, src.id))).toHaveLength(3);

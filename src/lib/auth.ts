@@ -58,13 +58,17 @@ const TWO_FACTOR_COOKIE = "two_factor";
 
 /**
  * Endpoints that must not be reachable: self sign-up, profile edits, password changes outside the reset link (the
- * screens never offer one), and every authenticator or backup-code route.
+ * screens never offer one), every authenticator or backup-code route, and the session list (it hands a page's script
+ * the token of every session the person has; the app keeps its own list).
  */
 const DISABLED_PATHS = [
   "/sign-up/email",
+  "/list-sessions",
   "/update-user",
   "/change-email",
   "/change-password",
+  // Unused by the screens, and a stolen session could guess the password through it with no per-account limit.
+  "/verify-password",
   "/delete-user",
   "/two-factor/enable",
   "/two-factor/disable",
@@ -197,6 +201,18 @@ function signInPolicy(db: Db, security: AgencySettings["security"]): BetterAuthP
       // Registered after the two-factor plugin, so a sign-in that still needs
       // the code has already had its session removed (newSession is null).
       after: [
+        {
+          // The session reply leaves out the token: the cookie is HttpOnly so a page's script cannot read it, and this
+          // reply must not hand it over either (audit 2026-12-21).
+          matcher: (ctx) => ctx.path === "/get-session",
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned;
+            if (isAPIError(returned) || !returned || typeof returned !== "object" || !("session" in returned) || !returned.session) return;
+            const session: { token?: unknown } = { ...(returned.session as object) };
+            delete session.token;
+            return ctx.json({ ...returned, session });
+          }),
+        },
         {
           matcher: (ctx) => ctx.path === "/sign-in/email" || ctx.path === "/two-factor/verify-otp",
           handler: createAuthMiddleware(async (ctx) => {

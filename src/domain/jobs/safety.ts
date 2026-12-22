@@ -45,6 +45,14 @@ type SafetyAddress = Stamp & {
 export type JobSafetyView = Stamp & { notes: string | null; addresses: SafetyAddress[] };
 
 const MAX_SAFETY_ADDRESSES = 10;
+/** The forms' limits, kept on every path; only new or changed text is checked, so older text never blocks a save. */
+const MAX_NOTES = 4000;
+const MAX_ADDRESS = 300;
+const MAX_DESCRIPTION = 500;
+
+function assertLength(v: string | null | undefined, max: number, what: string): void {
+  if (v && v.length > max) throw new ValidationError(`Keep the ${what} to ${max} characters.`);
+}
 
 function assertCount(n: number): void {
   if (n > MAX_SAFETY_ADDRESSES) throw new ValidationError(`A job can hold at most ${MAX_SAFETY_ADDRESSES} safety addresses.`);
@@ -69,7 +77,9 @@ export async function resolveSafetyPins(safety: SafetyInput, provider?: GeocodeP
       addresses.push({ ...a, source: a.source === "auto" ? "auto" : "manual", lookedUp: false });
       continue;
     }
-    const pin = await geocodeAddress(a.address, provider ?? (await currentGeocoder())); // NOSONAR: the geocoder allows one lookup at a time
+    // An address over the limit is not looked up: a stored one keeps its pin (older text never blocks a save), and a new
+    // one is refused when it is added (insertSafetyAddress).
+    const pin = a.address.trim().length > MAX_ADDRESS ? null : await geocodeAddress(a.address, provider ?? (await currentGeocoder())); // NOSONAR: the geocoder allows one lookup at a time
     addresses.push({ ...a, lat: pin?.lat ?? null, lng: pin?.lng ?? null, source: "auto", lookedUp: true });
   }
   return { ...safety, addresses };
@@ -79,10 +89,12 @@ export async function resolveSafetyPins(safety: SafetyInput, provider?: GeocodeP
 async function saveSafetyNotes(actor: Actor, tx: Tx, jobId: string, row: typeof jobSafety.$inferSelect | undefined, notes: string | null, now: Date): Promise<boolean> {
   if (!row) {
     if (notes === null) return false;
+    assertLength(notes, MAX_NOTES, "officer safety notes");
     await tx.insert(jobSafety).values({ jobId, notes, addedBy: actor.userId, addedAt: now });
     return true;
   }
   if ((row.notes ?? null) === notes) return false;
+  assertLength(notes, MAX_NOTES, "officer safety notes");
   await tx.update(jobSafety).set({ notes, editedBy: actor.userId, editedAt: now }).where(eq(jobSafety.id, row.id));
   return true;
 }
@@ -96,6 +108,7 @@ async function updateSafetyAddress(actor: Actor, tx: Tx, match: typeof jobSafety
   const source = a.source === "auto" ? "auto" : "manual";
   const moved = sent && (a.lat !== match.lat || a.lng !== match.lng || source !== match.geocodeSource);
   if ((match.description ?? null) === description && !moved) return false;
+  if ((match.description ?? null) !== description) assertLength(description, MAX_DESCRIPTION, "address description");
   await tx
     .update(jobSafetyAddresses)
     .set({ description, ...(moved ? { lat: a.lat, lng: a.lng, geocodeSource: source } : {}), editedBy: actor.userId, editedAt: now })
@@ -105,6 +118,8 @@ async function updateSafetyAddress(actor: Actor, tx: Tx, match: typeof jobSafety
 
 /** Adds a new address, looking up its pin when none was sent. */
 async function insertSafetyAddress(actor: Actor, tx: Tx, jobId: string, a: SafetyAddressInput, now: Date): Promise<void> {
+  assertLength(a.address.trim(), MAX_ADDRESS, "safety address");
+  assertLength(clean(a.description), MAX_DESCRIPTION, "address description");
   let lat = a.lat;
   let lng = a.lng;
   let source: "auto" | "manual" = a.lookedUp || a.source === "auto" ? "auto" : "manual";

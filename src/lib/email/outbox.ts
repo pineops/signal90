@@ -41,6 +41,7 @@ export const outboxSender: EmailSender = {
       html: msg.html,
       attachments: (msg.attachments ?? []).map((a) => ({ filename: a.filename, contentType: a.contentType, size: a.content.length })),
     });
+    return "kept";
   },
 };
 

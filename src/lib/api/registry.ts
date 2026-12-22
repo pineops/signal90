@@ -31,7 +31,7 @@ export type RouteDef = {
   readOnly?: true;
   /** A W-9 file: an API key also needs the w9 scope. */
   w9?: true;
-  /** A file read: someone else's file answers 404, not 403, so ids cannot be probed. */
+  /** A file read, or a record named by id: someone else's answers 404, not 403, so ids cannot be probed. */
   hideForbidden?: true;
   /** `{id}` may also be a detail number (`9`), which the route resolves itself. */
   detailNumber?: true;
@@ -191,9 +191,10 @@ const audience = z.union([
 
 export const routes = define({
   // API description and full data access
-  "GET /openapi.json": { tag: "API", summary: "This OpenAPI document", public: true, response: anything("OpenAPI 3.1 document.") },
+  "GET /openapi.json": { tag: "API", summary: "This OpenAPI document", description: "Needs sign-in or an API key, like every other route.", response: anything("OpenAPI 3.1 document.") },
   "GET /data/{entity}": {
     can: "data.readAll",
+    ownPages: true,
     tag: "Data",
     summary: "Read every record of a table",
     description:
@@ -209,9 +210,11 @@ export const routes = define({
   },
   "GET /export": {
     can: "data.readAll",
+    ownPages: true,
     tag: "Data",
     summary: "Export every table as a zip",
-    description: "Admins and API keys with read scope. A zip with one JSON or CSV file per table, streamed. W-9 and other files are listed by id in the files table, not included.",
+    description:
+      "Admins and API keys with read scope. A zip with one JSON or CSV file per table, streamed. W-9 and other files are listed by id in the files table, not included. CSV is for spreadsheets: a value starting with =, +, - (not a plain negative number), @, a tab or a carriage return gets a leading ', so a value that already starts with ' reads back the same. JSON keeps every value exactly: use it to move data.",
     query: z.object({ format: z.enum(["json", "csv"]) }),
     response: file("application/zip", "A zip of every table."),
   },
@@ -361,6 +364,7 @@ export const routes = define({
   "GET /files/{id}": {
     tag: "Files",
     summary: "Open a stored file",
+    ownPages: true,
     description: "Coordinators and admins: a file Management, Files lists (never a W-9 or the agency logo in use). PDFs and PNG, JPEG, GIF or WebP images are shown inline; any other type downloads.",
     hideForbidden: true,
     response: file("application/octet-stream", "The file."),
@@ -384,6 +388,7 @@ export const routes = define({
   "POST /assignments/{id}/bill": {
     tag: "Billing",
     summary: "Bill a worked detail",
+    hideForbidden: true,
     body: z.object({ startAt: text, endAt: text, changeReason: text.optional(), attachW9: z.boolean().optional(), paidOnSpot: z.object({ methodId: text, reference: text.optional() }).optional() }),
     response: record("The invoice."),
   },
@@ -401,9 +406,9 @@ export const routes = define({
     response: file("text/csv", "The list."),
   },
   "POST /billing/invoices/{id}/close": { tag: "Billing", summary: "Close an invoice as paid or written off", body: z.object({ outcome: z.enum(["paid", "written_off"]), reason: text.optional() }), response: record("The invoice.") },
-  "POST /billing/invoices/{id}/mark-paid": { tag: "Billing", summary: "The deputy marks an invoice paid", body: payment, response: record("The invoice.") },
-  "POST /billing/invoices/{id}/vendor-mark-paid": { tag: "Billing", summary: "The vendor marks an invoice paid", body: payment, response: record("The invoice.") },
-  "GET /billing/invoices/{id}/timeline": { tag: "Billing", summary: "An invoice's timeline", response: anything("The invoice's events, oldest first (a vendor sees only the events shown to vendors).") },
+  "POST /billing/invoices/{id}/mark-paid": { tag: "Billing", summary: "The deputy marks an invoice paid", hideForbidden: true, body: payment, response: record("The invoice.") },
+  "POST /billing/invoices/{id}/vendor-mark-paid": { tag: "Billing", summary: "The vendor marks an invoice paid", hideForbidden: true, body: payment, response: record("The invoice.") },
+  "GET /billing/invoices/{id}/timeline": { tag: "Billing", summary: "An invoice's timeline", hideForbidden: true, response: anything("The invoice's events, oldest first (a vendor sees only the events shown to vendors).") },
   "GET /invoices/review": { tag: "Billing", summary: "Invoices waiting for review", response: list("An invoice.") },
   "POST /invoices/{id}/approve": {
     tag: "Billing",
@@ -495,6 +500,7 @@ export const routes = define({
   "GET /me/w9": {
     tag: "Profile",
     summary: "Download or view your W-9",
+    ownPages: true,
     description: "Your latest W-9, or one from your history by its id (`w9`). With `inline=1` it answers inline for the in-page viewer: no-store, nosniff and a sandboxing content security policy without scripts. Every read is audited. API keys need the w9 scope.",
     w9: true,
     hideForbidden: true,
@@ -546,6 +552,7 @@ export const routes = define({
   "GET /messages/{id}/acknowledgements": {
     tag: "Messages",
     summary: "Who acknowledged a message",
+    ownPages: true,
     description: "Coordinators and admins. `format=csv` downloads the list.",
     query: z.object({ format: z.enum(["json", "csv"]).optional() }).loose(),
     response: anything("Acknowledged N of M, with each person."),
@@ -570,8 +577,7 @@ export const routes = define({
   "POST /audit/print": {
     tag: "Audit",
     summary: "Print an Audit Record PDF",
-    description: `The same selection as the export. Over ${LARGE_PRINT} entries it needs \`confirmLarge\`. The record is kept with its ID and SHA-256 integrity code for verification. Audited.`,
-    readOnly: true,
+    description: `The same selection as the export. Over ${LARGE_PRINT} entries it needs \`confirmLarge\`. The record is kept with its ID and SHA-256 integrity code for verification, so an API key needs the write scope. Audited.`,
     body: auditSelection.extend({ confirmLarge: z.boolean().optional() }),
     response: file("application/pdf", "The Audit Record."),
   },
@@ -606,7 +612,7 @@ export const routes = define({
   "POST /reports/saved/{id}/run": { tag: "Reports", summary: "Run a saved report", readOnly: true, body: period.optional(), response: anything("The report rows and totals.") },
   "POST /reports/saved/{id}/export": { tag: "Reports", summary: "Export a saved report", readOnly: true, body: period.extend({ format: z.enum(["csv", "pdf"]) }), response: file("text/csv", "CSV or PDF.") },
   "GET /reports/tax/{year}": { tag: "Reports", summary: "Payment summary for a tax year", query: z.object({ userId: text.optional() }).loose(), response: anything("The summary.") },
-  "GET /reports/tax/{year}/export": { tag: "Reports", summary: "Export a tax year summary", query: z.object({ userId: text.optional(), format: z.enum(["csv", "pdf"]) }).loose(), response: file("text/csv", "CSV or PDF.") },
+  "GET /reports/tax/{year}/export": { tag: "Reports", summary: "Export a tax year summary", ownPages: true, query: z.object({ userId: text.optional(), format: z.enum(["csv", "pdf"]) }).loose(), response: file("text/csv", "CSV or PDF.") },
 
   // Users
   "GET /users": { tag: "Users", summary: "Users", response: list("A user.") },
@@ -701,6 +707,7 @@ export const routes = define({
   "GET /users/{id}/w9": {
     tag: "Users",
     summary: "Download or view a person's W-9",
+    ownPages: true,
     description: "The owner, coordinators and admins. The latest W-9, or one from the person's history by its id (`w9`). With `inline=1` it answers inline for the in-page viewer: no-store, nosniff and a sandboxing content security policy without scripts. Every read and view is audited. API keys need the w9 scope.",
     w9: true,
     hideForbidden: true,
@@ -797,13 +804,13 @@ export const routes = define({
   },
   "GET /vendors/{id}/locations": { tag: "Vendors", summary: "A vendor's locations", query: z.object({ includeInactive: bool.optional() }).loose(), response: list("A location.") },
   "POST /vendors/{id}/locations": { tag: "Vendors", summary: "Add a location", body: locationCreate, response: record("The location."), status: 201 },
-  "PATCH /vendors/{id}/locations/{locationId}": { tag: "Vendors", summary: "Change a location", body: locationBody, response: record("The location.") },
-  "PUT /vendors/{id}/locations/{locationId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a location", body: z.object({ active: z.boolean() }), response: record("The location.") },
+  "PATCH /vendors/{id}/locations/{locationId}": { tag: "Vendors", summary: "Change a location", hideForbidden: true, body: locationBody, response: record("The location.") },
+  "PUT /vendors/{id}/locations/{locationId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a location", hideForbidden: true, body: z.object({ active: z.boolean() }), response: record("The location.") },
   "PUT /vendors/{id}/locations/{locationId}/pin": { tag: "Vendors", summary: "Place a location's map pin", body: z.object({ lat: z.number(), lng: z.number() }), response: record("The location.") },
   "GET /vendors/{id}/contacts": { tag: "Vendors", summary: "A vendor's site contacts", description: "The people deputies ask for on site, offered on the detail forms. Active ones by name, unless `includeInactive`.", query: z.object({ includeInactive: bool.optional() }).loose(), response: list("A site contact.") },
   "POST /vendors/{id}/contacts": { tag: "Vendors", summary: "Add a site contact", description: "Coordinators, admins and the vendor's own users. Name and a 10-digit US phone are required; email and notes are optional.", body: vendorContactCreate, response: record("The site contact."), status: 201 },
-  "PATCH /vendors/{id}/contacts/{contactId}": { tag: "Vendors", summary: "Change a site contact", body: vendorContactCreate.partial(), response: record("The site contact.") },
-  "PUT /vendors/{id}/contacts/{contactId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a site contact", description: "Site contacts are never deleted; a deactivated one is no longer offered on new details.", body: z.object({ active: z.boolean() }), response: record("The site contact.") },
+  "PATCH /vendors/{id}/contacts/{contactId}": { tag: "Vendors", summary: "Change a site contact", hideForbidden: true, body: vendorContactCreate.partial(), response: record("The site contact.") },
+  "PUT /vendors/{id}/contacts/{contactId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a site contact", hideForbidden: true, description: "Site contacts are never deleted; a deactivated one is no longer offered on new details.", body: z.object({ active: z.boolean() }), response: record("The site contact.") },
   "POST /vendors/{id}/logins": { tag: "Vendors", summary: "Add a vendor login", body: z.object({ email: text, name: text }), response: record("The user."), status: 201 },
   "POST /vendors/{id}/payment-hold": { tag: "Vendors", summary: "Place a payment hold", body: z.object({ reason: text }), response: record("The vendor.") },
   "DELETE /vendors/{id}/payment-hold": { tag: "Vendors", summary: "Resolve a payment hold", body: z.object({ outcome: z.enum(["fix_coming", "handled"]), note: text.optional() }), response: record("The vendor.") },

@@ -194,7 +194,8 @@ async function storeAndSave(actor: Actor, tx: Tx, jobId: string, file: OpsPlanFi
 async function assertMaySubmit(actor: Actor, tx: Tx, jobId: string, hold: boolean) {
   const query = tx.select().from(jobs).where(eq(jobs.id, jobId));
   const [job] = hold ? await query.for("update") : await query;
-  if (!job) throw new NotFoundError("Job not found.");
+  // A detail the person may not see answers as a missing one, before the commander check could tell them apart.
+  if (!job || !(await maySeeDetail(tx, actor, jobId))) throw new NotFoundError("Job not found.");
   if (!can(actor, "opsPlan.manage") && (await currentIc(tx, jobId)) !== actor.userId) throw new ForbiddenError("Only the Incident Commander can submit the ops plan.");
   if (!job.opsPlanRequired) throw new ValidationError("This detail does not need an ops plan.");
   if (job.state === "canceled" || job.state === "declined") throw new ValidationError("This detail is closed.");

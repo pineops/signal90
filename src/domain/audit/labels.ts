@@ -33,6 +33,7 @@ const EXACT: Record<string, string> = {
   "job.rate_changed": "Rate changed with people signed up",
   "vendor.minimum_kept": "Minimum billable time kept on open details when the vendor's changed",
   "email.test": "Test email sent",
+  "outbox.read": "Outbox opened",
   "auth.sign_in": "Signed in",
   "auth.password_reset_blocked": "Password reset refused: account turned off",
   "auth.ip_block": "Address blocked after failed sign-ins",
@@ -161,6 +162,7 @@ const EXACT_GROUP: Record<string, AuditGroup> = {
   "job.watch_end": "signups",
   "data.export": "exports",
   "data.read": "exports",
+  "outbox.read": "security",
 };
 
 /** Groups by the action's first part, the record kind ("invoice.send" is billing). */

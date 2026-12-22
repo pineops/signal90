@@ -10,6 +10,7 @@ import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { parseAuditQuery, searchAudit, type AuditQuery } from "@/domain/audit/search";
 import { CSV_HEADER, countSelection, exportAuditCsv, integrityCode, printAuditRecord, verifyAuditRecord } from "@/domain/audit/records";
 import { AUDIT_STATEMENT } from "@/lib/pdf/audit-record-pdf";
+import type { TxRunner } from "@/db/client";
 
 const NOW = new Date("2035-06-15T17:00:00Z");
 
@@ -198,6 +199,32 @@ describe("audit log filters, exports and records", () => {
     expect(bad.matches).toBe(false);
     expect(bad.printedMatches).toBe(true);
     expect(bad.current).not.toBe(r.integrity);
+  });
+
+  test("AUD-ADM-02: an export lists each entry once while entries are written, and none written after it began", async () => {
+    const busy = await f.person();
+    const entry = (at: Date) => ({ actorUserId: busy.userId, action: "user.theme_set", entityType: "user", entityId: busy.userId, after: { theme: "day" }, at });
+    await get().db.insert(auditLog).values(Array.from({ length: 600 }, (_, i) => entry(new Date(Date.UTC(2035, 4, 1, 0, i)))));
+    // Just before the second batch is read: 30 entries newer than any listed, and one after the export began.
+    let calls = 0;
+    const run: TxRunner = async (fn) => {
+      if (++calls === 3) await get().db.insert(auditLog).values([...Array.from({ length: 30 }, (_, i) => entry(new Date(NOW.getTime() - 60_000 + i))), entry(new Date(NOW.getTime() + 60_000))]);
+      return get().db.transaction(fn);
+    };
+    const { stream, count } = await exportAuditCsv(f.coord, run, { query: { doneBy: busy.userId } }, NOW);
+    const listed = (await text(stream)).trim().split("\r\n").slice(1).map((line) => line.split(",")[0]);
+    expect(count).toBe(600);
+    expect(listed).toHaveLength(600);
+    expect(new Set(listed).size).toBe(600);
+
+    // A print leaves out the entry written after it began and keeps the oldest.
+    const r = await f.run((tx) => printAuditRecord(f.coord, tx, { query: { doneBy: busy.userId, order: "oldest" } }, { now: new Date(NOW.getTime() + 1000), confirmLarge: true }));
+    expect(r.count).toBe(630);
+  }, 120_000);
+
+  test("AUD-ADM-P2-4: more chosen entries than a print can hold is refused in plain words", async () => {
+    const many = Array.from({ length: 4001 }, () => crypto.randomUUID());
+    await expect(f.run((tx) => countSelection(f.coord, tx, { query: {}, ids: many }, NOW))).rejects.toThrow("Choose 4,000 entries or fewer, or select all matching entries.");
   });
 
   test("the integrity code is stable for the same data and changes with any field", () => {

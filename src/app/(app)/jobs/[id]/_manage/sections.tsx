@@ -714,7 +714,7 @@ export function CopyAndRepeat({ c }: Readonly<{ c: DetailContext }>) {
         <Card>
           <CardTitle>Repeat this detail</CardTitle>
           <p className="m-0 text-sm text-muted">Adds later dates to {admin.seriesCount > 1 ? "this series" : "a new series that starts with this detail"}.</p>
-          <RepeatDetail jobId={job.id} weekday={new Date(`${agencyDayKey(job.startAt)}T12:00:00Z`).getUTCDay()} dayOfMonth={agencyDateParts(job.startAt).day} />
+          <RepeatDetail jobId={job.id} weekday={new Date(`${agencyDayKey(job.startAt)}T12:00:00Z`).getUTCDay()} dayOfMonth={agencyDateParts(job.startAt).day} schedule={`${job.startAt.toISOString()}/${job.endAt.toISOString()}`} />
         </Card>
       ) : null}
     </div>

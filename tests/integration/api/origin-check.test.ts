@@ -1,6 +1,11 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { call, sessionCookie, sessionToken, useApiDb } from "./helpers";
 import { setupFixture } from "../assignments/helpers";
+import { makeUser } from "../users/helpers";
+import { routes } from "@/lib/api/registry";
+import { GET as fullExport } from "@/app/api/v1/export/route";
+import { GET as dataGet } from "@/app/api/v1/data/[entity]/route";
+import { GET as taxExport } from "@/app/api/v1/reports/tax/[year]/export/route";
 import { POST as markRead } from "@/app/api/v1/messages/read/route";
 import { GET as sent } from "@/app/api/v1/messages/sent/route";
 import { GET as billingExport } from "@/app/api/v1/billing/history/export/route";
@@ -61,6 +66,27 @@ describe("cookie-signed API writes", () => {
     // The W-9 zip is audited too.
     for (const site of ["cross-site", "same-site"]) expect((await call(w9Files, "/api/v1/w9/files", { headers: { cookie, "sec-fetch-site": site } })).status, site).toBe(403);
     expect((await call(w9Files, "/api/v1/w9/files", { headers: { cookie, "sec-fetch-site": "same-origin" } })).status).toBe(200);
+  });
+
+  test("the full export, the data route and the tax summary export are refused when another site started them (audit 2026-12-21)", async () => {
+    const admin = await sessionCookie(get().db, (await makeUser(get().db, "admin", "origin-admin@example.test")).row.id);
+    const cases: [typeof fullExport, string, Record<string, string>][] = [
+      [fullExport, "/api/v1/export?format=json", {}],
+      [dataGet, "/api/v1/data/vendors", { entity: "vendors" }],
+      [taxExport, "/api/v1/reports/tax/2035/export?format=csv", { year: "2035" }],
+    ];
+    for (const [handler, path, params] of cases) {
+      for (const site of ["cross-site", "same-site"]) expect((await call(handler, path, { headers: { cookie: admin, "sec-fetch-site": site }, params })).status, `${path} ${site}`).toBe(403);
+      // The app's own download links still work.
+      const own = await call(handler, path, { headers: { cookie: admin, "sec-fetch-site": "same-origin" }, params });
+      expect(own.status, path).toBe(200);
+      await own.arrayBuffer();
+    }
+  });
+
+  test("every other audited GET is marked for the same check", () => {
+    const audited = ["GET /data/{entity}", "GET /export", "GET /reports/tax/{year}/export", "GET /messages/{id}/acknowledgements", "GET /users/{id}/w9", "GET /me/w9", "GET /files/{id}"] as const;
+    for (const key of audited) expect(routes[key].ownPages, key).toBe(true);
   });
 
   test("bearer tokens are not checked, and reads are never checked", async () => {

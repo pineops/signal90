@@ -1,13 +1,14 @@
 import { eq, sql } from "drizzle-orm";
 import { currentMode, type Tx } from "@/db/client";
 import { buildDemoData, loadDemoData } from "@/db/demo-seed";
-import { users } from "@/db/schema";
+import { files, users } from "@/db/schema";
 import { seedInTx } from "@/db/seed";
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
 import { loadActiveActor } from "@/domain/auth/sign-in-policy";
 import { ValidationError } from "@/domain/errors";
+import { recordRemovals } from "@/domain/files/removals";
 import { copyLiveLogoToTraining } from "@/domain/settings/logo";
 
 /** The database name in a Postgres URL. */
@@ -51,6 +52,10 @@ export async function resetTrainingData(actor: Actor | "system", tx: Tx, now: Da
   // Emptying every table waits for each practice save still open. The app's usual 10-second wait would refuse the
   // reset over one slow save; 2 minutes is as long as an idle transaction may stay open anyway (src/db/client.ts).
   await tx.execute(sql`set local lock_timeout = '2min'`);
+  // The files emptied below lose their rows, and their upload checks were settled long ago: record their objects'
+  // removal now, so the sweep frees training storage (practice W-9s among them) and it does not grow every night.
+  const stored = await tx.select({ key: files.storageKey }).from(files);
+  await recordRemovals(tx, stored.map((f) => f.key), now);
   if (rows.length) await tx.execute(sql.raw(`truncate table ${tables} cascade`));
   await seedInTx(tx);
   const data = buildDemoData(now);

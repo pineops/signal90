@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { allowLongTransaction, type Tx, type TxRunner } from "@/db/client";
 import { auditLog, auditRecords, users } from "@/db/schema";
 import { csvCell } from "@/lib/csv";
@@ -69,13 +69,16 @@ export const groupedCode = (hex: string) => hex.match(/.{1,8}/g)?.join(" ") ?? h
 function checkIds(ids: unknown): string[] | undefined {
   if (ids === undefined) return undefined;
   if (!Array.isArray(ids) || ids.length === 0 || !ids.every((i) => typeof i === "string" && UUID.test(i))) throw new ValidationError("Choose the entries to export.");
+  // A query holds a limited number of values; past it the database refuses the whole export.
+  if (ids.length > MAX_PRINT) throw new ValidationError(`Choose ${MAX_PRINT.toLocaleString("en-US")} entries or fewer, or select all matching entries.`);
   return [...new Set(ids as string[])];
 }
 
+/** The selection's condition, bounded at `now` so entries written while an export or print runs are left out. */
 async function selectionWhere(tx: Tx, sel: AuditSelection, now: Date) {
   const ids = checkIds(sel.ids);
   const where = ids ? inArray(auditLog.id, ids) : await auditWhere(tx, sel.query, now);
-  return where;
+  return and(where, lte(auditLog.at, now));
 }
 
 /** How many entries the selection holds. */
@@ -84,14 +87,20 @@ export async function countSelection(actor: Actor, tx: Tx, sel: AuditSelection, 
   return countAudit(tx, await selectionWhere(tx, sel, now));
 }
 
-async function loadRows(tx: Tx, sel: AuditSelection, now: Date, offset: number, limit: number): Promise<AuditRow[]> {
+/**
+ * The next batch of the selection, after the entry `afterId` in the query's order. Paged from the last entry, not by
+ * offset, so an entry written meanwhile never pushes one already listed into the next batch. The last entry's time is
+ * read in the database, as a Date drops its microseconds.
+ */
+async function loadRows(tx: Tx, sel: AuditSelection, now: Date, afterId: string | null, limit: number): Promise<AuditRow[]> {
+  const past = sel.query.order === "oldest" ? sql`>` : sql`<`;
+  const after = afterId ? sql`(${auditLog.at}, ${auditLog.id}) ${past} (select c.at, c.id from audit_log c where c.id = ${afterId})` : undefined;
   return tx
     .select()
     .from(auditLog)
-    .where(await selectionWhere(tx, sel, now))
+    .where(and(await selectionWhere(tx, sel, now), after))
     .orderBy(...auditOrder(sel.query))
-    .limit(limit)
-    .offset(offset);
+    .limit(limit);
 }
 
 async function actorLine(tx: Tx, actor: Actor): Promise<string> {
@@ -150,7 +159,7 @@ export async function exportAuditCsv(actor: Actor, run: TxRunner, sel: AuditSele
     return n;
   });
   const encoder = new TextEncoder();
-  let offset = 0;
+  let lastId: string | null = null;
   let headerSent = false;
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -159,8 +168,8 @@ export async function exportAuditCsv(actor: Actor, run: TxRunner, sel: AuditSele
         controller.enqueue(encoder.encode(csvLine(CSV_HEADER)));
         return;
       }
-      const rows = await run(async (tx) => describeAudit(tx, await loadRows(tx, sel, now, offset, BATCH)));
-      offset += rows.length;
+      const rows = await run(async (tx) => describeAudit(tx, await loadRows(tx, sel, now, lastId, BATCH)));
+      lastId = rows.at(-1)?.id ?? lastId;
       if (rows.length) controller.enqueue(encoder.encode(rows.map((r) => csvLine(auditCsvRow(r))).join("")));
       if (rows.length < BATCH) controller.close();
     },
@@ -200,8 +209,16 @@ export async function printAuditRecord(actor: Actor, tx: Tx, sel: AuditSelection
   // Rendering up to MAX_PRINT entries happens inside this transaction (the record is only saved with its PDF).
   await allowLongTransaction(tx);
   const rows: AuditRow[] = [];
-  // Sequential: batches share the transaction's one connection.
-  for (let offset = 0; offset < count; offset += BATCH) rows.push(...(await loadRows(tx, sel, now, offset, BATCH)));
+  // Sequential: batches share the transaction's one connection. Read to the end, not to the count taken first.
+  let batch = await loadRows(tx, sel, now, null, BATCH);
+  rows.push(...batch);
+  while (batch.length === BATCH) {
+    batch = await loadRows(tx, sel, now, batch.at(-1)!.id, BATCH);
+    rows.push(...batch);
+  }
+  // Entries committed after the count can still be read, so the limits are checked again on what will be saved.
+  if (rows.length > MAX_PRINT) throw new ValidationError(`This record would have ${rows.length.toLocaleString("en-US")} entries. Narrow the filters to ${MAX_PRINT.toLocaleString("en-US")} or fewer to print it.`);
+  if (rows.length > LARGE_PRINT && !opts.confirmLarge) throw new ValidationError(`This record would have ${rows.length.toLocaleString("en-US")} entries. Narrow the filters, or confirm to print all of them.`);
   const integrity = integrityCode(rows);
   const filters = sel.ids ? [...(await describeAuditQuery(tx, sel.query, now)), `Chosen entries: ${rows.length}`] : await describeAuditQuery(tx, sel.query, now);
   const [rec] = await tx

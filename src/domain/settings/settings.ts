@@ -238,7 +238,18 @@ function changedValueProblem(before: AgencySettings, after: AgencySettings): str
   const tile = after.mapTileUrl === before.mapTileUrl ? null : mapTileUrlProblem(after.mapTileUrl);
   if (tile) return tile;
   const order = changedTurnOrderProblems(before, after);
-  return order.length ? order.map((p) => p.message).join(" ") : null;
+  if (order.length) return order.map((p) => p.message).join(" ");
+  return after.accessReviewMonthDay === before.accessReviewMonthDay ? null : accessReviewDateProblem(after.accessReviewMonthDay);
+}
+
+/**
+ * Why an access review date cannot be saved: the day must be one its month has. 02-29 is allowed; the review runs on
+ * 02-28 in other years. Checked only when the date changes, so a date saved before the rule never blocks another save.
+ */
+export function accessReviewDateProblem(monthDay: string): string | null {
+  const [mm, dd] = monthDay.split("-").map(Number);
+  // 2024 is a leap year, so February has 29 days here.
+  return dd <= new Date(Date.UTC(2024, mm, 0)).getUTCDate() ? null : "Enter a day that month has, such as 02-28.";
 }
 
 /** The turn order rule, for a save that changes the backup turn ranges only (see turnOrderProblems). */

@@ -285,8 +285,10 @@ export async function deliverInvoiceEmail(
         .for("share");
       // A queued job for an invoice sent back in the meantime must not email it. A resend (`to`) goes even though
       // the invoice was sent before, but only with the send it was asked for (resendBelongs). A job queued for an older
-      // revision is skipped: the revision's own job sends it.
+      // revision is skipped: the revision's own job sends it. A first send or revision queued before the invoice was
+      // written off is skipped too: the vendor is not asked to pay an invoice the agency gave up on.
       if (!inv || (inv.s === "sent" && !o.to) || inv.status === "returned") return false;
+      if (inv.status === "written_off" && !o.to) return false;
       if (o.to && !resendBelongs(inv.sentAt, o.sentFor)) return false;
       if (o.revision !== undefined && o.revision !== inv.revision) return false;
       await refuseWhilePaused(tx);

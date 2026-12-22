@@ -186,12 +186,29 @@ describe("billing a detail", () => {
 
   test("a time in the repeated fall-back hour is refused for a worked detail; a late cancellation bills its own times", async () => {
     const { a, job, person } = await mk();
-    const refused = bill(person, a.id, input(job, { ambiguousTime: true }));
+    const typed = { endAt: new Date(job.endAt.getTime() - 30 * 60_000), changeReason: "Left early", ambiguousTime: { end: true } };
+    const refused = bill(person, a.id, input(job, typed));
     await expect(refused).rejects.toThrow(/happen twice on the night clocks fall back/);
     expect(await invoiceCount(a.id)).toBe(0);
     const late = await mk({ status: "late_canceled" });
-    const r = await bill(late.person, late.a.id, input(late.job, { ambiguousTime: true }));
+    const r = await bill(late.person, late.a.id, input(late.job, { ambiguousTime: { start: true, end: true } }));
     expect(r.invoice.kind).toBe("late_cancel");
+  });
+
+  test("a planned end in the repeated fall-back hour, left as prefilled, bills as planned", async () => {
+    const { db } = get();
+    const { a, job, person } = await mk();
+    // 9:00 PM Nov 3 2035 to the second 1:30 AM Nov 4, after clocks fall back: 5.5 hours.
+    const startAt = agencyInstant(2035, 11, 3, 21, 0);
+    const endAt = new Date(agencyInstant(2035, 11, 4, 1, 30).getTime() + HOUR);
+    await db.update(jobs).set({ startAt, endAt }).where(eq(jobs.id, job.id));
+    // The page sends "2035-11-04T01:30", which reads as the first 1:30, and flags it as the repeated hour.
+    const firstOneThirty = agencyInstant(2035, 11, 4, 1, 30);
+    const r = await bill(person, a.id, { startAt, endAt: firstOneThirty, attachW9: false, ambiguousTime: { end: true } });
+    expect(r.invoice.minutes).toBe(330);
+    expect(r.delivery).toBe("sent_queued");
+    const [row] = await db.select().from(assignments).where(eq(assignments.id, a.id));
+    expect(row.actualEndAt).toEqual(endAt);
   });
 
   test("end before start throws", async () => {

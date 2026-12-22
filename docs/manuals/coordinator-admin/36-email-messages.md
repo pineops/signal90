@@ -12,7 +12,7 @@ Every email the app sends starts with a built-in message. Coordinators and admin
    ![Editing the detail reminder](../images/coordinator-admin/36-email-messages-2-desktop.webp)
 
 4. **Preview** shows the email with sample details as you type.
-5. Choose **Send me a test** to send it, with the sample details, to your own email address. In training mode it goes to the email outbox.
+5. Choose **Send me a test** to send it, with the sample details, to your own email address. In training mode it goes to the email outbox. While outgoing email is paused, a coordinator's test is kept in the **Outbox** instead, and the page says so; an admin's test still goes out.
 6. Choose **Save message**. It is used from the next email on. The page shows who changed it and when, and every change is kept in the audit log with the wording before and after.
 7. **Reset to default** puts back the built-in message.
 

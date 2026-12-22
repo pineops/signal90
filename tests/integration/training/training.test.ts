@@ -13,7 +13,7 @@ import { closeDb, currentMode, dbFor, liveDb, runInMode, runnerFor, type Db } fr
 import { buildDemoData, seedDemo } from "@/db/demo-seed";
 import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
-import { assignments, files, invoices, jobPositions, jobs, jobTypes, positionTypes, pushSubscriptions, ranks, sessions, trainingOutbox, users, vendors } from "@/db/schema";
+import { assignments, auditLog, files, invoices, jobPositions, jobs, jobTypes, positionTypes, pushSubscriptions, ranks, sessions, trainingOutbox, users, vendors } from "@/db/schema";
 import { dropOwnPushAction } from "@/ui/shell/device-actions";
 import { runInRequest } from "@/ui/shell/request";
 import type { Actor } from "@/domain/actor";
@@ -29,6 +29,7 @@ import { updateSettings } from "@/domain/settings/settings";
 import { contextForSession, practiceActor, switchMode, type PracticeRole } from "@/domain/training/mode";
 import { canOpenOutbox, listOutbox } from "@/domain/training/outbox";
 import { resetTrainingData } from "@/domain/training/reset";
+import { sweepStorageRemovals } from "@/domain/files/removals";
 import { uploadW9 } from "@/domain/w9/w9";
 import { giveApprovedW9 } from "../w9/helpers";
 import type { NotifyJob } from "@/domain/notifications/notify";
@@ -298,6 +299,21 @@ describe("training mode", () => {
     expect((await contextForSession({ id: asCoord.sessionId, userId: coordinator.userId }))!.mode).toBe("training");
   });
 
+  test("a reset has the storage sweep remove every file it empties, so training storage holds only files a row names", async () => {
+    const training = dbFor("training");
+    const objects = async () => (await readdir(trainingDir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
+    const before = (await training.select({ key: files.storageKey }).from(files)).map((f) => f.key);
+    expect(before.length).toBeGreaterThan(0);
+    // The 15-minute sweep has run since those files were stored: their upload checks found their rows and are settled.
+    await runInMode("training", () => sweepStorageRemovals(new Date(Date.now() + HOUR)));
+    await runnerFor("training")((tx) => resetTrainingData("system", tx, today));
+    await runInMode("training", () => sweepStorageRemovals(new Date(Date.now() + DAY)));
+    const named = new Set((await training.select({ key: files.storageKey }).from(files)).map((f) => f.key.split("/").pop()));
+    const left = await objects();
+    expect(left.filter((n) => !named.has(n))).toEqual([]);
+    expect(left.some((n) => before.some((k) => k.endsWith(n)))).toBe(false);
+  });
+
   /**
    * Runs the nightly reset while a practice detail save holds a job row, then makes the save read a table the waiting
    * reset already holds, so the two deadlock and the database cancels the reset. `whileResetWaits` runs just before.
@@ -449,6 +465,10 @@ describe("training mode", () => {
     expect([canOpenOutbox(coordinator, "live"), canOpenOutbox(admin, "live"), canOpenOutbox(coordinator, "training"), canOpenOutbox(personnel, "training")]).toEqual([false, true, true, false]);
     const asCoord = await practice("coordinator");
     expect(Array.isArray(await runInMode("training", () => asCoord.run((tx) => listOutbox(asCoord.actor, tx))))).toBe(true);
+    // AUD-ADM-P2-2: opening the live outbox is audited; the training outbox holds practice email only.
+    const reads = (db: Db) => db.select().from(auditLog).where(eq(auditLog.action, "outbox.read"));
+    expect(await reads(liveDb)).toEqual([expect.objectContaining({ actorUserId: admin.userId, entityType: "outbox", after: expect.objectContaining({ shown: expect.any(Number) }) })]);
+    expect(await reads(dbFor("training"))).toEqual([]);
   });
 
   test("invoice PDFs made in training carry TRAINING; live ones do not", async () => {
