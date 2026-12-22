@@ -29,6 +29,7 @@ import { updateSettings } from "@/domain/settings/settings";
 import { contextForSession, practiceActor, switchMode, type PracticeRole } from "@/domain/training/mode";
 import { canOpenOutbox, listOutbox } from "@/domain/training/outbox";
 import { resetTrainingData } from "@/domain/training/reset";
+import { sweepStorageRemovals } from "@/domain/files/removals";
 import { uploadW9 } from "@/domain/w9/w9";
 import { giveApprovedW9 } from "../w9/helpers";
 import type { NotifyJob } from "@/domain/notifications/notify";
@@ -296,6 +297,21 @@ describe("training mode", () => {
     expect(await counts(liveDb)).toEqual(liveBefore);
     // The practice session still works after the reset (the demo user is found again by email).
     expect((await contextForSession({ id: asCoord.sessionId, userId: coordinator.userId }))!.mode).toBe("training");
+  });
+
+  test("a reset has the storage sweep remove every file it empties, so training storage holds only files a row names", async () => {
+    const training = dbFor("training");
+    const objects = async () => (await readdir(trainingDir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
+    const before = (await training.select({ key: files.storageKey }).from(files)).map((f) => f.key);
+    expect(before.length).toBeGreaterThan(0);
+    // The 15-minute sweep has run since those files were stored: their upload checks found their rows and are settled.
+    await runInMode("training", () => sweepStorageRemovals(new Date(Date.now() + HOUR)));
+    await runnerFor("training")((tx) => resetTrainingData("system", tx, today));
+    await runInMode("training", () => sweepStorageRemovals(new Date(Date.now() + DAY)));
+    const named = new Set((await training.select({ key: files.storageKey }).from(files)).map((f) => f.key.split("/").pop()));
+    const left = await objects();
+    expect(left.filter((n) => !named.has(n))).toEqual([]);
+    expect(left.some((n) => before.some((k) => k.endsWith(n)))).toBe(false);
   });
 
   /**
