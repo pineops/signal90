@@ -40,6 +40,7 @@ import { assertCan, isVendorManager } from "@/domain/auth/policy";
 import { jobVendorId } from "@/domain/auth/scope";
 import type { Actor } from "@/domain/actor";
 import { requestInfo } from "@/domain/jobs/creation-source";
+import { localInputAmbiguous } from "../../_personnel/format";
 import { headers } from "next/headers";
 import { withTx } from "@/ui/shell/request";
 import { act, actOutsideTx, type ActionResult } from "../../_personnel/result";
@@ -621,7 +622,8 @@ export async function takeOutOfSendAction(input: { invoiceId: string }): Promise
 
 /**
  * Start and end are agency date and time ("YYYY-MM-DDTHH:mm"); rate in dollars; minimum in hours. Blank leaves a field
- * as it is. `w9Confirmed`: true only when the person pressed "Send with the W-9" for the revised email.
+ * as it is: the form sends a time only when the coordinator changed it. `w9Confirmed`: true only when the person
+ * pressed "Send with the W-9" for the revised email.
  */
 export async function editInvoiceAction(input: {
   invoiceId: string;
@@ -642,15 +644,16 @@ export async function editInvoiceAction(input: {
     const rate = parseDollars(input.rate, "The rate");
     const hours = input.minimumHours.trim();
     if (hours && !/^\d{1,2}(\.\d{1,2})?$/.test(hours)) throw new ValidationError("Enter the minimum in hours, such as 4.");
-    await editInvoice(actor, tx, input.invoiceId, {
+    const { reviewReasons } = await editInvoice(actor, tx, input.invoiceId, {
       startAt: when(input.start, "Start"),
       endAt: when(input.end, "End"),
       rateCents: rate ?? undefined,
       minimumBillableMinutes: hours ? Math.round(Number(hours) * 60) : undefined,
       reason: input.reason,
       rateOverrideReason: input.rateOverrideReason,
+      ambiguousTime: localInputAmbiguous(input.start) || localInputAmbiguous(input.end),
     }, { w9Confirmed: input.w9Confirmed === true });
-    return { ok: true, message: "Invoice corrected." };
+    return { ok: true, message: ["Invoice corrected.", ...reviewReasons].join(" ") };
   });
 }
 

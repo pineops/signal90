@@ -114,7 +114,7 @@ describe("invoice review", () => {
   test("editing a pending invoice recomputes it, keeps it pending and updates the assignment times", async () => {
     const { inv, a, job } = await held();
     const endAt = new Date(job.endAt.getTime() + HOUR);
-    const out = await get().db.transaction((tx) => editInvoice(fx.coord, tx, inv.id, { endAt, rateCents: 8000, reason: "Ran long" }));
+    const out = await get().db.transaction((tx) => editInvoice(fx.coord, tx, inv.id, { endAt, rateCents: 8000, reason: "Ran long" }, {}, AFTER));
     expect(out.status).toBe("pending_review");
     expect(out.revision).toBe(0);
     expect(out.minutes).toBe(420);
@@ -131,6 +131,44 @@ describe("invoice review", () => {
     expect(mail.sent).toHaveLength(0);
     const [audit] = await audits(inv.id, "invoice.edit");
     expect(audit.reason).toBe("Ran long");
+  });
+
+  test("an edit refuses a worked end in the future, as billing does, and changes nothing", async () => {
+    const { inv, a, job } = await held();
+    const endAt = new Date(AFTER.getTime() + 5 * 24 * HOUR);
+    await expect(get().db.transaction((tx) => editInvoice(fx.coord, tx, inv.id, { startAt: job.startAt, endAt, reason: "Ran long" }, {}, AFTER))).rejects.toThrow(
+      new ValidationError("The end time cannot be in the future."),
+    );
+    expect((await row(inv.id)).minutes).toBe(inv.minutes);
+    const [asg] = await get().db.select().from(assignments).where(eq(assignments.id, a.id));
+    expect(asg.actualEndAt).toEqual(job.endAt);
+  });
+
+  test("an edit refuses a typed time in the repeated fall-back hour, as billing does", async () => {
+    const { inv, job } = await held();
+    const edit = get().db.transaction((tx) => editInvoice(fx.coord, tx, inv.id, { endAt: new Date(job.endAt.getTime() - HOUR), ambiguousTime: true, reason: "Left early" }));
+    await expect(edit).rejects.toThrow(/happen twice on the night clocks fall back/);
+    // A rate-only edit sends no times, so nothing about the times is checked.
+    const out = await get().db.transaction((tx) => editInvoice(fx.coord, tx, inv.id, { rateCents: 8000, ambiguousTime: true, reason: "Rate fix" }));
+    expect(out.minutes).toBe(inv.minutes);
+  });
+
+  test("edited times that overlap another billed detail or run past the schedule are reported, and stay in review with the reason", async () => {
+    const { db } = get();
+    const first = await held();
+    const { job, positionId } = await fx.mkJob();
+    const [a] = await db.insert(assignments).values({ jobId: job.id, jobPositionId: positionId, userId: first.person.userId, status: "signed_up" }).returning();
+    const second = await db.transaction((tx) => billAssignment(first.person, tx, a.id, { startAt: job.startAt, endAt: job.endAt, attachW9: false }, AFTER));
+    const out = await db.transaction((tx) =>
+      editInvoice(fx.coord, tx, second.invoice.id, { startAt: first.job.startAt, endAt: first.job.endAt, reason: "Wrong day" }, {}, AFTER),
+    );
+    expect(out.status).toBe("pending_review");
+    expect(out.reviewReasons.join(" ")).toContain(`The billed times overlap detail #${first.job.number}, also billed by this person.`);
+    const events = await db.select().from(invoiceEvents).where(eq(invoiceEvents.invoiceId, second.invoice.id));
+    expect(events.find((e) => e.event === "review_required")?.note).toContain(`detail #${first.job.number}`);
+    // A rate-only edit reports nothing.
+    const rateOnly = await db.transaction((tx) => editInvoice(fx.coord, tx, second.invoice.id, { rateCents: 8000, reason: "Rate fix" }));
+    expect(rateOnly.reviewReasons).toEqual([]);
   });
 
   test("an edited rate stays inside the agency range unless a reason is given for it, as a detail's rate", async () => {
@@ -193,7 +231,7 @@ describe("invoice review", () => {
         endAt: new Date(job.startAt.getTime() + HOUR),
         minimumBillableMinutes: 120,
         reason: "Short detail, 2 hour minimum agreed",
-      }),
+      }, {}, AFTER),
     );
     expect(out.minutes).toBe(120);
     expect(out.minimumOverrideMinutes).toBe(120);
@@ -209,7 +247,7 @@ describe("invoice review", () => {
     await drain();
     mail.clear();
     const out = await get().db.transaction((tx) =>
-      editInvoice(fx.coord, tx, inv.id, { endAt: new Date(job.endAt.getTime() + HOUR), reason: "Ran long" }),
+      editInvoice(fx.coord, tx, inv.id, { endAt: new Date(job.endAt.getTime() + HOUR), reason: "Ran long" }, {}, AFTER),
     );
     expect(out.status).toBe("sent");
     expect(out.revision).toBe(1);
@@ -316,7 +354,7 @@ describe("invoice review", () => {
 
   test("a re-bill clears the per-invoice minimum", async () => {
     const { inv, a, job, person } = await held();
-    await get().db.transaction((tx) => editInvoice(fx.coord, tx, inv.id, { minimumBillableMinutes: 60, endAt: new Date(job.startAt.getTime() + HOUR), reason: "Short" }));
+    await get().db.transaction((tx) => editInvoice(fx.coord, tx, inv.id, { minimumBillableMinutes: 60, endAt: new Date(job.startAt.getTime() + HOUR), reason: "Short" }, {}, AFTER));
     await get().db.transaction((tx) => editInvoice(fx.coord, tx, inv.id, { minimumBillableMinutes: 90, reason: "Raise" }));
     expect((await row(inv.id)).minimumOverrideMinutes).toBe(90);
     await get().db.transaction((tx) => sendBackInvoice(fx.coord, tx, inv.id));

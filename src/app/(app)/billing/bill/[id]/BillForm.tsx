@@ -55,6 +55,11 @@ type Props = {
   allowed: { start: string; end: string; minutes: number };
   /** The worked times (milliseconds) of the person's other billed or paid details; times overlapping one go to review. */
   overlaps?: Array<{ start: number; end: number }>;
+  /**
+   * The instants (milliseconds) behind the prefilled planned times and the allowed times. In the repeated hour the
+   * night clocks fall back the text cannot say which 1:30 it is; the server bills a prefilled time as planned.
+   */
+  instants?: { plannedStart: number; plannedEnd: number; allowedStart: number; allowedEnd: number };
 };
 
 /** "YYYY-MM-DDTHH:mm" as an agency-time instant in milliseconds, as the server reads it, so a DST change counts. NaN when malformed. */
@@ -159,16 +164,22 @@ function MailingAddressNotice({ p }: Readonly<{ p: Readonly<Props> }>) {
   );
 }
 
+/** A typed start or end in milliseconds: the planned instant while it still reads as the prefilled time, as bill.ts bills it. */
+const startMs = (p: Readonly<Props>, v: string) => (p.instants && v === p.plannedStart ? p.instants.plannedStart : instant(v));
+const endMs = (p: Readonly<Props>, v: string) => (p.instants && v === p.plannedEnd ? p.instants.plannedEnd : instant(v));
+
 /** Whether the times start earlier or end later than the allowed times by more than the agency allowance. */
 function beyondAllowance(p: Readonly<Props>, start: string, end: string): boolean {
   const slack = p.allowed.minutes * 60_000;
-  return !p.lateCancel && (instant(start) < instant(p.allowed.start) - slack || instant(end) > instant(p.allowed.end) + slack);
+  const allowedStart = p.instants?.allowedStart ?? instant(p.allowed.start);
+  const allowedEnd = p.instants?.allowedEnd ?? instant(p.allowed.end);
+  return !p.lateCancel && (startMs(p, start) < allowedStart - slack || endMs(p, end) > allowedEnd + slack);
 }
 
 /** Whether the times overlap another detail the person billed, as bill.ts tests it: strictly, so touching ends do not. */
 function overlapsBilled(p: Readonly<Props>, start: string, end: string): boolean {
-  const s = instant(start);
-  const e = instant(end);
+  const s = startMs(p, start);
+  const e = endMs(p, end);
   return !p.lateCancel && (p.overlaps ?? []).some((o) => o.start < e && o.end > s);
 }
 
@@ -234,7 +245,7 @@ export function BillForm(p: Readonly<Props>) {
   const onBilled = useContext(BilledContext);
 
   const changed = !p.lateCancel && (start !== p.plannedStart || end !== p.plannedEnd);
-  const worked = p.lateCancel ? p.lateCancelMinutes : Math.round((instant(end) - instant(start)) / 60_000);
+  const worked = p.lateCancel ? p.lateCancelMinutes : Math.round((endMs(p, end) - startMs(p, start)) / 60_000);
   const valid = Number.isFinite(worked) && worked > 0;
   const billed = billedMinutes(p, worked, valid);
   const total = valid ? invoiceTotal(billed, p.rateCents) : 0;

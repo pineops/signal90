@@ -17,7 +17,7 @@ import { createInvoice, formatInvoiceNumber, type Invoice } from "@/domain/invoi
 import { audienceExceptOwner } from "@/domain/notifications/audiences";
 import { emit } from "@/domain/notifications/notify";
 import { getSettings, type AgencySettings } from "@/domain/settings/settings";
-import { minutesBetween } from "@/domain/time/agency-time";
+import { agencyDateParts, minutesBetween } from "@/domain/time/agency-time";
 import { approvedW9 } from "@/domain/w9/w9";
 import { invoiceHrefById } from "@/domain/link-lookup";
 import { assertW9sAttachable } from "../w9/in-use";
@@ -28,13 +28,16 @@ export type BillInput = {
   changeReason?: string;
   attachW9: boolean;
   paidOnSpot?: { methodId: string; reference?: string };
-  /** A typed time falls in the repeated hour when clocks fall back. A worked detail refuses it; a late cancellation ignores the times. */
-  ambiguousTime?: boolean;
+  /**
+   * Which typed times fall in the repeated hour when clocks fall back (read as the first one). A worked detail refuses
+   * them, except a time that reads as the planned one: it bills as planned. A late cancellation ignores the times.
+   */
+  ambiguousTime?: { start?: boolean; end?: boolean };
   /** The biller pressed "Send with the W-9": a bill emailed at once may carry it (see queueInvoiceEmail). */
   w9Confirmed?: boolean;
 };
 
-const AMBIGUOUS_TIME =
+export const AMBIGUOUS_TIME =
   "Times from 1:00 to 1:59 AM happen twice on the night clocks fall back. Enter 2:00 AM or later, or 12:59 AM or earlier, and say why in the reason.";
 
 export type BillResult = { invoice: Invoice; delivery: "sent_queued" | "held_for_review" | "ready_to_send" | "approved_unsent" };
@@ -69,8 +72,37 @@ function assertBillableStatus(a: Assignment): void {
   }
 }
 
+const sameClock = (a: Date, b: Date) => {
+  const x = agencyDateParts(a);
+  const y = agencyDateParts(b);
+  return x.year === y.year && x.month === y.month && x.day === y.day && x.hour === y.hour && x.minute === y.minute;
+};
+
+/**
+ * A typed time in the repeated hour has two meanings. One that reads as the planned time on the clock is the planned
+ * time (the form prefills it, and the plan knows which 1:30 it is); any other is refused rather than billed wrongly.
+ */
+function plainTime(typed: Date, ambiguous: boolean | undefined, planned: Date): Date {
+  if (!ambiguous) return typed;
+  if (sameClock(typed, planned)) return planned;
+  throw new ValidationError(AMBIGUOUS_TIME);
+}
+
+/**
+ * Worked times a bill or an invoice edit may record: the end after the start and not in the future, and nothing
+ * before the detail's scheduled end.
+ */
+export function assertWorkedTimes(job: Pick<Job, "endAt">, times: { startAt: Date; endAt: Date }, now: Date): void {
+  if (now.getTime() < job.endAt.getTime()) throw violation("not_ended", "You can bill after the detail ends.");
+  // A plain > is false for an invalid date too, so a bad time is refused as well.
+  const endsAfterStart = times.endAt.getTime() > times.startAt.getTime();
+  if (!endsAfterStart) throw new ValidationError("End must be after start");
+  if (times.endAt.getTime() > now.getTime()) throw new ValidationError("The end time cannot be in the future.");
+}
+
 /** The billed times: a late cancellation bills the job's own times, a worked detail the times given. Both only after the scheduled end. */
-async function billedTimes(tx: Tx, job: Job, input: BillInput, lateCancel: boolean, now: Date): Promise<{ startAt: Date; endAt: Date }> {
+async function billedTimes(tx: Tx, bill: { a: Assignment; job: Job }, input: BillInput, lateCancel: boolean, now: Date): Promise<{ startAt: Date; endAt: Date }> {
+  const { a, job } = bill;
   // Nothing is billed before the detail's scheduled end, late-cancel pay included.
   if (lateCancel) {
     if (now.getTime() < job.endAt.getTime()) throw violation("not_ended", lateCancelBillableText(job.endAt));
@@ -80,14 +112,10 @@ async function billedTimes(tx: Tx, job: Job, input: BillInput, lateCancel: boole
   if (await isJobLocked(tx, job.id)) {
     throw violation("locked", "This detail is locked while the vendor is on payment hold");
   }
-  const { startAt, endAt } = input;
   if (now.getTime() < job.endAt.getTime()) throw violation("not_ended", "You can bill after the detail ends.");
-  // The repeated hour has two meanings; refuse it rather than bill the wrong one.
-  if (input.ambiguousTime) throw new ValidationError(AMBIGUOUS_TIME);
-  // A plain > is false for an invalid date too, so a bad time is refused as well.
-  const endsAfterStart = endAt.getTime() > startAt.getTime();
-  if (!endsAfterStart) throw new ValidationError("End must be after start");
-  if (endAt.getTime() > now.getTime()) throw new ValidationError("The end time cannot be in the future.");
+  const startAt = plainTime(input.startAt, input.ambiguousTime?.start, a.plannedStartAt ?? job.startAt);
+  const endAt = plainTime(input.endAt, input.ambiguousTime?.end, a.plannedEndAt ?? job.endAt);
+  assertWorkedTimes(job, { startAt, endAt }, now);
   return { startAt, endAt };
 }
 
@@ -139,11 +167,24 @@ async function forcedReviewReasons(
   bill: { a: Assignment; job: Job; lateCancel: boolean; startAt: Date; endAt: Date },
   settings: AgencySettings,
 ): Promise<string[]> {
+  const [returned] = await tx.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.assignmentId, bill.a.id), eq(invoices.status, "returned")));
+  const rebill = returned ? ["Billed again after it was sent back."] : [];
+  if (bill.lateCancel) return rebill;
+  return [...rebill, ...(await workedTimeReasons(tx, bill, settings))];
+}
+
+/**
+ * Worked times that need a coordinator's look: more than the agency's allowance past the scheduled (or flexible)
+ * times, or overlapping another detail the person billed as worked. Billing holds them for review; an invoice edit
+ * reports them.
+ */
+export async function workedTimeReasons(
+  tx: Tx,
+  bill: { a: Pick<Assignment, "id" | "userId">; job: Pick<Job, "startAt" | "endAt" | "flexEarliestStartAt" | "flexLatestEndAt">; startAt: Date; endAt: Date },
+  settings: Pick<AgencySettings, "billedHoursAllowanceMinutes">,
+): Promise<string[]> {
   const { a, job, startAt, endAt } = bill;
   const reasons: string[] = [];
-  const [returned] = await tx.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.assignmentId, a.id), eq(invoices.status, "returned")));
-  if (returned) reasons.push("Billed again after it was sent back.");
-  if (bill.lateCancel) return reasons;
   const allowance = settings.billedHoursAllowanceMinutes * 60_000;
   const earliest = (job.flexEarliestStartAt ?? job.startAt).getTime() - allowance;
   const latest = (job.flexLatestEndAt ?? job.endAt).getTime() + allowance;
@@ -397,7 +438,7 @@ export async function billAssignment(
 
   assertBillableStatus(a);
   const lateCancel = a.status === "late_canceled";
-  const { startAt, endAt } = await billedTimes(tx, job, input, lateCancel, now);
+  const { startAt, endAt } = await billedTimes(tx, { a, job }, input, lateCancel, now);
 
   const planned = { startAt: a.plannedStartAt ?? job.startAt, endAt: a.plannedEndAt ?? job.endAt };
   const changed = !lateCancel && hoursChanged(planned, { startAt, endAt });

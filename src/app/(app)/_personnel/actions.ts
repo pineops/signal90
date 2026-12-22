@@ -195,8 +195,9 @@ export async function billAction(input: {
       changeReason: input.reason,
       attachW9: input.attachW9,
       paidOnSpot: input.paidOnSpot ?? undefined,
-      // Refused for a worked detail only: a late cancellation bills the job's own times, which the form cannot change.
-      ambiguousTime: localInputAmbiguous(input.start) || localInputAmbiguous(input.end),
+      // Refused for a worked detail unless it reads as the planned time (the form prefills it). A late cancellation bills
+      // the job's own times, which the form cannot change.
+      ambiguousTime: { start: localInputAmbiguous(input.start), end: localInputAmbiguous(input.end) },
       w9Confirmed: input.w9Confirmed === true,
     });
     return { ok: true, message: billMessage(delivery, invoice.status) };
