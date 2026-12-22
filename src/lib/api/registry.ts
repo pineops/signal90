@@ -194,6 +194,7 @@ export const routes = define({
   "GET /openapi.json": { tag: "API", summary: "This OpenAPI document", description: "Needs sign-in or an API key, like every other route.", response: anything("OpenAPI 3.1 document.") },
   "GET /data/{entity}": {
     can: "data.readAll",
+    ownPages: true,
     tag: "Data",
     summary: "Read every record of a table",
     description:
@@ -209,6 +210,7 @@ export const routes = define({
   },
   "GET /export": {
     can: "data.readAll",
+    ownPages: true,
     tag: "Data",
     summary: "Export every table as a zip",
     description: "Admins and API keys with read scope. A zip with one JSON or CSV file per table, streamed. W-9 and other files are listed by id in the files table, not included.",
@@ -361,6 +363,7 @@ export const routes = define({
   "GET /files/{id}": {
     tag: "Files",
     summary: "Open a stored file",
+    ownPages: true,
     description: "Coordinators and admins: a file Management, Files lists (never a W-9 or the agency logo in use). PDFs and PNG, JPEG, GIF or WebP images are shown inline; any other type downloads.",
     hideForbidden: true,
     response: file("application/octet-stream", "The file."),
@@ -496,6 +499,7 @@ export const routes = define({
   "GET /me/w9": {
     tag: "Profile",
     summary: "Download or view your W-9",
+    ownPages: true,
     description: "Your latest W-9, or one from your history by its id (`w9`). With `inline=1` it answers inline for the in-page viewer: no-store, nosniff and a sandboxing content security policy without scripts. Every read is audited. API keys need the w9 scope.",
     w9: true,
     hideForbidden: true,
@@ -547,6 +551,7 @@ export const routes = define({
   "GET /messages/{id}/acknowledgements": {
     tag: "Messages",
     summary: "Who acknowledged a message",
+    ownPages: true,
     description: "Coordinators and admins. `format=csv` downloads the list.",
     query: z.object({ format: z.enum(["json", "csv"]).optional() }).loose(),
     response: anything("Acknowledged N of M, with each person."),
@@ -607,7 +612,7 @@ export const routes = define({
   "POST /reports/saved/{id}/run": { tag: "Reports", summary: "Run a saved report", readOnly: true, body: period.optional(), response: anything("The report rows and totals.") },
   "POST /reports/saved/{id}/export": { tag: "Reports", summary: "Export a saved report", readOnly: true, body: period.extend({ format: z.enum(["csv", "pdf"]) }), response: file("text/csv", "CSV or PDF.") },
   "GET /reports/tax/{year}": { tag: "Reports", summary: "Payment summary for a tax year", query: z.object({ userId: text.optional() }).loose(), response: anything("The summary.") },
-  "GET /reports/tax/{year}/export": { tag: "Reports", summary: "Export a tax year summary", query: z.object({ userId: text.optional(), format: z.enum(["csv", "pdf"]) }).loose(), response: file("text/csv", "CSV or PDF.") },
+  "GET /reports/tax/{year}/export": { tag: "Reports", summary: "Export a tax year summary", ownPages: true, query: z.object({ userId: text.optional(), format: z.enum(["csv", "pdf"]) }).loose(), response: file("text/csv", "CSV or PDF.") },
 
   // Users
   "GET /users": { tag: "Users", summary: "Users", response: list("A user.") },
@@ -702,6 +707,7 @@ export const routes = define({
   "GET /users/{id}/w9": {
     tag: "Users",
     summary: "Download or view a person's W-9",
+    ownPages: true,
     description: "The owner, coordinators and admins. The latest W-9, or one from the person's history by its id (`w9`). With `inline=1` it answers inline for the in-page viewer: no-store, nosniff and a sandboxing content security policy without scripts. Every read and view is audited. API keys need the w9 scope.",
     w9: true,
     hideForbidden: true,
