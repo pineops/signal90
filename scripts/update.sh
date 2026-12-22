@@ -20,8 +20,8 @@
 # Before changing any file it backs up the database and files with scripts/backup.sh (as root, through sudo when
 # needed), as <backup folder>/pre-update-<date>-<time>.tar.age, and stops if that fails. It keeps the old release's
 # files as var/previous-release.tar.gz (with its checksum) and writes var/last-update, so scripts/revert.sh can put the
-# old version and that backup back. When the last update did not finish, its saved release stays, and so does its
-# backup when it migrated the database; when it did not, the database is backed up again.
+# old version and that backup back. When the last update did not finish, its backup and saved release stay: they are
+# still the state before it. A fresh backup is taken as well, so what was entered since is kept in a file too.
 #
 # Everything runs inside main, which bash reads whole before it starts: the update may replace this file.
 set -euo pipefail
@@ -347,14 +347,15 @@ write_record() {
   mv -f "$file.new" "$file"
 }
 
-# Backs up the database and files with scripts/backup.sh, as root, to <out>/pre-update-<date>-<time>.tar.age, and sets
-# the caller's `backup` to that path. A failed backup stops the update before anything else changes.
+# Backs up the database and files with scripts/backup.sh, as root, to <out>/<prefix>-<date>-<time>.tar.age (prefix
+# pre-update unless given), and sets the caller's `backup` to that path. A failed backup stops the update before anything
+# else changes.
 backup_before_update() {
-  local dir=$1 out=$2 key=$3 stamp ok=1
+  local dir=$1 out=$2 key=$3 prefix=${4:-pre-update} stamp ok=1
   stamp=$(date +%Y-%m-%d-%H%M%S)
   local -a args=(--install "$dir" --out "$out")
   [[ -n "$key" ]] && args+=(--key "$key")
-  args+=(--name "pre-update-$stamp")
+  args+=(--name "$prefix-$stamp")
   echo "Backing up the database and files first (scripts/backup.sh)."
   if [[ $EUID -eq 0 ]]; then
     bash "$dir/scripts/backup.sh" "${args[@]}" || ok=0
@@ -362,17 +363,7 @@ backup_before_update() {
     sudo bash "$dir/scripts/backup.sh" "${args[@]}" || ok=0
   fi
   [[ $ok -eq 1 ]] || die "the backup failed, so the update stopped; nothing was changed. Fix the backup, or run again with --no-backup to update without one"
-  backup="$out/pre-update-$stamp.tar.age"
-}
-
-# Whether the database holds exactly the migrations of the release saved in <archive>: the update that did not finish
-# never migrated it. A count it cannot read (the database down, no migrations table) counts as migrated.
-database_unmigrated() {
-  local dir=$1 archive=$2 saved applied
-  saved=$(tar -tzf "$archive" 2>/dev/null | grep -cE '(^|/)src/db/migrations/[^/]+\.sql$' || true)
-  applied=$(cd "$dir" && docker compose exec -T postgres psql -U extra_duty_owner -d extra_duty -tAc \
-    'select count(*) from drizzle.__drizzle_migrations' 2>/dev/null | tr -d '[:space:]' || true)
-  [[ "$saved" =~ ^[0-9]+$ && "$applied" =~ ^[0-9]+$ && "$saved" -gt 0 && "$saved" == "$applied" ]]
+  backup="$out/$prefix-$stamp.tar.age"
 }
 
 # Copies one file over its place in the install in one step (written beside it, then renamed).
@@ -656,27 +647,22 @@ main() {
   fi
 
   # The backup and the old release's files come before any file changes, so scripts/revert.sh can undo the update.
-  # After an update that did not finish, the install is part way to the new release, so the files saved before that
-  # one stay the ones to go back to. So does its backup when that update migrated the database; when it did not, the
-  # database still matches the old release, so a fresh backup is taken and kept instead, and a revert does not lose
-  # what was entered since the first attempt (owner decision 2026-12-21).
+  # After an update that did not finish, the install is part way to the new release (its data may be too), so the
+  # backup and files saved before that one stay the ones to go back to. A fresh backup is taken as well and only named,
+  # so what was entered since the first attempt is kept in a file too (owner decision 2026-12-21).
   local record="$dir/var/last-update" archive="$dir/var/previous-release.tar.gz" to_version backup=none
   to_version=$(package_version "$RELEASE")
   mkdir -p "$dir/var"
   # Only root may read what var/ holds: the saved release and the record of the backup (owner decision 2026-12-21).
   chmod 700 "$dir/var"
   if [[ -f "$record" && -f "$archive" ]] && grep -qx 'status=started' "$record"; then
-    local started
-    backup=$(record_field "$record" backup)
-    started=$(record_field "$record" date)
-    if [[ $no_backup -eq 0 ]] && database_unmigrated "$dir" "$archive"; then
-      echo "The last update did not finish, but it did not change the database, so it is backed up again: scripts/revert.sh puts back this backup and the release before the update."
-      backup_before_update "$dir" "$backup_out" "$backup_key"
-      started=$(date +%Y-%m-%dT%H:%M:%S%z)
-    else
-      echo "The last update did not finish: its backup and the release before it stay the ones scripts/revert.sh puts back."
+    echo "The last update did not finish: its backup and the release before it stay the ones scripts/revert.sh puts back."
+    if [[ $no_backup -eq 0 ]]; then
+      backup_before_update "$dir" "$backup_out" "$backup_key" pre-update-retry
+      echo "Also backed up as it is now, to $backup: what was entered since the last update started is in that file, not in the one scripts/revert.sh puts back."
     fi
-    write_record "$record" "$started" "$(record_field "$record" from_version)" "$to_version" "$backup" started
+    write_record "$record" "$(record_field "$record" date)" "$(record_field "$record" from_version)" "$to_version" \
+      "$(record_field "$record" backup)" started
   else
     if [[ $no_backup -eq 1 ]]; then
       echo "Not backing up first (--no-backup). scripts/revert.sh cannot undo this update."
