@@ -104,10 +104,11 @@ export async function assignPerson(
   assertCan(actor, "assignment.assign", { vendorId: await positionVendorId(tx, jobPositionId) });
   const now = opts.now ?? new Date();
   const override = opts.overrideReason?.trim() || undefined;
-  // No override reaches past the role: a vendor login or an admin never works a detail.
+  const mayReplace = await offeredSpotGuard(actor, tx, jobPositionId, userId, opts.replace?.giverId);
+  // No override reaches past the role: a vendor login or an admin never works a detail. Read under the person lock the
+  // guard took, which a role change takes too.
   const [target] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId));
   if (target && (target.role === "vendor" || target.role === "admin")) throw new RuleViolation([NOT_A_WORKER], NOT_A_WORKER.message);
-  const mayReplace = await offeredSpotGuard(actor, tx, jobPositionId, userId, opts.replace?.giverId);
   const { position, job } = await loadLocked(tx, jobPositionId);
   const settings = await getSettings(tx);
   await settlePending(tx, job, settings, now);
