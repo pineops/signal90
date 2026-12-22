@@ -92,7 +92,7 @@ function json(status: number, body: unknown, headers: HeadersInit = {}): Respons
 
 /**
  * The response for a thrown error: domain errors map to their status (RuleViolation is 409 with its checks),
- * database refusals to 400 (a busy row or a deadlock to 409), a rate-limited key to 429. With `hideForbidden` (file routes) a forbidden read answers
+ * database refusals to 400 (a busy row or a deadlock to 409), a rate-limited key to 429. With `hideForbidden` (files and records named by id) a forbidden read answers
  * 404 so ids cannot be probed. Anything else is logged here without the query's values (Next would log the whole
  * error) and answered with a plain 500; Next's own control-flow errors are rethrown.
  */
@@ -106,7 +106,8 @@ export function errorResponse(e: unknown, opts: { hideForbidden?: boolean; route
   }
   let status = STATUS[err.code] ?? 400;
   if (status === 403 && opts.hideForbidden && !(err instanceof KeyScopeError)) status = 404;
-  if (status === 404) return json(404, { error: { code: "not_found", message: err instanceof NotFoundError ? err.message : "Not found." } });
+  // Where a forbidden read is hidden, every 404 says the same words, so the message cannot tell the two apart either.
+  if (status === 404) return json(404, { error: { code: "not_found", message: err instanceof NotFoundError && !opts.hideForbidden ? err.message : "Not found." } });
   const body: { code: string; message: string; checks?: unknown; fields?: unknown } = { code: err.code, message: err.message };
   if (err instanceof RuleViolation) {
     body.checks = err.checks;

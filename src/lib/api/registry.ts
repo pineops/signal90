@@ -31,7 +31,7 @@ export type RouteDef = {
   readOnly?: true;
   /** A W-9 file: an API key also needs the w9 scope. */
   w9?: true;
-  /** A file read: someone else's file answers 404, not 403, so ids cannot be probed. */
+  /** A file read, or a record named by id: someone else's answers 404, not 403, so ids cannot be probed. */
   hideForbidden?: true;
   /** `{id}` may also be a detail number (`9`), which the route resolves itself. */
   detailNumber?: true;
@@ -384,6 +384,7 @@ export const routes = define({
   "POST /assignments/{id}/bill": {
     tag: "Billing",
     summary: "Bill a worked detail",
+    hideForbidden: true,
     body: z.object({ startAt: text, endAt: text, changeReason: text.optional(), attachW9: z.boolean().optional(), paidOnSpot: z.object({ methodId: text, reference: text.optional() }).optional() }),
     response: record("The invoice."),
   },
@@ -401,9 +402,9 @@ export const routes = define({
     response: file("text/csv", "The list."),
   },
   "POST /billing/invoices/{id}/close": { tag: "Billing", summary: "Close an invoice as paid or written off", body: z.object({ outcome: z.enum(["paid", "written_off"]), reason: text.optional() }), response: record("The invoice.") },
-  "POST /billing/invoices/{id}/mark-paid": { tag: "Billing", summary: "The deputy marks an invoice paid", body: payment, response: record("The invoice.") },
-  "POST /billing/invoices/{id}/vendor-mark-paid": { tag: "Billing", summary: "The vendor marks an invoice paid", body: payment, response: record("The invoice.") },
-  "GET /billing/invoices/{id}/timeline": { tag: "Billing", summary: "An invoice's timeline", response: anything("The invoice's events, oldest first (a vendor sees only the events shown to vendors).") },
+  "POST /billing/invoices/{id}/mark-paid": { tag: "Billing", summary: "The deputy marks an invoice paid", hideForbidden: true, body: payment, response: record("The invoice.") },
+  "POST /billing/invoices/{id}/vendor-mark-paid": { tag: "Billing", summary: "The vendor marks an invoice paid", hideForbidden: true, body: payment, response: record("The invoice.") },
+  "GET /billing/invoices/{id}/timeline": { tag: "Billing", summary: "An invoice's timeline", hideForbidden: true, response: anything("The invoice's events, oldest first (a vendor sees only the events shown to vendors).") },
   "GET /invoices/review": { tag: "Billing", summary: "Invoices waiting for review", response: list("An invoice.") },
   "POST /invoices/{id}/approve": {
     tag: "Billing",
@@ -797,13 +798,13 @@ export const routes = define({
   },
   "GET /vendors/{id}/locations": { tag: "Vendors", summary: "A vendor's locations", query: z.object({ includeInactive: bool.optional() }).loose(), response: list("A location.") },
   "POST /vendors/{id}/locations": { tag: "Vendors", summary: "Add a location", body: locationCreate, response: record("The location."), status: 201 },
-  "PATCH /vendors/{id}/locations/{locationId}": { tag: "Vendors", summary: "Change a location", body: locationBody, response: record("The location.") },
-  "PUT /vendors/{id}/locations/{locationId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a location", body: z.object({ active: z.boolean() }), response: record("The location.") },
+  "PATCH /vendors/{id}/locations/{locationId}": { tag: "Vendors", summary: "Change a location", hideForbidden: true, body: locationBody, response: record("The location.") },
+  "PUT /vendors/{id}/locations/{locationId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a location", hideForbidden: true, body: z.object({ active: z.boolean() }), response: record("The location.") },
   "PUT /vendors/{id}/locations/{locationId}/pin": { tag: "Vendors", summary: "Place a location's map pin", body: z.object({ lat: z.number(), lng: z.number() }), response: record("The location.") },
   "GET /vendors/{id}/contacts": { tag: "Vendors", summary: "A vendor's site contacts", description: "The people deputies ask for on site, offered on the detail forms. Active ones by name, unless `includeInactive`.", query: z.object({ includeInactive: bool.optional() }).loose(), response: list("A site contact.") },
   "POST /vendors/{id}/contacts": { tag: "Vendors", summary: "Add a site contact", description: "Coordinators, admins and the vendor's own users. Name and a 10-digit US phone are required; email and notes are optional.", body: vendorContactCreate, response: record("The site contact."), status: 201 },
-  "PATCH /vendors/{id}/contacts/{contactId}": { tag: "Vendors", summary: "Change a site contact", body: vendorContactCreate.partial(), response: record("The site contact.") },
-  "PUT /vendors/{id}/contacts/{contactId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a site contact", description: "Site contacts are never deleted; a deactivated one is no longer offered on new details.", body: z.object({ active: z.boolean() }), response: record("The site contact.") },
+  "PATCH /vendors/{id}/contacts/{contactId}": { tag: "Vendors", summary: "Change a site contact", hideForbidden: true, body: vendorContactCreate.partial(), response: record("The site contact.") },
+  "PUT /vendors/{id}/contacts/{contactId}/active": { tag: "Vendors", summary: "Deactivate or reactivate a site contact", hideForbidden: true, description: "Site contacts are never deleted; a deactivated one is no longer offered on new details.", body: z.object({ active: z.boolean() }), response: record("The site contact.") },
   "POST /vendors/{id}/logins": { tag: "Vendors", summary: "Add a vendor login", body: z.object({ email: text, name: text }), response: record("The user."), status: 201 },
   "POST /vendors/{id}/payment-hold": { tag: "Vendors", summary: "Place a payment hold", body: z.object({ reason: text }), response: record("The vendor.") },
   "DELETE /vendors/{id}/payment-hold": { tag: "Vendors", summary: "Resolve a payment hold", body: z.object({ outcome: z.enum(["fix_coming", "handled"]), note: text.optional() }), response: record("The vendor.") },
