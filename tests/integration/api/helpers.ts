@@ -35,17 +35,17 @@ export function call(handler: Handler, path: string, init: RequestInit & { param
 
 export const bearer = (token: string): HeadersInit => ({ authorization: `Bearer ${token}` });
 
-/** A live sign-in session for the user, as the native app would hold it. */
+/** A session token signed as the session cookie holds it: `token.signature`. */
+export const signedToken = (token: string): string => `${token}.${createHmac("sha256", process.env.BETTER_AUTH_SECRET!).update(token).digest("base64")}`;
+
+/** A live sign-in session for the user, as the native app would hold it: the signed token, sent as a bearer token. */
 export async function sessionToken(db: Db, userId: string, expiresAt = new Date(Date.now() + 3_600_000)): Promise<string> {
   const token = randomBytes(24).toString("base64url");
   await db.insert(sessions).values({ token, userId, expiresAt });
-  return token;
+  return signedToken(token);
 }
 
 /** The browser's signed session cookie for the user, as a Cookie header value (a live session, like a sign-in). */
 export async function sessionCookie(db: Db, userId: string): Promise<string> {
-  const token = await sessionToken(db, userId);
-  const signature = createHmac("sha256", process.env.BETTER_AUTH_SECRET!).update(token).digest("base64");
-  const value = `${token}.${signature}`;
-  return `better-auth.session_token=${encodeURIComponent(value)}`;
+  return `better-auth.session_token=${encodeURIComponent(await sessionToken(db, userId))}`;
 }

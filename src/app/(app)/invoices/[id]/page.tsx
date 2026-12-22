@@ -118,9 +118,12 @@ export default async function InvoicePage({ params }: Readonly<Props>) {
   const { id: ref } = await params;
   if (actor.role === "vendor") redirect("/vendor/invoices");
   // The address is the invoice number (/invoices/ED-000004). An old id address moves to it; either way the invoice
-  // shows only to someone who may see it.
+  // shows only to someone who may see it. Someone else's id gets the missing page too, not a move that tells its number.
   if (UUID.test(ref)) {
-    const path = await withTx((tx) => invoiceHrefById(tx, ref).catch((e: unknown) => (e instanceof NotFoundError ? null : Promise.reject(e))));
+    const path = await withTx(async (tx) => {
+      if (!isStaff(actor.role) && (await myInvoices(actor, tx, new Date(), ref)).length === 0) return null;
+      return invoiceHrefById(tx, ref).catch((e: unknown) => (e instanceof NotFoundError ? null : Promise.reject(e)));
+    });
     if (!path) notFound();
     redirect(path);
   }

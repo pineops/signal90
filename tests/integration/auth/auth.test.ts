@@ -26,6 +26,7 @@ import SignInPage from "@/app/(auth)/sign-in/page";
 import { TwoFactorForm } from "@/app/(auth)/two-factor/two-factor-form";
 import { GET as listJobsRoute } from "@/app/api/v1/jobs/route";
 import { byText } from "@/lib/sort";
+import { signedToken } from "../api/helpers";
 
 const BASE = process.env.BETTER_AUTH_URL!;
 const PASSWORD = randomBytes(18).toString("base64url");
@@ -409,6 +410,36 @@ describe("authentication", () => {
       );
       expect(res.status).toBe(404);
       expect((await passwordStep(auth, email, PASSWORD)).response.twoFactorRedirect).toBe(true);
+    });
+
+    test("verify-password is not reachable, even signed in, so a session cannot be used to guess the password", async () => {
+      const email = "verify-pw@example.test";
+      await makeUser(email);
+      const jar = await fullSignIn(email);
+      const res = await auth.handler(
+        new Request(`${BASE}/api/auth/verify-password`, {
+          method: "POST",
+          headers: jar.headers({ "content-type": "application/json", origin: BASE, "x-forwarded-for": "10.9.9.6" }),
+          body: JSON.stringify({ password: "not the password" }),
+        }),
+      );
+      expect(res.status).toBe(404);
+    });
+
+    test("a page's script cannot read session tokens: the session reply leaves the token out, and the session list is off", async () => {
+      const email = "no-token@example.test";
+      await makeUser(email);
+      const jar = await fullSignIn(email);
+      const headers = jar.headers({ origin: BASE, "x-forwarded-for": "10.9.9.7" });
+      const res = await auth.handler(new Request(`${BASE}/api/auth/get-session`, { headers }));
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { session: Record<string, unknown>; user: { email: string } };
+      expect(body.user.email).toBe(email);
+      expect(body.session.id).toEqual(expect.any(String));
+      expect(body.session).not.toHaveProperty("token");
+      expect((await auth.handler(new Request(`${BASE}/api/auth/list-sessions`, { headers }))).status).toBe(404);
+      // The server's own reads of the session still work.
+      expect((await auth.api.getSession({ headers }))?.user.email).toBe(email);
     });
 
     test("no page mentions an authenticator app, TOTP, QR codes or backup codes", async () => {
@@ -1195,7 +1226,7 @@ describe("authentication", () => {
       const { response } = await passwordStep(authWith(codes({ personnel: false })), email, PASSWORD);
       expect(response.twoFactorRedirect).toBeUndefined();
       const [s] = await get().db.select().from(sessions).where(eq(sessions.userId, id));
-      const ok = await listJobsRoute(new Request("http://localhost/api/v1/jobs", { headers: { authorization: `Bearer ${s.token}` } }), { params: Promise.resolve({}) });
+      const ok = await listJobsRoute(new Request("http://localhost/api/v1/jobs", { headers: { authorization: `Bearer ${signedToken(s.token)}` } }), { params: Promise.resolve({}) });
       expect(ok.status).toBe(200);
       // With the switch on, the password alone gives no session to send as a bearer token.
       const adminEmail = "codes-bearer-on@example.test";
@@ -1238,7 +1269,11 @@ describe("authentication", () => {
       await auth.api.sendTwoFactorOTP({ headers: jar.headers(), body: {} });
       await verify(auth, jar, codeFrom(lastMailTo("bearer-2fa@example.test")));
       const [s] = await db.select().from(sessions).where(eq(sessions.userId, id));
-      const ok = await listJobsRoute(new Request("http://localhost/api/v1/jobs", { headers: { authorization: `Bearer ${s.token}` } }), { params: Promise.resolve({}) });
+      // The token alone is refused; only the signed value the session cookie holds works (audit 2026-12-21).
+      const bare = await listJobsRoute(new Request("http://localhost/api/v1/jobs", { headers: { authorization: `Bearer ${s.token}` } }), { params: Promise.resolve({}) });
+      expect(bare.status).toBe(401);
+      const signed = jar.headers().get("cookie")!.split("; ").find((c) => c.includes("session_token="))!;
+      const ok = await listJobsRoute(new Request("http://localhost/api/v1/jobs", { headers: { authorization: `Bearer ${signed.slice(signed.indexOf("=") + 1)}` } }), { params: Promise.resolve({}) });
       expect(ok.status).toBe(200);
     });
   });

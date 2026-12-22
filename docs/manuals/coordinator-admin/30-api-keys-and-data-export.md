@@ -9,11 +9,13 @@ Keys let other systems, such as payroll, read and change Signal 90 data through 
    ![API access](../images/coordinator-admin/30-api-keys-and-data-export-1-desktop.webp)
 
 4. **Keys** lists each key with its last use. When a key is no longer needed, choose **Revoke**, then confirm with **Revoke** and the key's name. Systems using it stop at once.
-5. **API reference** lists every route. **Download the OpenAPI document** for developers. A detail can be read by its number as well as its id, for example `GET /api/v1/jobs/9`.
+5. **API reference** lists every route. **Download the OpenAPI document** for developers. Other systems read it with an API key; it is not open to anyone signed out. A detail can be read by its number as well as its id, for example `GET /api/v1/jobs/9`.
 
 ## Data export
 
 The full export is `GET /api/v1/export?format=json` (or `csv`) with an admin key. It includes every table except passwords and security tokens. Single tables are at `GET /api/v1/data/{table}`.
+
+Use CSV to open the data in a spreadsheet and JSON to move it to another system. The CSV guards against spreadsheet formulas by putting a `'` before a value that starts with `=`, `+`, `-` (except a plain negative number), `@` or a tab, so it does not keep every value exactly. JSON keeps every value as stored.
 
 ## Before you turn off an admin
 

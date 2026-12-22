@@ -88,13 +88,13 @@ export function openApiDocument(): Json {
       title: "Signal 90 API",
       version: "1",
       description:
-        "The REST API behind Signal 90 · Extra Duty. Authenticate with an API key (`Authorization: Bearer ed_live_...`, made by an admin), a session token as a bearer token, or the session cookie. Read scope allows GET; write scope allows every method and follows the same rules and audit as the app; w9 scope adds W-9 downloads. Answers are `{ data }` on success and `{ error: { code, message } }` on failure. Date-only inputs (YYYY-MM-DD) are days in the agency time zone (set under Admin).",
+        "The REST API behind Signal 90 · Extra Duty. Authenticate with an API key (`Authorization: Bearer ed_live_...`, made by an admin), a signed session token as a bearer token (the session cookie's whole value, `token.signature`), or the session cookie. Read scope allows GET; write scope allows every method and follows the same rules and audit as the app; w9 scope adds W-9 downloads. Answers are `{ data }` on success and `{ error: { code, message } }` on failure. Date-only inputs (YYYY-MM-DD) are days in the agency time zone (set under Admin).",
     },
     servers: [{ url: "/" }],
     security: [{ bearer: [] }, { cookie: [] }],
     components: {
       securitySchemes: {
-        bearer: { type: "http", scheme: "bearer", description: "An API key (ed_live_...) or a session token." },
+        bearer: { type: "http", scheme: "bearer", description: "An API key (ed_live_...) or a signed session token (`token.signature`, as the session cookie holds it)." },
         cookie: { type: "apiKey", in: "cookie", name: "better-auth.session_token" },
       },
       schemas: { Error: ERROR },
