@@ -312,6 +312,17 @@ describe("invoice review", () => {
     expect(r.invoice.minutes).toBe(360);
   });
 
+  test("a re-bill clears who asked for the W-9 on the earlier approval", async () => {
+    const { inv, a, job, person } = await held();
+    await get().db.update(invoices).set({ attachW9: true, w9RequestedBy: fx.coord.userId }).where(eq(invoices.id, inv.id));
+    await get().db.transaction((tx) => sendBackInvoice(fx.coord, tx, inv.id));
+    const r = await get().db.transaction((tx) =>
+      billAssignment(person, tx, a.id, { startAt: job.startAt, endAt: job.endAt, attachW9: false }, AFTER),
+    );
+    expect(r.invoice.attachW9).toBe(false);
+    expect(r.invoice.w9RequestedBy).toBeNull();
+  });
+
   test("paid, written off and returned invoices cannot be edited", async () => {
     for (const status of ["paid", "written_off", "returned"] as const) {
       const { inv } = await held();

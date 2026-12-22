@@ -200,6 +200,8 @@ function billFields(input: BillInput, lateCancel: boolean, send: boolean, now: D
     deputyPaidAt: spot ? now : null,
     deputyMethodId: spot ? spot.methodId : null,
     deputyReference: spot?.reference?.trim() || null,
+    // A W-9 a coordinator attached on an earlier approval was read as them; one attached on this bill is the person's.
+    w9RequestedBy: null,
     // A vendor's paid mark was for the invoice it saw; a re-bill is a new amount the vendor has not paid yet.
     ...NO_VENDOR_PAID,
   };
