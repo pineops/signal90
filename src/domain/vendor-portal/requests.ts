@@ -21,6 +21,7 @@ import { uploadFile } from "../files/files";
 import { storeDeputyDocument, type DeputyDocumentInput } from "../jobs/attachments";
 import { createJobsOnDates } from "../jobs/copy";
 import {
+  assertDetailText,
   jobFieldsFor,
   cancelJob,
   cancelJobUnchecked,
@@ -461,6 +462,11 @@ export async function vendorEditJob(actor: Actor, tx: Tx, jobId: string, patch: 
   const clean: VendorEditPatch = { ...patch, positions: patch.positions && vendorActor ? await requestablePositions(tx, patch.positions) : patch.positions };
   const changes = await classify(tx, job, clean);
   if (changes.length === 0) return { applied: true, job: jobFieldsFor(actor, job) };
+  // Checked here too, as a change that waits for approval is stored before it reaches the detail.
+  assertDetailText({
+    description: text(clean.description) === job.description ? undefined : clean.description,
+    notes: text(clean.notes) === job.notes ? undefined : clean.notes,
+  });
 
   if (job.state === "requested") return editRequest(actor, tx, job, clean, changes, now);
 

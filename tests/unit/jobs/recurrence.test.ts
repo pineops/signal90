@@ -102,6 +102,17 @@ describe("previewBulk", () => {
     expect(hm(out[1].endAt)).toEqual([4, 3, 9, 0]);
     expect(() => previewBulk(input, ["2027-04-01"], { "2027-04-01": { startTime: "9am" } }, settings)).toThrow(ValidationError);
   });
+
+  // AUD-DET-P2-4: the refusal names the date and why, so the form shows it on that date's row to remove or retime.
+  it("a time in the spring-forward hour is refused naming the date; other times that night are kept", () => {
+    const input = { startAt: agencyInstant(2027, 3, 1, 2, 30), endAt: agencyInstant(2027, 3, 1, 3, 30) };
+    expect(() => previewBulk(input, ["2027-03-13", "2027-03-14"], undefined, settings)).toThrow(
+      "2027-03-14: The clocks move forward an hour that night, so this time does not exist. Remove this date or change its times.",
+    );
+    const [p] = previewBulk(input, ["2027-03-14"], { "2027-03-14": { startTime: "03:00", endTime: "04:00" } }, settings);
+    expect(hm(p.startAt)).toEqual([3, 14, 3, 0]);
+    expect(previewBulk(input, ["2027-03-13"], undefined, settings)).toHaveLength(1);
+  });
 });
 
 describe("expandSelection (the date picker's wire)", () => {

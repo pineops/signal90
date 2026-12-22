@@ -61,6 +61,12 @@ function instantOn(date: string, h: number, m: number): Date {
   return agencyInstant(p.y, p.m, p.d, h, m);
 }
 
+/** True when the agency clock never shows `want` at `at`'s day, as in the spring-forward hour. */
+function skipped(at: Date, want: { h: number; m: number }): boolean {
+  const p = agencyDateParts(at);
+  return p.hour !== want.h || p.minute !== want.m;
+}
+
 function assertWeekdays(w: number[]): void {
   if (w.length === 0 || w.some((n) => !Number.isInteger(n) || n < 0 || n > 6)) {
     throw new ValidationError("Weekdays must be numbers from 0 (Sunday) to 6 (Saturday).");
@@ -201,6 +207,9 @@ export function previewBulk(input: Pick<JobInput, "startAt" | "endAt">, dates: s
     const nextDay = en.h * 60 + en.m <= st.h * 60 + st.m;
     const startAt = instantOn(date, st.h, st.m);
     const endAt = instantOn(nextDay ? addDays(date, 1) : date, en.h, en.m);
+    // A time in the hour the clocks skip in spring does not exist: name the date so the form can show it on that
+    // date's row, where it can be removed or given other times.
+    if (skipped(startAt, st) || skipped(endAt, en)) throw new ValidationError(`${date}: The clocks move forward an hour that night, so this time does not exist. Remove this date or change its times.`);
     return { date, startAt, endAt, releaseAt: releaseAt(startAt, settings) };
   });
 }

@@ -239,6 +239,35 @@ describe("planned times follow a time edit", () => {
     expect(row.plannedStartAt).toEqual(at(15));
   });
 
+  // AUD-DET-02: a planned shift keeps the sign-up's length rule after the detail's length changes, on every edit path.
+  test("a flexible detail's new length is checked against each planned shift", async () => {
+    const f = await setupFixture(get().db, "pt4");
+    const a = await f.mkJob({ hours: [16, 20] });
+    const at = (h: number) => new Date(a.job.startAt.getTime() + (h - 16) * HOUR);
+    await get().db.update(jobs).set({ flexEarliestStartAt: at(14), flexLatestEndAt: at(22) }).where(eq(jobs.id, a.job.id));
+    const p = await f.person();
+    await f.run((tx) => signUp(p, tx, a.positionId, { warningVersion: 1, plannedStartAt: at(14), plannedEndAt: at(18) }));
+    const lengthCheck = (e: unknown) => (e as ScheduleConflictError).conflicts.map((c) => [c.check, c.message]);
+
+    // Shorter: the 4-hour shift is longer than a 3-hour detail.
+    const shorter = await f.run((tx) => updateJob(f.coord, tx, a.job.id, { endAt: at(19) }, "one")).catch((e: unknown) => e);
+    expect(shorter).toBeInstanceOf(ScheduleConflictError);
+    expect(lengthCheck(shorter)).toEqual([["schedule.window", expect.stringContaining("is longer than the detail")]]);
+    await expect(f.run((tx) => applyEdit(f.coord, tx, [a.job.id], { endTime: "19:00" }))).rejects.toBeInstanceOf(ScheduleConflictError);
+    const vendor = { ...(await makeUser(get().db, "vendor", "pt4-vendor@example.test")).actor, vendorId: f.vendorId };
+    await expect(f.run((tx) => updateJobUnchecked(vendor, tx, a.job.id, { endAt: at(19) }, "one"))).rejects.toBeInstanceOf(ScheduleConflictError);
+
+    // Longer: the shift becomes shorter than a detail that does not allow shorter shifts.
+    const longer = await f.run((tx) => updateJob(f.coord, tx, a.job.id, { endAt: at(21) }, "one")).catch((e: unknown) => e);
+    expect(lengthCheck(longer)).toEqual([["schedule.window", expect.stringContaining("does not allow a shorter shift")]]);
+    expect((await get().db.select().from(jobs).where(eq(jobs.id, a.job.id)))[0].endAt).toEqual(at(20));
+
+    // Allowing shorter shifts lets the longer detail save; turning them off again is refused.
+    await f.run((tx) => updateJob(f.coord, tx, a.job.id, { endAt: at(21), flex: { earliestStartAt: at(14), latestEndAt: at(22), allowShorter: true } }, "one"));
+    const off = await f.run((tx) => updateJob(f.coord, tx, a.job.id, { flex: { earliestStartAt: at(14), latestEndAt: at(22), allowShorter: false } }, "one")).catch((e: unknown) => e);
+    expect(off).toBeInstanceOf(ScheduleConflictError);
+  });
+
   test("turning a flexible detail into a fixed one moves each planned shift to the detail's times", async () => {
     const f = await setupFixture(get().db, "pt3");
     const a = await f.mkJob({ hours: [17, 21] });

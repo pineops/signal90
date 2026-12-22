@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { assignments, auditLog, jobs, spotOffers, notifications, seasons, vendorRestrictions } from "@/db/schema";
@@ -48,6 +48,17 @@ describe("coordinator assignment actions", () => {
     } finally {
       await get().db.update(seasons).set({ weekCapMinutes: null }).where(eq(seasons.id, season.id));
     }
+  });
+
+  // AUD-DET-P2-3: an override covers sign-up rules, never the role.
+  test("a vendor login or an admin is never assigned, even with an override reason", async () => {
+    const { job, positionId } = await f.mkJob();
+    const vendor = (await makeUser(get().db, "vendor", "co-vendor-login@example.test")).actor;
+    for (const who of [vendor, admin]) {
+      expect(await checks(assign(positionId, who.userId, { overrideReason: "Short staffed", notify: true }))).toEqual(["assignment.role"]);
+    }
+    expect(await get().db.select().from(assignments).where(eq(assignments.jobId, job.id))).toEqual([]);
+    expect(await get().db.select().from(notifications).where(inArray(notifications.userId, [vendor.userId, admin.userId]))).toEqual([]);
   });
 
   test("assignPerson ending an offer tells the offered backup", async () => {
