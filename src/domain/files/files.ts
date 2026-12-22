@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { files } from "@/db/schema";
+import { files, rateLimits } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { isStaff } from "@/domain/auth/roles";
@@ -80,9 +80,13 @@ export async function takeUpload(actor: Actor | "system", tx: Tx, nowMs = Date.n
   if (actor === "system" || isStaff(actor.role)) return;
   // Loaded here: rate-limits reaches this module again through the sign-in rules and settings.
   const { consumeRateLimit, UPLOAD_LIMIT } = await import("@/domain/auth/rate-limits");
-  const { allowed, retryAfter } = await consumeRateLimit(tx, `upload:${actor.userId}`, UPLOAD_LIMIT, nowMs, "sinceFirst");
+  const key = `upload:${actor.userId}`;
+  const { allowed } = await consumeRateLimit(tx, key, UPLOAD_LIMIT, nowMs, "sinceFirst");
   if (allowed) return;
-  const minutes = Math.ceil((retryAfter ?? 60) / 60);
+  // The wait is read again in its own statement: the refusal's own read can predate a window another upload started.
+  const [row] = await tx.select({ lastRequest: rateLimits.lastRequest }).from(rateLimits).where(eq(rateLimits.key, key));
+  const endsMs = (row ? Number(row.lastRequest) : nowMs) + UPLOAD_LIMIT.window * 1000;
+  const minutes = Math.max(1, Math.ceil((endsMs - nowMs) / 60_000));
   throw new ValidationError(`You have uploaded ${UPLOAD_LIMIT.max} files in the last hour. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`);
 }
 

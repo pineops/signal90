@@ -40,6 +40,7 @@ describe("hourly upload allowance for deputies and vendor logins (owner decision
     const deputy = await fx.person();
     const start = Date.now();
     await spend(deputy, 30, start);
+    await expect(get().db.transaction((tx) => takeUpload(deputy, tx, start + 10 * 60_000))).rejects.toThrow("Try again in 50 minutes.");
     const refused = get().db.transaction((tx) => takeUpload(deputy, tx, start + HOUR - 60_000));
     await expect(refused).rejects.toThrow(new ValidationError("You have uploaded 30 files in the last hour. Try again in 1 minute."));
     await expect(get().db.transaction((tx) => takeUpload(deputy, tx, start + HOUR))).resolves.toBeUndefined();
