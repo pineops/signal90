@@ -146,7 +146,7 @@ function BatchCard({ b, w9s, actor }: Readonly<{ b: VendorBatch; w9s: boolean; a
         vendorId={b.vendorId}
         vendorName={b.vendorName}
         due={b.due}
-        invoices={b.invoices.map((i) => ({ totalCents: i.totalCents, paid: i.paid, waiting: i.waiting, attachW9: i.attachW9, hasW9: i.hasW9 }))}
+        invoices={b.invoices.map((i) => ({ payeeUserId: i.payeeUserId, totalCents: i.totalCents, paid: i.paid, waiting: i.waiting, attachW9: i.attachW9, hasW9: i.hasW9 }))}
         hasWaiting={b.waiting.length > 0}
         missingW9={b.missingW9.map((m) => m.name)}
         askedMissing={askedMissing}
