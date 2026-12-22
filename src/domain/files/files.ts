@@ -3,6 +3,7 @@ import type { Tx } from "@/db/client";
 import { files } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
+import { isStaff } from "@/domain/auth/roles";
 import { NotFoundError, ValidationError } from "@/domain/errors";
 import { decryptFile, encryptFile, masterKeyFromEnv } from "@/lib/crypto/envelope";
 import { getStorage, type Storage } from "@/lib/storage";
@@ -68,6 +69,22 @@ export type UploadInput = {
   body: Buffer;
   ownerUserId?: string;
 };
+
+/**
+ * Takes one upload from a deputy's or vendor login's hourly allowance (UPLOAD_LIMIT), or refuses before anything is
+ * stored. Counted in the transaction, so an upload that is then refused or rolled back gives its place back. Office
+ * staff are not counted (they enter W-9s and documents for many people at once), nor are files the app stores itself
+ * (seeds, the logo copy).
+ */
+export async function takeUpload(actor: Actor | "system", tx: Tx, nowMs = Date.now()): Promise<void> {
+  if (actor === "system" || isStaff(actor.role)) return;
+  // Loaded here: rate-limits reaches this module again through the sign-in rules and settings.
+  const { consumeRateLimit, UPLOAD_LIMIT } = await import("@/domain/auth/rate-limits");
+  const { allowed, retryAfter } = await consumeRateLimit(tx, `upload:${actor.userId}`, UPLOAD_LIMIT, nowMs, "sinceFirst");
+  if (allowed) return;
+  const minutes = Math.ceil((retryAfter ?? 60) / 60);
+  throw new ValidationError(`You have uploaded ${UPLOAD_LIMIT.max} files in the last hour. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`);
+}
 
 /** A file written to storage whose row is not saved yet (putFile, then recordFile). */
 export type StoredObject = { storageKey: string; filename: string; contentType: string; size: number; encrypted: boolean; kind: FileKind; ownerUserId: string | null };
@@ -135,6 +152,7 @@ export async function storeFile(
   opts: { only?: Detected | readonly Detected[] } = {},
   storage: Storage = getStorage(),
 ): Promise<FileRow> {
+  await takeUpload(actor, tx);
   return recordFile(actor, tx, await putFile(input, { ...opts, beforeWrite: (key) => holdUpload(tx, key) }, storage));
 }
 

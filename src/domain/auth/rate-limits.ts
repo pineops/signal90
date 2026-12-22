@@ -23,12 +23,15 @@ export const IP_RATE_LIMITS = {
 /** The API key allowance's window, in seconds (api-keys.ts). */
 export const API_KEY_WINDOW_S = 60;
 
+/** Files a deputy or vendor login may upload in an hour, every kind and path together (files.ts takeUpload). */
+export const UPLOAD_LIMIT: RateLimitRule = { window: 3600, max: 30 };
+
 /**
  * The longest window any count in rate_limits runs for. Better Auth's own built-in rules (10 and 60 seconds in
  * 1.7.30, for paths the rules above do not name) are shorter than the reset request ceiling, so they are covered.
  */
 export const LONGEST_RATE_LIMIT_WINDOW_MS =
-  Math.max(IP_RATE_LIMIT_DEFAULT.window, ...Object.values(IP_RATE_LIMITS).map((r) => r.window), API_KEY_WINDOW_S) * 1000;
+  Math.max(IP_RATE_LIMIT_DEFAULT.window, ...Object.values(IP_RATE_LIMITS).map((r) => r.window), API_KEY_WINDOW_S, UPLOAD_LIMIT.window) * 1000;
 
 /**
  * How a per-IP ceiling's key (`<address>|<path>`, any path under /api/auth, a reset link's token included) is kept:

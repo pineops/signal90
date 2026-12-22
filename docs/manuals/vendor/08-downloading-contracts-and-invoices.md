@@ -9,4 +9,4 @@
 
 ## Documents for deputies
 
-Open the detail from **My details**. Under **Documents for deputies**, choose the **PDF file** (PDF only, up to 20 MB), give it a **Document name** if you like, and choose **Add document**. Every deputy who can open the detail sees it under **Documents**, before signing up too; they never see your contract. To take one off, choose **Remove** beside it.
+Open the detail from **My details**. Under **Documents for deputies**, choose the **PDF file** (PDF only, up to 20 MB), give it a **Document name** if you like, and choose **Add document**. Every deputy who can open the detail sees it under **Documents**, before signing up too; they never see your contract. To take one off, choose **Remove** beside it. You can upload up to 30 files an hour.

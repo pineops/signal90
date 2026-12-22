@@ -7,7 +7,7 @@ Some details need an operations plan. When you sign up as the **Incident Command
    ![A detail with an Incident Commander position](../images/deputy/20-ops-plans-1-phone.webp)
 
 2. Find the **Ops plan** card. It says the status and when it is due (72 hours before the start by default).
-3. Under **Ops plan file**, choose your plan. It must be a PDF, DOCX or DOC, up to 20 MB.
+3. Under **Ops plan file**, choose your plan. It must be a PDF, DOCX or DOC, up to 20 MB. You can upload up to 30 files an hour.
 4. Choose **Submit ops plan**. A reviewer agrees to it or denies it.
 5. If it is denied, you get an alert. Any notes from the reviewer show under the version as **Reviewer notes**. Fix the plan and upload it from the same card with **Submit new version**.
 

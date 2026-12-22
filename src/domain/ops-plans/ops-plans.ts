@@ -18,7 +18,7 @@ import { recordAudit } from "@/domain/audit/audit";
 import { assertCan, can } from "@/domain/auth/policy";
 import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
-import { putFile, readStoredFile, recordFile, type FileRow, type StoredObject } from "@/domain/files/files";
+import { putFile, readStoredFile, recordFile, takeUpload, type FileRow, type StoredObject } from "@/domain/files/files";
 import { holdUpload } from "@/domain/files/removals";
 import { audienceFor } from "@/domain/notifications/audiences";
 import { emit } from "@/domain/notifications/notify";
@@ -177,6 +177,7 @@ export async function addAgreedOpsPlan(
 async function storeAndSave(actor: Actor, tx: Tx, jobId: string, file: OpsPlanFile, storage: Storage, now: Date, agreedNote: string | null): Promise<OpsPlanVersion> {
   // Checked once before storing, so a refused person stores nothing, and again under the hold.
   await assertMaySubmit(actor, tx, jobId, false);
+  await takeUpload(actor, tx);
   // Stored before the detail is held, so the hold covers only the quick save; removed again if the save fails
   // (owner decision 2026-12-01).
   // The removal check holdUpload records clears the object if the server stops before this save or its cleanup ends.
