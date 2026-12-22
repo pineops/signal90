@@ -182,7 +182,7 @@ async function run(actor: Actor, tx: Tx, ids: string[], patch: EditPatch, now: D
   if (targets.length === 0) assertCan(actor, "job.update");
   for (const t of targets) assertCan(actor, "job.update", { vendorId: rowVendorId(t.job) });
   const allowOverride = targets.length === 1;
-  const normalized = await normalizeForEdit(tx, patch.positions);
+  const normalized = await normalizeForEdit(actor, tx, patch.positions);
   const rows: EditRow[] = [];
   const changes: JobChange[] = [];
   let unresolved = false;

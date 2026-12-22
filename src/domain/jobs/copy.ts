@@ -197,7 +197,7 @@ export async function copyJob(actor: Actor, tx: Tx, sourceId: string, selection:
   if (selection.kind === "pattern") dates = dates.filter((d) => d !== firstDate);
   refusePastDates(dates, now);
   const source = opts.info ? { ...opts.info, via: "copy" as const, fromJobNumber: job.number } : undefined;
-  const create = { ...(source ? { source } : {}), ...(opts.refuseDuplicate ? { refuseDuplicate: true } : {}) };
+  const create = { copiedPositions: true, ...(source ? { source } : {}), ...(opts.refuseDuplicate ? { refuseDuplicate: true } : {}) };
   const created = await createJobsOnDates(actor, tx, input, dates, undefined, { attachmentsFromJobId: sourceId, create });
   await keepDifferentials(tx, sourceId, created);
   return { jobs: created };

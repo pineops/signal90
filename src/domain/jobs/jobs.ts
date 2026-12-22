@@ -165,8 +165,18 @@ async function existingIds(ids: string[] | null | undefined, find: (ids: string[
   return unique;
 }
 
-async function normalizePosition(tx: Tx, p: PositionInput): Promise<Normalized> {
-  if (!Number.isInteger(p.count) || p.count < 1) throw new ValidationError("Each position needs a count of at least 1.");
+const MAX_SPOTS = 99;
+
+/**
+ * Only coordinators, assistant coordinators and admins set a position's own rank and flag rules; anyone else's are
+ * ignored (rules 2 and 5: a vendor manager never changes who qualifies).
+ */
+const maySetPositionRules = (actor: Actor) => isStaff(actor.role);
+
+async function normalizePosition(tx: Tx, given: PositionInput, mayOverride: boolean): Promise<Normalized> {
+  const p = mayOverride ? given : { positionTypeId: given.positionTypeId, count: given.count };
+  // The forms stop at 99; every path keeps the same bound, as the detail page draws one square per spot.
+  if (!Number.isInteger(p.count) || p.count < 1 || p.count > MAX_SPOTS) throw new ValidationError(`Each position needs a count from 1 to ${MAX_SPOTS}.`);
   const [pt] = await tx
     .select({ id: positionTypes.id, active: positionTypes.active, differential: positionTypes.rateDifferentialCents })
     .from(positionTypes)
@@ -181,7 +191,7 @@ async function normalizePosition(tx: Tx, p: PositionInput): Promise<Normalized> 
   return { positionTypeId: p.positionTypeId, count: p.count, eligibleRankIdsOverride: rankIds, requiredQualificationIdsOverride: qualIds, rateDifferentialCents: pt.differential };
 }
 
-async function normalizePositions(tx: Tx, given: PositionInput[], settings: AgencySettings): Promise<Normalized[]> {
+async function normalizePositions(tx: Tx, given: PositionInput[], settings: AgencySettings, mayOverride: boolean): Promise<Normalized[]> {
   let list = given;
   if (list.length === 0) {
     if (!settings.defaultPositionTypeId) throw new ValidationError("Add at least one position; no default position type is set.");
@@ -189,7 +199,7 @@ async function normalizePositions(tx: Tx, given: PositionInput[], settings: Agen
   }
   const out: Normalized[] = [];
   // Sequential: one transaction's queries, and the first invalid position is the one reported.
-  for (const p of list) out.push(await normalizePosition(tx, p));
+  for (const p of list) out.push(await normalizePosition(tx, p, mayOverride));
   return out;
 }
 
@@ -224,6 +234,8 @@ export type CreateOptions = {
   state?: "requested";
   requestedByUserId?: string;
   source?: CreationSource;
+  /** Copy and Repeat: the positions are read from a stored detail, so their rank and flag rules carry as they are. */
+  copiedPositions?: boolean;
   /** Coordinator saves: refuse a detail with the same vendor, place, start and end as one not canceled or declined, until they choose to save anyway. */
   refuseDuplicate?: boolean;
 };
@@ -273,7 +285,7 @@ export async function createJobInSeries(actor: Actor, tx: Tx, input: JobInput, s
   assertRate(rate);
   // Only a single detail made by a coordinator or admin may carry an override; a series, copy or vendor request never does.
   const override = rangeOverride(actor, rate, settings, input.rateOverrideReason, seriesId === null && !opts.authorized && !opts.state);
-  const positions = await normalizePositions(tx, input.positions ?? [], settings);
+  const positions = await normalizePositions(tx, input.positions ?? [], settings, maySetPositionRules(actor) || opts.copiedPositions === true);
   const confidential = input.confidential === true && !opts.state;
   if (confidential) assertCan(actor, "job.confidential");
   const confidentialWhy = confidential ? confidentialReason(input.confidentialReason) : null;
@@ -338,7 +350,8 @@ async function positionUse(tx: Tx, jobId: string): Promise<{ used: Map<string, n
   return { used, occupied };
 }
 
-async function syncPositions(tx: Tx, jobId: string, wanted: Normalized[]): Promise<boolean> {
+/** `keepRules`: the editor may not set position rules, so a position already on the detail keeps its own. */
+async function syncPositions(tx: Tx, jobId: string, wanted: Normalized[], keepRules: boolean): Promise<boolean> {
   const existing = await positionRows(tx, jobId);
   const { used, occupied } = await positionUse(tx, jobId);
 
@@ -357,7 +370,8 @@ async function syncPositions(tx: Tx, jobId: string, wanted: Normalized[]): Promi
 
   let changed = false;
   // Sequential: position writes in this transaction, in plan order.
-  for (const { w, match } of plan) {
+  for (const { w: given, match } of plan) {
+    const w = match && keepRules ? { ...given, eligibleRankIdsOverride: match.eligibleRankIdsOverride, requiredQualificationIdsOverride: match.requiredQualificationIdsOverride } : given;
     if (!match) {
       await tx.insert(jobPositions).values({ jobId, ...w });
       changed = true;
@@ -404,10 +418,10 @@ async function takeOffPositions(tx: Tx, gone: string[]): Promise<void> {
 export type JobChange = { jobId: string; number: number; title: string; startAt: Date; details: string[]; audience: string[] };
 
 /** Positions for quickEdit and bulk edit, checked once for every detail. */
-export async function normalizeForEdit(tx: Tx, positions: PositionInput[] | undefined): Promise<Normalized[] | null> {
+export async function normalizeForEdit(actor: Actor, tx: Tx, positions: PositionInput[] | undefined): Promise<Normalized[] | null> {
   if (!positions) return null;
   if (positions.length === 0) throw new ValidationError("Add at least one position.");
-  return normalizePositions(tx, positions, await getSettings(tx));
+  return normalizePositions(tx, positions, await getSettings(tx), maySetPositionRules(actor));
 }
 
 /**
@@ -711,7 +725,7 @@ async function updateOne(actor: Actor, tx: Tx, before: Job, patch: Partial<JobIn
   await carryPlannedTimes(tx, before, after, flex, timesChanged);
   if (conflictReason) await auditConflictOverride(actor, tx, before, after, conflicts, conflictReason);
   const positionsBefore = positions ? await positionRows(tx, before.id) : null;
-  const positionsChanged = positions ? await syncPositions(tx, before.id, positions) : false;
+  const positionsChanged = positions ? await syncPositions(tx, before.id, positions, !maySetPositionRules(actor)) : false;
   const hasSignups = (rateChanged || patch.safety) && (await signupCount(tx, before.id)) > 0;
 
   if (Object.keys(set).length || positionsChanged) await auditJobUpdate(actor, tx, before, after, positionsChanged ? positionsBefore : null);
@@ -811,7 +825,7 @@ export async function updateJobUnchecked(actor: Actor, tx: Tx, id: string, patch
   const locked = targets.find((t) => t.id === id);
   if (locked) await assertTimeHolders(tx, locked, patch, held);
   const settings = await getSettings(tx);
-  const positions = patch.positions ? await normalizePositions(tx, patch.positions, settings) : null;
+  const positions = patch.positions ? await normalizePositions(tx, patch.positions, settings, maySetPositionRules(actor)) : null;
   const out: Job[] = [];
   // Sequential: each detail of the series is saved in order in this transaction.
   for (const t of targets) out.push(await updateOne(actor, tx, t, patch, { settings, positions, scope, alertContent: opts.alertContent })); // NOSONAR: series saved in order in one transaction
