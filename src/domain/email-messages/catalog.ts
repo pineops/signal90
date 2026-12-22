@@ -80,7 +80,7 @@ const SPECIAL = {
     who: "A new account holder",
     when: CATALOG["auth.invite"].description,
     subject: "Set up your Signal 90 account",
-    body: "{{agency.name}} has created a Signal 90 account for you.\n\nUse this link to set your password. It works once and expires in 7 days.\n\n{{invite.link}}\n\nAfter you set your password, each sign-in also needs a 6-digit code sent to this email address.",
+    body: "{{agency.name}} has created a Signal 90 account for you.\n\nUse this link to set your password. It works once and expires in 7 days.\n\n{{invite.link}}\n\nYou do not need a code to set your password. After that, each time you sign in, we will send you a separate email with a 6-digit code. Enter that code to finish signing in. If it does not arrive within a minute, check your junk folder.",
     placeholders: ["agency.name", "invite.link"],
     required: [{ key: "invite.link", message: "The account setup link must stay in this message." }],
     adminOnly: true,

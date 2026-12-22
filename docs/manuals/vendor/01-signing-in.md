@@ -1,6 +1,6 @@
 # Signing in
 
-The agency sends you an invite email. Use its link to set your password. After that, you sign in with your password and a 6-digit code that is emailed to you each time.
+The agency sends you an invite email. Use its link to set your password. The invite has no code, and you need none to set your password. After that, each time you sign in, you enter your password, then a 6-digit code that comes in a separate email.
 
 1. Open the Signal 90 site. Enter your **Email** and **Password**, then choose **Sign in**.
 
@@ -11,7 +11,7 @@ The agency sends you an invite email. Use its link to set your password. After t
 
 ## If something goes wrong
 
-- No code arrived: choose **Send a new code**. Codes expire after 15 minutes.
+- No code arrived: check your junk folder, then choose **Send a new code**. Codes expire after 15 minutes.
 - Forgot your password: choose **Forgot password?** and follow the email. Only the newest link works: asking again ends the earlier link.
 - Your invite link expired: ask the coordinators to send a new invite.
 - "Too many failed sign-ins from this network": too many wrong passwords were entered from your network, on any account. Wait the time shown and try again.
