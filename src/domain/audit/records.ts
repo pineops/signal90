@@ -216,6 +216,9 @@ export async function printAuditRecord(actor: Actor, tx: Tx, sel: AuditSelection
     batch = await loadRows(tx, sel, now, batch.at(-1)!.id, BATCH);
     rows.push(...batch);
   }
+  // Entries committed after the count can still be read, so the limits are checked again on what will be saved.
+  if (rows.length > MAX_PRINT) throw new ValidationError(`This record would have ${rows.length.toLocaleString("en-US")} entries. Narrow the filters to ${MAX_PRINT.toLocaleString("en-US")} or fewer to print it.`);
+  if (rows.length > LARGE_PRINT && !opts.confirmLarge) throw new ValidationError(`This record would have ${rows.length.toLocaleString("en-US")} entries. Narrow the filters, or confirm to print all of them.`);
   const integrity = integrityCode(rows);
   const filters = sel.ids ? [...(await describeAuditQuery(tx, sel.query, now)), `Chosen entries: ${rows.length}`] : await describeAuditQuery(tx, sel.query, now);
   const [rec] = await tx
