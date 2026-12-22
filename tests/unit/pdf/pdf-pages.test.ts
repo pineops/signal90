@@ -1,7 +1,8 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, vi } from "vitest";
+import { deflateSync } from "node:zlib";
+import { describe, expect, test, vi } from "vitest";
 import PDFDocument from "pdfkit";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { pdfPageImages } from "@/lib/pdf/pdf-pages";
@@ -81,3 +82,42 @@ test("pdfjs's standard fonts are found from the working folder at the time of th
     rmSync(elsewhere, { recursive: true, force: true });
   }
 }, 30_000);
+
+/** A one-page PDF whose content stream is `data`, filtered by `filter`. */
+function pdfWithStream(data: Buffer, filter: string): Buffer {
+  const parts = [
+    Buffer.from("%PDF-1.4\n"),
+    Buffer.from("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"),
+    Buffer.from("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"),
+    Buffer.from("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n"),
+    Buffer.from(`4 0 obj\n<< /Length ${data.length} /Filter ${filter} >>\nstream\n`),
+    data,
+    Buffer.from("\nendstream\nendobj\n"),
+  ];
+  const offsets: number[] = [];
+  let pos = 0;
+  parts.forEach((p, i) => {
+    if (i >= 1 && i <= 4) offsets.push(pos);
+    pos += p.length;
+  });
+  const xref = `xref\n0 5\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${pos}\n%%EOF\n`;
+  return Buffer.concat([...parts, Buffer.from(xref)]);
+}
+
+describe("a W-9 that expands too far is refused before pdfjs decodes it (AUD-FIL-05)", () => {
+  test("a small file whose page expands past 256 MB", async () => {
+    const bomb = deflateSync(Buffer.alloc(300 * 1024 * 1024), { level: 9 });
+    expect(bomb.length).toBeLessThan(400 * 1024);
+    await expect(pdfPageImages(pdfWithStream(bomb, "/FlateDecode"))).rejects.toThrow("The PDF expands too far to draw.");
+    // pdfjs's short and escaped spellings of the same filter are read the same.
+    await expect(pdfPageImages(pdfWithStream(bomb, "/Fl"))).rejects.toThrow("The PDF expands too far to draw.");
+    await expect(pdfPageImages(pdfWithStream(bomb, "/Flate#44ecode"))).rejects.toThrow("The PDF expands too far to draw.");
+  }, 60_000);
+
+  test("filters whose growth cannot be counted are refused; an ordinary compressed page is drawn", async () => {
+    const page = deflateSync(Buffer.from("BT /F1 12 Tf 72 720 Td (Hello) Tj ET"));
+    await expect(pdfPageImages(pdfWithStream(deflateSync(page), "[/FlateDecode /FlateDecode]"))).rejects.toThrow("The PDF expands too far to draw.");
+    await expect(pdfPageImages(pdfWithStream(page, "/LZWDecode"))).rejects.toThrow("The PDF expands too far to draw.");
+    expect(await pdfPageImages(pdfWithStream(page, "/FlateDecode"))).toHaveLength(1);
+  }, 30_000);
+});
