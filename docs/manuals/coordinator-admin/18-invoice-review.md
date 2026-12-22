@@ -11,7 +11,7 @@ Which invoices come to a coordinator depends on the **Invoice review** setting (
    - **Approve and send**: approves it and emails it to the vendor. When the vendor is batched, the button reads **Approve for the next send** and the invoice waits for the batch.
    - **Approve, don't send**: approves it but keeps it back. The vendor cannot see it until it is sent.
    - **Edit**: change the worked times, rate or minimum hours for this invoice, with a reason. The vendor gets a revised invoice with the same number. When the invoice carries a W-9 and was already sent, saving asks you to choose **Send with the W-9** first, because the revised email carries it again. A new rate outside the agency rate range also needs a **Reason for a rate outside the agency range**, kept in the audit log.
-   - **Send back**: return it to the deputy with a comment.
+   - **Send back**: return it to the deputy with a comment. A worked detail that was canceled or declined after it was billed cannot be billed again, so its invoice is not sent back: use **Edit** instead.
 
    ![An invoice waiting for review](../images/coordinator-admin/18-invoice-review-2-desktop.webp)
 
