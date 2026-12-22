@@ -341,7 +341,7 @@ export async function copyDetailAction(input: { jobId: string; dates: string[]; 
   });
 }
 
-export async function repeatDetailAction(input: { jobId: string; recurrence: Recurrence & { end: { count: number } | { until: string } } }): Promise<ActionResult> {
+export async function repeatDetailAction(input: { jobId: string; recurrence: Recurrence & { end: { count: number } | { until: string } }; allowDuplicate?: boolean }): Promise<ActionResult> {
   return act(async (actor, tx) => {
     let r = input.recurrence as Recurrence;
     if ("until" in input.recurrence.end) {
@@ -349,7 +349,7 @@ export async function repeatDetailAction(input: { jobId: string; recurrence: Rec
       if (!until) throw new ValidationError("Choose the date the repeat ends.");
       r = { ...input.recurrence, end: { until } } as Recurrence;
     }
-    const made = await createRecurringJobs(actor, tx, input.jobId, r, new Date(), requestInfo(await headers()));
+    const made = await createRecurringJobs(actor, tx, input.jobId, r, new Date(), requestInfo(await headers()), { refuseDuplicate: !input.allowDuplicate });
     return { ok: true, message: `${plural(made.length, "more detail")} added to the series.` };
   });
 }

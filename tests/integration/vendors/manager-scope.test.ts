@@ -87,7 +87,7 @@ describe("a vendor manager's scope (owner decision 2026-11-27)", () => {
     await f.run((tx) => cancelJob(sergeant, tx, job.id, "Game moved"));
     await f.run((tx) => reactivateJob(sergeant, tx, job.id, "Game back on", NOW));
     expect(await audited("job.reactivate", job.id)).toEqual([{ actor: sergeant.userId }]);
-    const copies = await f.run((tx) => copyJob(sergeant, tx, job.id, { kind: "dates", dates: ["2035-06-08"] }, { now: NOW }));
+    const copies = await f.run((tx) => copyJob(sergeant, tx, job.id, { kind: "dates", dates: ["2035-06-09"] }, { now: NOW }));
     expect(copies.jobs).toHaveLength(1);
     expect(await f.run((tx) => createRecurringJobs(sergeant, tx, job.id, { kind: "weekly", every: 1, weekdays: [5], end: { count: 2 } }, NOW))).not.toHaveLength(0);
   });

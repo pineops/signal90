@@ -233,9 +233,11 @@ async function keepDifferentials(tx: Tx, sourceId: string, copies: Job[]): Promi
 /**
  * Repeats an existing job on a pattern. The job itself is the first occurrence:
  * it joins the series (when it has none) and only the later dates are created. Like any copy, it carries the detail
- * and its attachments with the source's rate differentials, never the people, and refuses past dates.
+ * and its attachments with the source's rate differentials, never the people, and refuses past dates. Like Copy, a
+ * date that repeats a live detail is refused unless `refuseDuplicate` is false (save anyway), so a second press adds
+ * nothing.
  */
-export async function createRecurringJobs(actor: Actor, tx: Tx, sourceId: string, r: Recurrence, now: Date = new Date(), info?: RequestInfo): Promise<Job[]> {
+export async function createRecurringJobs(actor: Actor, tx: Tx, sourceId: string, r: Recurrence, now: Date = new Date(), info?: RequestInfo, opts: { refuseDuplicate?: boolean } = {}): Promise<Job[]> {
   assertCan(actor, "job.create", { vendorId: await jobVendorId(tx, sourceId) });
   const { job, input } = await loadSource(tx, sourceId);
   const firstDate = agencyDayKey(job.startAt);
@@ -250,7 +252,8 @@ export async function createRecurringJobs(actor: Actor, tx: Tx, sourceId: string
     await recordAudit(tx, { actor, action: "job.series_attached", entityType: "job", entityId: job.id, before: { seriesId: null }, after: { seriesId } });
   }
   const source = info ? { ...info, via: "repeat" as const, fromJobNumber: job.number } : undefined;
-  const out = await createJobsOnDates(actor, tx, input, dates, undefined, { seriesId, attachmentsFromJobId: sourceId, ...(source ? { create: { source } } : {}) });
+  const create = { copiedPositions: true, ...(source ? { source } : {}), ...(opts.refuseDuplicate === false ? {} : { refuseDuplicate: true }) };
+  const out = await createJobsOnDates(actor, tx, input, dates, undefined, { seriesId, attachmentsFromJobId: sourceId, create });
   await keepDifferentials(tx, sourceId, out);
   if (newSeries) {
     await recordAudit(tx, { actor, action: "series.created", entityType: "job_series", entityId: seriesId, before: null, after: { dates: [firstDate, ...dates], jobIds: [job.id, ...out.map((j) => j.id)] } });
