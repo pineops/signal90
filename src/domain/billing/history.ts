@@ -11,6 +11,7 @@ import { agencyDayKey, agencyMonthKey } from "@/domain/time/agency-time";
 import type { Cents, Minutes } from "@/domain/types";
 import { centsText, toCsv } from "@/lib/csv";
 import { CONFIDENTIAL_TITLE } from "@/domain/jobs/confidential";
+import { closedPaidAtMs, fromMs, paidDate } from "@/domain/reports/earnings";
 
 export type HistoryFilter = {
   /** Inclusive bounds on the job's start. */
@@ -38,6 +39,8 @@ type HistoryRow = {
   deputyPaidAt: Date | null;
   vendorPaidAt: Date | null;
   reference: string | null;
+  /** When the person was paid, as Earnings and the tax summary count it (paidDate); null while unpaid. */
+  paidAt: Date | null;
 };
 
 export type BillingHistory = {
@@ -60,7 +63,7 @@ async function loadRows(actor: Actor, tx: Tx, filter: HistoryFilter): Promise<Hi
   if (filter.to) where.push(lte(jobs.startAt, filter.to));
 
   const rows = await tx
-    .select({ inv: invoices, job: jobs, vendorName: vendors.name, payeeName: users.name })
+    .select({ inv: invoices, job: jobs, vendorName: vendors.name, payeeName: users.name, closedPaidAt: closedPaidAtMs.mapWith(fromMs) })
     .from(invoices)
     .innerJoin(assignments, eq(assignments.id, invoices.assignmentId))
     .innerJoin(jobs, eq(jobs.id, assignments.jobId))
@@ -68,7 +71,7 @@ async function loadRows(actor: Actor, tx: Tx, filter: HistoryFilter): Promise<Hi
     .innerJoin(users, eq(users.id, invoices.payeeUserId))
     .where(and(...where))
     .orderBy(asc(jobs.startAt), asc(invoices.number));
-  return rows.map(({ inv, job, vendorName, payeeName }) => ({
+  return rows.map(({ inv, job, vendorName, payeeName, closedPaidAt }) => ({
     invoiceId: inv.id,
     number: inv.number,
     payeeUserId: inv.payeeUserId,
@@ -85,6 +88,7 @@ async function loadRows(actor: Actor, tx: Tx, filter: HistoryFilter): Promise<Hi
     deputyPaidAt: inv.deputyPaidAt,
     vendorPaidAt: inv.vendorPaidAt,
     reference: inv.deputyReference ?? inv.vendorPaidReference,
+    paidAt: paidDate({ status: inv.status, deputyPaidAt: inv.deputyPaidAt, closedPaidAt })?.at ?? null,
   }));
 }
 
@@ -98,7 +102,8 @@ export async function billingHistory(actor: Actor, tx: Tx, filter: HistoryFilter
     totals.count += 1;
     totals.minutes += r.minutes;
     totals.earnedCents += r.totalCents;
-    if (r.status === "paid") totals.paidCents += r.totalCents;
+    // Paid on the spot and still held for review counts as paid, as it does in Earnings: by its paid date, not status.
+    if (r.paidAt) totals.paidCents += r.totalCents;
     else totals.waitingCents += r.totalCents;
     const month = agencyMonthKey(r.jobStartAt);
     months.set(month, (months.get(month) ?? 0) + r.totalCents);

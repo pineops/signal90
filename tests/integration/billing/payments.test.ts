@@ -373,6 +373,15 @@ describe("billing history", () => {
     expect(none.rows).toHaveLength(0);
   });
 
+  test("an invoice paid on the spot and still held for review counts as paid, as it does in Earnings", async () => {
+    const payee = await fx.person();
+    const { created } = await inv(payee, { status: "pending_review", minutes: 240 });
+    await get().db.update(invoices).set({ deputyPaidAt: NOW }).where(eq(invoices.id, created.id));
+    const h = await get().db.transaction((t) => billingHistory(payee, t, {}));
+    expect(h.totals).toMatchObject({ earnedCents: 30000, paidCents: 30000, waitingCents: 0 });
+    expect(h.rows[0].paidAt).toEqual(NOW);
+  });
+
   test("every export is audited with who it covers and how many rows, never the rows", async () => {
     const logged = (userId: string) => get().db.select().from(auditLog).where(and(eq(auditLog.action, "report.export"), eq(auditLog.actorUserId, userId)));
     const before = (await logged(person.userId)).length;
