@@ -129,7 +129,7 @@ export function createSettingsSender(load: () => Promise<EmailSettings>, build: 
       if (settings.paused && !msg.auth && !msg.test) return outboxSender.send(msg);
       const key = JSON.stringify(settings);
       if (cached?.key !== key) cached = { key, sender: build(settings) };
-      await cached.sender.send(msg);
+      return cached.sender.send(msg);
     },
   };
 }

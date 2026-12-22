@@ -83,14 +83,14 @@ test("pdfjs's standard fonts are found from the working folder at the time of th
   }
 }, 30_000);
 
-/** A one-page PDF whose content stream is `data`, filtered by `filter`. */
-function pdfWithStream(data: Buffer, filter: string): Buffer {
+/** A one-page PDF whose content stream is `data`, filtered by `filter` (none when empty), with `length` as its /Length. */
+function pdfWithStream(data: Buffer, filter: string, length = String(data.length)): Buffer {
   const parts = [
     Buffer.from("%PDF-1.4\n"),
     Buffer.from("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"),
     Buffer.from("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"),
     Buffer.from("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n"),
-    Buffer.from(`4 0 obj\n<< /Length ${data.length} /Filter ${filter} >>\nstream\n`),
+    Buffer.from(`4 0 obj\n<< /Length ${length}${filter ? " /Filter " + filter : ""} >>\nstream\n`),
     data,
     Buffer.from("\nendstream\nendobj\n"),
   ];
@@ -120,5 +120,39 @@ describe("a W-9 that expands too far is refused before pdfjs decodes it (AUD-FIL
     await expect(pdfPageImages(pdfWithStream(deflateSync(page), "[/FlateDecode /FlateDecode]"))).rejects.toThrow("The PDF expands too far to draw.");
     await expect(pdfPageImages(pdfWithStream(page, "/LZWDecode"))).rejects.toThrow("The PDF expands too far to draw.");
     expect(await pdfPageImages(pdfWithStream(page, "/FlateDecode"))).toHaveLength(1);
+  }, 30_000);
+
+  test("the word stream inside a page's own data is not counted as more streams", async () => {
+    // A small readable page whose content is comments: counted once, not once for each "stream" in it.
+    const page = Buffer.from("% stream\n".repeat(10_000));
+    expect(await pdfPageImages(pdfWithStream(page, ""))).toHaveLength(1);
+    expect(await pdfPageImages(pdfWithStream(page, "", "5 0 R"))).toHaveLength(1);
+  }, 30_000);
+
+  test("a stream with an obj of its own inside another's data, or after the word stream in its dictionary, is still counted", async () => {
+    const bomb = deflateSync(Buffer.alloc(300 * 1024 * 1024), { level: 9 });
+    const hidden = Buffer.concat([Buffer.from("q Q\n5 0 obj\n<< /Filter /FlateDecode >>\nstream\n"), bomb, Buffer.from("\nendstream\nendobj\n")]);
+    await expect(pdfPageImages(pdfWithStream(hidden, ""))).rejects.toThrow("The PDF expands too far to draw.");
+    await expect(pdfPageImages(pdfWithStream(bomb, "/FlateDecode", `${bomb.length} /Note (stream\n)`))).rejects.toThrow("The PDF expands too far to draw.");
+  }, 60_000);
+
+  test("a page full of stream and endstream words is checked in one pass", async () => {
+    // pdfjs is left out so only the check before it is timed.
+    vi.resetModules();
+    vi.doMock("pdfjs-dist/legacy/build/pdf.mjs", () => ({ getDocument: () => ({ promise: Promise.reject(new Error("not drawn")) }), AnnotationMode: {} }));
+    try {
+      const { pdfPageImages: checkOnly } = await import("@/lib/pdf/pdf-pages");
+      const page = Buffer.from("% stream\n% endstream\n".repeat(20_000));
+      expect(page).toHaveLength(420_000);
+      // A right /Length skips the data; a wrong or indirect one finds it by "endstream", which must not search again each time.
+      for (const length of [String(page.length), "7", "5 0 R"]) {
+        const began = performance.now();
+        await expect(checkOnly(pdfWithStream(page, "", length))).rejects.toThrow("not drawn");
+        expect(performance.now() - began).toBeLessThan(500);
+      }
+    } finally {
+      vi.doUnmock("pdfjs-dist/legacy/build/pdf.mjs");
+      vi.resetModules();
+    }
   }, 30_000);
 });

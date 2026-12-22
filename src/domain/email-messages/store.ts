@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { emailMessages, users } from "@/db/schema";
+import { outboxActive } from "@/lib/email/outbox";
 import { getEmailSender } from "@/lib/email/sender";
 import type { OutgoingEmail } from "@/lib/email/types";
 import type { Actor } from "../actor";
@@ -137,7 +138,8 @@ export async function previewValues(tx: Tx, key?: string): Promise<PlaceholderVa
 /**
  * Send me a test: the draft (checked like a save, not saved) with sample values, to the editor's own address, through
  * the app's sender (training mode and staging keep it in the outbox). The send happens outside any transaction; the
- * audit row is written after. Returns the address, and whether the test was kept in the outbox because email is paused.
+ * audit row is written after. Returns the address, and whether the test was kept in the outbox because email is paused,
+ * as the sender decided it: the sender reads the pause itself, at the send.
  * Anyone who may view the message may test it: it goes only to them. While email is paused only an admin's test goes out.
  */
 export async function sendTestMessage(actor: Actor, run: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>, key: string, draft: MessageText): Promise<{ to: string; kept: boolean }> {
@@ -146,19 +148,20 @@ export async function sendTestMessage(actor: Actor, run: <T>(fn: (tx: Tx) => Pro
   const m = clean({ subject: String(draft.subject ?? ""), body: String(draft.body ?? "") });
   const problem = messageProblem(def, m);
   if (problem) throw new ValidationError(problem);
-  const { email, values, paused } = await run(async (tx) => ({
+  const { email, values } = await run(async (tx) => ({
     email: (await tx.select({ email: users.email }).from(users).where(eq(users.id, actor.userId)))[0]?.email,
     values: await previewValues(tx, key),
-    paused: (await getSettings(tx)).email.paused,
   }));
   if (!email) throw new ValidationError("Your account has no email address.");
   const r = renderMessage(m, values);
+  let sent: "kept" | void;
   try {
     // Only an admin's test goes out while email is paused (owner decision 2026-12-06); a coordinator's is kept in the outbox.
-    await getEmailSender().send({ to: [email], subject: `Test: ${r.subject}`, text: r.text, html: r.html, ...(actor.role === "admin" ? { test: true as const } : {}) });
+    sent = await getEmailSender().send({ to: [email], subject: `Test: ${r.subject}`, text: r.text, html: r.html, ...(actor.role === "admin" ? { test: true as const } : {}) });
   } catch (e) {
     throw new ValidationError(`The test email was not sent: ${e instanceof Error ? e.message.slice(0, 300) : "unknown error"}`);
   }
   await run((tx) => recordAudit(tx, { actor, action: "email_message.test", entityType: "email_message", entityId: key, after: { to: email } }));
-  return { to: email, kept: paused && actor.role !== "admin" };
+  // Training and staging keep every test in the outbox, paused or not; the page names the pause, so only those are reported.
+  return { to: email, kept: sent === "kept" && !outboxActive() };
 }
