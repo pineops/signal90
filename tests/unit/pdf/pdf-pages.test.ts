@@ -100,7 +100,8 @@ function pdfWithStream(data: Buffer, filter: string): Buffer {
     if (i >= 1 && i <= 4) offsets.push(pos);
     pos += p.length;
   });
-  const xref = `xref\n0 5\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${pos}\n%%EOF\n`;
+  const entries = offsets.map((o) => String(o).padStart(10, "0") + " 00000 n \n").join("");
+  const xref = `xref\n0 5\n0000000000 65535 f \n${entries}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${pos}\n%%EOF\n`;
   return Buffer.concat([...parts, Buffer.from(xref)]);
 }
 

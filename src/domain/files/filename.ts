@@ -22,7 +22,10 @@ function splitExtension(name: string): { base: string; ext: string } {
 export function nameForType(name: string, contentType: string): string {
   const allowed = EXTENSIONS[contentType];
   if (!allowed) return name;
-  const trimmed = name.replace(/[. ]+$/, "");
+  // Windows drops trailing dots and spaces, so "plan.hta." saves as "plan.hta".
+  let end = name.length;
+  while (end > 0 && (name[end - 1] === "." || name[end - 1] === " ")) end--;
+  const trimmed = name.slice(0, end);
   const { base, ext } = splitExtension(trimmed);
   if (allowed.includes(ext.toLowerCase())) return trimmed;
   // Only a real extension is replaced; "Smith v. Jones" keeps its words and gains one.
