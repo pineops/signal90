@@ -76,6 +76,8 @@ Deputies can ask for a flag on their **Profile**. Each request shows under **Fla
 
 Once a year (Management, **Access review**; coordinators and admins only) you confirm that every account still needs its access. Each row shows the role, rank and special flags, so you check access and credentials together.
 
+The review starts on its own on the **Review date** under **Review schedule**. The date must be a day its month has. If you choose 02-29, the review starts on Feb 28 in years without a Feb 29.
+
 1. Use the filters to show one role, rank or special flag (for example everyone with K9), or by **Last sign-in**, and choose **Show**.
 2. Decide each account: **Keep** confirms the role, rank and flags as shown. **Needs change** opens the role, rank and flags in place; change them, give a **Reason** and choose **Save change**. The same rules as on the Users list apply, and the decision is recorded as **Changed**. **Turn off** uses the departure flow below.
 3. To keep many at once, tick them (or **Select all shown**) and choose **Keep selected**, or choose **Keep all remaining**. The confirm step gives the count and leaves out accounts that never signed in, have not signed in for 90 days or more, and admin accounts (unless you are an admin). Tick any of those to keep them anyway, then choose **Keep (number) accounts**. Each account gets its own decision in the report and the audit log.

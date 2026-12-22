@@ -2,7 +2,7 @@ import type { $ZodIssue } from "zod/v4/core";
 import { invalidFieldsMessage } from "@/ui/forms/invalid-fields";
 import type { Tx } from "@/db/client";
 import type { Actor } from "@/domain/actor";
-import { agencySettingsSchema, changedTurnOrderProblems, getSettings, mapTileUrlProblem, rateRangeProblems, saveSettings, type AgencySettings, type SettingsPatch } from "@/domain/settings/settings";
+import { accessReviewDateProblem, agencySettingsSchema, changedTurnOrderProblems, getSettings, mapTileUrlProblem, rateRangeProblems, saveSettings, type AgencySettings, type SettingsPatch } from "@/domain/settings/settings";
 import { normalizePhone } from "@/lib/phone";
 import { PHONE_MESSAGE } from "@/domain/phone";
 import type { ActionResult } from "../../_personnel/result";
@@ -174,7 +174,9 @@ async function ruleProblems(tx: Tx, group: Group, before: AgencySettings, after:
   const order = keys.has("backupTurns") ? changedTurnOrderProblems(before, after) : [];
   if (order.length) return { backupTurns: "Check the ranges below.", ...Object.fromEntries(order.map((p) => [`backupTurns.${turnRows[p.row] ?? p.row}`, p.message])) };
   const tile = keys.has("mapTileUrl") && after.mapTileUrl !== before.mapTileUrl ? mapTileUrlProblem(after.mapTileUrl) : null;
-  return tile ? { mapTileUrl: tile } : {};
+  if (tile) return { mapTileUrl: tile };
+  const reviewDate = keys.has("accessReviewMonthDay") && after.accessReviewMonthDay !== before.accessReviewMonthDay ? accessReviewDateProblem(after.accessReviewMonthDay) : null;
+  return reviewDate ? { accessReviewMonthDay: reviewDate } : {};
 }
 
 /** The saved message when the release day or time changed: how many details now open on the new date. */

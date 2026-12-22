@@ -67,7 +67,9 @@ export async function accessReviewDue(tx: Tx, now: Date): Promise<boolean> {
   const s = await getSettings(tx);
   const p = agencyDateParts(now);
   const [mm, dd] = s.accessReviewMonthDay.split("-").map(Number);
-  if (p.month !== mm || p.day !== dd) return false;
+  // A day past the month's end (02-29 in other years, or a date saved before days were checked) runs on its last day.
+  const lastDay = new Date(Date.UTC(p.year, mm, 0)).getUTCDate();
+  if (p.month !== mm || p.day !== Math.min(dd, lastDay)) return false;
   const rows = await tx.select({ startedAt: accessReviews.startedAt }).from(accessReviews);
   if (!rows.length) return true;
   const monthIndex = (d: Date) => {
