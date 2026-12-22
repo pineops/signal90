@@ -299,6 +299,21 @@ describe("invoice review", () => {
     expect((await row(inv.id)).emailStatus).toBe("not_queued");
   });
 
+  test("a first send or a revision queued before the invoice was written off is not sent", async () => {
+    const { inv } = await held({ mode: "immediate" });
+    await get().db.transaction((tx) => coordinatorCloseInvoice(fx.coord, tx, inv.id, { outcome: "written_off", reason: "Vendor closed" }));
+    await drain();
+    expect(mail.sent).toHaveLength(0);
+
+    const revised = await held({ mode: "immediate" });
+    await drain();
+    mail.clear();
+    await get().db.transaction((tx) => editInvoice(fx.coord, tx, revised.inv.id, { rateCents: 8000, reason: "Rate fix" }));
+    await get().db.transaction((tx) => coordinatorCloseInvoice(fx.coord, tx, revised.inv.id, { outcome: "written_off", reason: "Vendor closed" }));
+    await drain();
+    expect(mail.sent).toHaveLength(0);
+  });
+
   test("a re-bill clears the per-invoice minimum", async () => {
     const { inv, a, job, person } = await held();
     await get().db.transaction((tx) => editInvoice(fx.coord, tx, inv.id, { minimumBillableMinutes: 60, endAt: new Date(job.startAt.getTime() + HOUR), reason: "Short" }));
