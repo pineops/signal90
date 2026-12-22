@@ -756,7 +756,7 @@ describe("scripts/update.sh", () => {
       expect(existsSync(join(install, "var/last-update"))).toBe(false);
     });
 
-    test("after an update that did not finish, the next run keeps the first backup and the old release", () => {
+    test("after an update that did not finish, the next run keeps the first backup and the old release, and backs up again as well", () => {
       makeInstall();
       const tarball = makeTarball();
       const first = run(["--yes", "--source", tarball], "", install, { FAKE_DOCKER_FAIL: "compose up -d --build" });
@@ -766,10 +766,28 @@ describe("scripts/update.sh", () => {
       const again = run(["--yes", "--source", tarball]);
       expect(again.code, again.out).toBe(0);
       expect(again.out).toContain("The last update did not finish");
-      expect(backupCalls()).toHaveLength(1);
+      // The retry's backup is of the install as the first attempt left it, under a name of its own, and only named:
+      // the first backup stays the one scripts/revert.sh puts back (owner decision 2026-12-21).
+      const calls = backupCalls();
+      expect(calls).toHaveLength(2);
+      const [, name] = /^sudo --install \S+ --out \/var\/backups\/extra-duty --name (pre-update-retry-\d{4}-\d{2}-\d{2}-\d{6}) state=updated$/.exec(calls[1])!;
+      expect(again.out).toContain(`Also backed up as it is now, to /var/backups/extra-duty/${name}.tar.age`);
       expect(record()).toEqual({ ...before, status: "finished" });
       const listed = spawnSync("tar", ["-tzf", join(install, "var/previous-release.tar.gz")], { encoding: "utf8" }).stdout;
       expect(listed).toContain("src/app/old-page/page.tsx");
+    });
+
+    test("with --no-backup, a retry takes no second backup and keeps the first", () => {
+      makeInstall();
+      const tarball = makeTarball();
+      const first = run(["--yes", "--source", tarball], "", install, { FAKE_DOCKER_FAIL: "compose up -d --build" });
+      expect(first.code).not.toBe(0);
+      const before = record();
+      const again = run(["--yes", "--no-backup", "--source", tarball]);
+      expect(again.code, again.out).toBe(0);
+      expect(backupCalls()).toHaveLength(1);
+      expect(again.out).not.toContain("Also backed up");
+      expect(record()).toEqual({ ...before, status: "finished" });
     });
 
     test("a backup folder inside the install is never removed as a file the release lacks, even on a later retry", () => {

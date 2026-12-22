@@ -120,8 +120,8 @@ describe("sign-in request limits shared through the database", () => {
     const tick = SCHEDULE.find((t) => t.name === "rate-limits-prune")!;
     expect(tick.cron).toBe("*/5 * * * *");
     expect(tick.modes).toEqual(["live"]);
-    // The longest window is the reset request ceiling: 10 minutes.
-    expect(LONGEST_RATE_LIMIT_WINDOW_MS).toBe(600_000);
+    // The longest window is the hourly upload allowance.
+    expect(LONGEST_RATE_LIMIT_WINDOW_MS).toBe(3_600_000);
     const now = Date.now();
     const gone = [stored("10.20.5.1|/request-password-reset"), "apikey:pruned"];
     const kept = [stored("10.20.5.2|/request-password-reset"), stored("10.20.5.3|/sign-in/email"), "apikey:kept"];

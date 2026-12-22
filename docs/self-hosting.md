@@ -371,7 +371,9 @@ file left.
   the same schedule as the nightly ones.
 - It keeps the release it replaces as `var/previous-release.tar.gz` and writes `var/last-update`: the two versions,
   the backup, and whether the update finished. Run again after an update that did not finish, it keeps that first
-  backup and saved release, since they are still the state before it.
+  backup and saved release, since they are still the state before it, and also backs up as things are now
+  (`pre-update-retry-<date>-<time>.tar.age`): what was entered since the first attempt is in that file, not in the
+  backup `scripts/revert.sh` puts back.
 - It never touches these: `.env`, `app.env` and copies of them (such as `.env.bak` or `app.env.old`, but not the
   `.example` files, which come with each release), `docker-compose.override.yml`, the `files` folder (and the
   `FILES_PATH` folder when it is inside the install, as `docker compose config` reports it; it stops if Compose

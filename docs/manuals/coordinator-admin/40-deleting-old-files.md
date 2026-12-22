@@ -32,3 +32,9 @@ A file on a detail that has not ended yet cannot be ticked. It is marked **On an
 - The file comes off every detail and vendor that used it. Deputies and vendors no longer see it.
 - An ops plan's history keeps its entry, which reads **File deleted** with the date in place of Download.
 - Each deleted file is recorded in the audit log under Details, with its name, size, where it was used and who deleted it (see [Audit log, exports and printed records](37-audit-log.md)).
+
+## Upload limit
+
+To keep one account from filling the server, deputies (vendor managers included) and vendor logins can upload up to 30 files an hour, every kind together: W-9s, ops plans, documents for deputies and contracts. A further upload is refused with a message saying when they can try again. The deputy and vendor manuals say only that upload limits apply.
+
+Assistant coordinators, coordinators and admins are not limited, so you can enter a stack of paper W-9s for others at once.
