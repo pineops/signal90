@@ -531,11 +531,15 @@ export function changesTimes(job: Job, patch: Partial<JobInput>): boolean {
   return startMoved || endMoved || windowMoved;
 }
 
-/** Deputies on the detail the new times or window conflict with: their other details and their caps. None when neither changed. */
+/**
+ * Deputies on the detail the new times or window conflict with: their other details, their caps and the planned
+ * length. None when neither changed and shorter shifts are not newly turned off.
+ */
 async function editConflicts(tx: Tx, patch: Partial<JobInput>, before: Job, next: { startAt: Date; endAt: Date; flex: Flex }, settings: AgencySettings): Promise<ScheduleConflict[]> {
   const { startAt, endAt, flex } = next;
-  if (!changesTimes(before, patch)) return [];
-  return conflictsAt(tx, { ...before, startAt, endAt, flexEarliestStartAt: flex.earliestStartAt, flexLatestEndAt: flex.latestEndAt }, settings, new Date());
+  const shorterTurnedOff = before.flexAllowShorter && !flex.allowShorter;
+  if (!changesTimes(before, patch) && !shorterTurnedOff) return [];
+  return conflictsAt(tx, { ...before, startAt, endAt, flexEarliestStartAt: flex.earliestStartAt, flexLatestEndAt: flex.latestEndAt, flexAllowShorter: flex.allowShorter }, settings, new Date());
 }
 
 /**
