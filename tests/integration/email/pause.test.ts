@@ -20,14 +20,15 @@ describe("pause outgoing email (owner decision 2026-12-06)", () => {
     const outbox = async () => (await get().db.select().from(trainingOutbox)).length;
     const kept = await outbox();
 
-    await sender.send(msg());
-    await sender.send(msg({ subject: "Your sign-in code", auth: true }));
-    await sender.send(msg({ subject: "Test email", test: true }));
+    // Each send says whether it kept the message, so a caller reports what the sender did.
+    expect(await sender.send(msg())).toBe("kept");
+    expect(await sender.send(msg({ subject: "Your sign-in code", auth: true }))).toBeUndefined();
+    expect(await sender.send(msg({ subject: "Test email", test: true }))).toBeUndefined();
     expect(server.sent.map((m) => m.subject)).toEqual(["Your sign-in code", "Test email"]);
     expect(await outbox()).toBe(kept + 1);
 
     paused = false;
-    await sender.send(msg({ subject: "After" }));
+    expect(await sender.send(msg({ subject: "After" }))).toBeUndefined();
     expect(server.sent.map((m) => m.subject)).toContain("After");
     expect(await outbox()).toBe(kept + 1);
   });

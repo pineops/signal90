@@ -14,7 +14,8 @@ export type OutgoingEmail = {
 };
 
 export interface EmailSender {
-  send(msg: OutgoingEmail): Promise<void>;
+  /** Resolves to "kept" when the message was kept in the outbox instead of sent, so a caller reports what happened. */
+  send(msg: OutgoingEmail): Promise<"kept" | void>;
 }
 
 export type MemorySender = EmailSender & { readonly sent: OutgoingEmail[]; clear(): void };

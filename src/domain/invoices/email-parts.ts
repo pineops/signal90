@@ -44,7 +44,7 @@ export function packW9s(firstBytes: number, w9s: W9File[], cap = MAX_EMAIL_ATTAC
 export const LATER_PART_WAITS_MS = [5_000, 30_000];
 
 /** Sends a later email of W-9s (`send`), trying again after each wait; false when every try failed. */
-export async function sendWithRetries(send: () => Promise<void>, waitsMs: number[] = LATER_PART_WAITS_MS): Promise<boolean> {
+export async function sendWithRetries(send: () => Promise<unknown>, waitsMs: number[] = LATER_PART_WAITS_MS): Promise<boolean> {
   for (let attempt = 0; ; attempt++) {
     try {
       await send();
