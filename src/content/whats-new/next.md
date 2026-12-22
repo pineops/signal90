@@ -7,7 +7,7 @@
 ## Coordinators
 - **Repeat warns about duplicates.** As Copy does, it shows the detail already there, with an "Add to series anyway" choice. A date in the hour the clocks skip in spring is named, so you can remove or change it.
 - **Planned shifts are checked.** Shortening a flexible detail, or turning off shorter shifts, flags planned shifts that no longer fit.
-- **Vendor logins and admins cannot be assigned.** This holds even with an override.
+- **Only personnel can be assigned to work.** A vendor's login account or an admin account can't be put in a spot, even with an override.
 - **Invoice fixes.** Editing an invoice checks the times like billing does, and keeps the billed times when only the rate changes. A bill in the hour the clocks repeat in the fall bills as planned. Sending back a worked invoice on a canceled detail is refused: edit it instead. A written-off invoice's queued email is not sent. Batch sends attach only the W-9s the page confirmed. Billing history counts payments by the date paid.
 - **Email tests while email is paused.** The message says the test was kept in the Outbox.
 
