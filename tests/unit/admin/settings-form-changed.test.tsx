@@ -10,7 +10,7 @@ const { SettingsForm } = await import("@/app/(app)/admin/_admin/forms");
 const { GROUPS, groupValues } = await import("@/app/(app)/admin/_admin/settings-groups");
 const { DEFAULT_SETTINGS } = await import("@/domain/settings/defaults");
 
-const save = vi.fn(async () => ({ ok: true as const, message: "Saved." }));
+const save = vi.fn(() => Promise.resolve({ ok: true as const, message: "Saved." }));
 beforeEach(() => vi.clearAllMocks());
 
 type Setter = (k: string, v: unknown) => void;
