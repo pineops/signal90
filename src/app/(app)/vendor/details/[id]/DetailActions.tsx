@@ -103,7 +103,7 @@ function EditForm({
       {editAllowed ? (
         <>
           <FormField label="What the deputies will do">
-            <TextArea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={5000} />
+            <TextArea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={4000} />
           </FormField>
           <FormField label="Notes">
             <TextArea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} maxLength={2000} />
