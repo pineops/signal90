@@ -40,7 +40,8 @@ export async function loadDetail(actor: Actor, id: string, now: Date) {
       ops,
       canReview,
       opsUploads: opsPlanUploads(actor, ops?.incidentCommanderId ?? null),
-      people: people.filter((p) => p.role !== "vendor"),
+      // Only people who may work a detail are offered for assigning (assignPerson refuses vendor logins and admins).
+      people: people.filter((p) => p.role !== "vendor" && p.role !== "admin"),
       notes: await deputyNotesForJob(actor, tx, id),
       activity: await jobActivity(actor, tx, id, 20),
       options: await detailFormOptions(actor, tx, now),

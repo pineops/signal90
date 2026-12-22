@@ -24,6 +24,7 @@ const STAFF_OVERRIDE = "Only a coordinator or admin can assign someone past thes
 const OWN_OVERRIDE = "A coordinator or another assistant coordinator assigns you past these rules.";
 const ASSISTANT_OFF_DETAIL = "A coordinator or admin takes an assistant coordinator off a detail.";
 const OFFERS_CHANGED = "Someone offered a spot on this position while you were assigning. Try again.";
+const NOT_A_WORKER: CheckResult = { check: "assignment.role", ok: false, message: "Vendor logins and admins cannot be assigned to work a detail, even with an override." };
 
 /**
  * Taking an assistant coordinator off a detail, themselves included, needs a coordinator or admin (owner decision
@@ -103,6 +104,9 @@ export async function assignPerson(
   assertCan(actor, "assignment.assign", { vendorId: await positionVendorId(tx, jobPositionId) });
   const now = opts.now ?? new Date();
   const override = opts.overrideReason?.trim() || undefined;
+  // No override reaches past the role: a vendor login or an admin never works a detail.
+  const [target] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId));
+  if (target && (target.role === "vendor" || target.role === "admin")) throw new RuleViolation([NOT_A_WORKER], NOT_A_WORKER.message);
   const mayReplace = await offeredSpotGuard(actor, tx, jobPositionId, userId, opts.replace?.giverId);
   const { position, job } = await loadLocked(tx, jobPositionId);
   const settings = await getSettings(tx);
