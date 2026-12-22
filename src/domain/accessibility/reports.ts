@@ -19,6 +19,9 @@ export type ReportRow = {
 
 /** Saves a problem someone met on `page`. Any signed-in person may report one. Returns the report's id. */
 export async function submitReport(tx: Tx, userId: string, input: { page: string; description: string }): Promise<string> {
+  // A server action can be posted anything, so a field that is not text gets a message, not a server error.
+  if (typeof input?.description !== "string") throw new ValidationError("Describe the problem.");
+  if (typeof input.page !== "string") throw new ValidationError("The page is not valid.");
   const description = input.description.trim();
   if (!description) throw new ValidationError("Describe the problem.");
   if (description.length > MAX_REPORT_LENGTH) {

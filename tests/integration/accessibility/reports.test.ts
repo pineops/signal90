@@ -36,6 +36,14 @@ describe("accessibility problem reports", () => {
     await expect(tx((t) => submitReport(t, deputy.userId, { page: "/home", description: "x".repeat(4001) }))).rejects.toThrow(ValidationError);
   });
 
+  test("a field that is not text gets a message, not a server error (the action can be posted anything)", async () => {
+    const bad = (input: unknown) => tx((t) => submitReport(t, deputy.userId, input as { page: string; description: string }));
+    await expect(bad({ page: "/home", description: 7 })).rejects.toThrow(ValidationError);
+    await expect(bad({ page: "/home", description: null })).rejects.toThrow(ValidationError);
+    await expect(bad({ page: ["/home"], description: "The menu traps focus." })).rejects.toThrow(ValidationError);
+    await expect(bad(null)).rejects.toThrow(ValidationError);
+  });
+
   test("marking a report sent records when, and closing it closes it", async () => {
     const id = await tx((t) => submitReport(t, deputy.userId, { page: "/profile", description: "Contrast is low on the chips." }));
     await tx((t) => markSent(admin, t, id));
