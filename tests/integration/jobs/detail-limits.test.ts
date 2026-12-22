@@ -139,4 +139,13 @@ describe("detail times on every path", () => {
     await expect(edit({ endAt: hours(6), flex: { earliestStartAt: hours(-25), latestEndAt: hours(6), allowShorter: false } })).rejects.toThrow("The flexible window can reach at most 24 hours");
     await edit({ endAt: hours(24), flex: { earliestStartAt: hours(-24), latestEndAt: hours(48), allowShorter: false } });
   });
+
+  test("a detail saved before the bounds can still be edited when its times stay", async () => {
+    const f = await setupFixture(get().db, "tbold");
+    const { job } = await f.mkJob();
+    const long = new Date(job.startAt.getTime() + 30 * 3_600_000);
+    await get().db.update(jobs).set({ endAt: long }).where(eq(jobs.id, job.id));
+    await f.run((tx) => updateJob(f.coord, tx, job.id, { title: "Renamed", startAt: job.startAt, endAt: long }, "one"));
+    await expect(f.run((tx) => updateJob(f.coord, tx, job.id, { endAt: new Date(long.getTime() + 3_600_000) }, "one"))).rejects.toThrow("A detail can last at most 24 hours.");
+  });
 });

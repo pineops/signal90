@@ -119,22 +119,22 @@ const DAY_MS = 86_400_000;
 const EARLIEST_START = Date.UTC(2000, 0, 1);
 const LATEST_START = Date.UTC(2100, 0, 1);
 
-function assertTimes(startAt: Date, endAt: Date, flex: { earliestStartAt: Date | null; latestEndAt: Date | null } | null): void {
+function assertTimes(startAt: Date, endAt: Date, flex: { earliestStartAt: Date | null; latestEndAt: Date | null } | null, bounded = true): void {
   if (!(startAt instanceof Date) || Number.isNaN(startAt.getTime()) || !(endAt instanceof Date) || Number.isNaN(endAt.getTime())) {
     throw new ValidationError("Start and end times are required.");
   }
   // Bounded so an impossible year is a clear refusal, not a database error on the release date that follows it.
-  if (startAt.getTime() < EARLIEST_START || startAt.getTime() >= LATEST_START) throw new ValidationError("Choose a start date between 2000 and 2099.");
+  if (bounded && (startAt.getTime() < EARLIEST_START || startAt.getTime() >= LATEST_START)) throw new ValidationError("Choose a start date between 2000 and 2099.");
   if (endAt.getTime() <= startAt.getTime()) throw new ValidationError("The end time must be after the start time.");
   // The forms stop under a day, and overlap and cap checks look only so far around a detail (buildContext).
-  if (endAt.getTime() - startAt.getTime() > DAY_MS) throw new ValidationError("A detail can last at most 24 hours.");
+  if (bounded && endAt.getTime() - startAt.getTime() > DAY_MS) throw new ValidationError("A detail can last at most 24 hours.");
   if (flex?.earliestStartAt && flex.earliestStartAt.getTime() > startAt.getTime()) {
     throw new ValidationError("The earliest flexible start cannot be after the start time.");
   }
   if (flex?.latestEndAt && flex.latestEndAt.getTime() < endAt.getTime()) {
     throw new ValidationError("The latest flexible end cannot be before the end time.");
   }
-  if ((flex?.earliestStartAt && startAt.getTime() - flex.earliestStartAt.getTime() > DAY_MS) || (flex?.latestEndAt && flex.latestEndAt.getTime() - endAt.getTime() > DAY_MS)) {
+  if (bounded && ((flex?.earliestStartAt && startAt.getTime() - flex.earliestStartAt.getTime() > DAY_MS) || (flex?.latestEndAt && flex.latestEndAt.getTime() - endAt.getTime() > DAY_MS))) {
     throw new ValidationError("The flexible window can reach at most 24 hours before the start and after the end.");
   }
 }
@@ -737,7 +737,10 @@ async function updateOne(actor: Actor, tx: Tx, before: Job, patch: Partial<JobIn
   const startAt = patch.startAt ?? before.startAt;
   const endAt = patch.endAt ?? before.endAt;
   const flex = patchedFlex(patch.flex, before);
-  assertTimes(startAt, endAt, flex);
+  // The year and length bounds apply when the times change, so a detail saved before them can still be edited otherwise.
+  const timesOrFlexChanged = startAt.getTime() !== before.startAt.getTime() || endAt.getTime() !== before.endAt.getTime()
+    || flex.earliestStartAt?.getTime() !== before.flexEarliestStartAt?.getTime() || flex.latestEndAt?.getTime() !== before.flexLatestEndAt?.getTime();
+  assertTimes(startAt, endAt, flex, timesOrFlexChanged);
   const next = { startAt, endAt, flex };
 
   const set: JobSet = {};
