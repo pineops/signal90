@@ -77,8 +77,9 @@ export async function resolveSafetyPins(safety: SafetyInput, provider?: GeocodeP
       addresses.push({ ...a, source: a.source === "auto" ? "auto" : "manual", lookedUp: false });
       continue;
     }
-    assertLength(a.address.trim(), MAX_ADDRESS, "safety address");
-    const pin = await geocodeAddress(a.address, provider ?? (await currentGeocoder())); // NOSONAR: the geocoder allows one lookup at a time
+    // An address over the limit is not looked up: a stored one keeps its pin (older text never blocks a save), and a new
+    // one is refused when it is added (insertSafetyAddress).
+    const pin = a.address.trim().length > MAX_ADDRESS ? null : await geocodeAddress(a.address, provider ?? (await currentGeocoder())); // NOSONAR: the geocoder allows one lookup at a time
     addresses.push({ ...a, lat: pin?.lat ?? null, lng: pin?.lng ?? null, source: "auto", lookedUp: true });
   }
   return { ...safety, addresses };
