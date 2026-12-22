@@ -10,6 +10,7 @@ import { listMessages, loadMessage, messageForEditor, resetMessage, saveMessage,
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
 import { emit } from "@/domain/notifications/notify";
 import { seed } from "@/db/seed";
+import { updateSettings } from "@/domain/settings/settings";
 import { EMAIL_QUEUE, NOTIFY_EMAIL_QUEUE } from "@/jobs/boss";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
@@ -101,8 +102,9 @@ describe("editable email messages", () => {
 
   test("send me a test goes to the editor with sample values and is audited; the list groups every message", async () => {
     const coord = await person("coordinator");
-    const to = await sendTestMessage(coord.actor, (fn) => run(fn), "job.reminder", { subject: "Soon: Detail #{{detail.number}}", body: "Note: {{reminder.note}}" });
+    const { to, kept } = await sendTestMessage(coord.actor, (fn) => run(fn), "job.reminder", { subject: "Soon: Detail #{{detail.number}}", body: "Note: {{reminder.note}}" });
     expect(to).toBe(coord.row.email);
+    expect(kept).toBe(false);
     expect(mail.sent[0]).toMatchObject({ to: [coord.row.email], subject: "Test: Soon: Detail #1042", text: "Note: Check in with the gate officer." });
     // Only an admin's test goes out while email is paused: a coordinator's is an ordinary message.
     expect(mail.sent[0].test).toBeUndefined();
@@ -118,6 +120,19 @@ describe("editable email messages", () => {
     expect(groups.flatMap((g) => g.messages.map((m) => m.key))).not.toContain("user.suspended");
     const deputy = await person("personnel");
     await expect(run((tx) => listMessages(deputy.actor, tx))).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  test("AUD-ADM-P2-1: while email is paused, a coordinator's test is reported as kept, an admin's as sent", async () => {
+    const coord = await person("coordinator");
+    const admin = await person("admin");
+    const draft = { subject: "Soon: Detail #{{detail.number}}", body: "Note: {{reminder.note}}" };
+    await run((tx) => updateSettings(admin.actor, tx, { email: { paused: true } }));
+    try {
+      expect(await sendTestMessage(coord.actor, (fn) => run(fn), "job.reminder", draft)).toEqual({ to: coord.row.email, kept: true });
+      expect(await sendTestMessage(admin.actor, (fn) => run(fn), "job.reminder", draft)).toEqual({ to: admin.row.email, kept: false });
+    } finally {
+      await run((tx) => updateSettings(admin.actor, tx, { email: { paused: false } }));
+    }
   });
 
   test("a built-in alert email fills in the facts of the detail its link names, by number", async () => {

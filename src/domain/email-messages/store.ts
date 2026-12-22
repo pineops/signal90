@@ -137,18 +137,19 @@ export async function previewValues(tx: Tx, key?: string): Promise<PlaceholderVa
 /**
  * Send me a test: the draft (checked like a save, not saved) with sample values, to the editor's own address, through
  * the app's sender (training mode and staging keep it in the outbox). The send happens outside any transaction; the
- * audit row is written after. Returns the address. Anyone who may view the message may test it: it goes only to them.
- * While email is paused only an admin's test goes out.
+ * audit row is written after. Returns the address, and whether the test was kept in the outbox because email is paused.
+ * Anyone who may view the message may test it: it goes only to them. While email is paused only an admin's test goes out.
  */
-export async function sendTestMessage(actor: Actor, run: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>, key: string, draft: MessageText): Promise<string> {
+export async function sendTestMessage(actor: Actor, run: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>, key: string, draft: MessageText): Promise<{ to: string; kept: boolean }> {
   assertCan(actor, "settings.notifications");
   const { def } = defOf(key);
   const m = clean({ subject: String(draft.subject ?? ""), body: String(draft.body ?? "") });
   const problem = messageProblem(def, m);
   if (problem) throw new ValidationError(problem);
-  const { email, values } = await run(async (tx) => ({
+  const { email, values, paused } = await run(async (tx) => ({
     email: (await tx.select({ email: users.email }).from(users).where(eq(users.id, actor.userId)))[0]?.email,
     values: await previewValues(tx, key),
+    paused: (await getSettings(tx)).email.paused,
   }));
   if (!email) throw new ValidationError("Your account has no email address.");
   const r = renderMessage(m, values);
@@ -159,5 +160,5 @@ export async function sendTestMessage(actor: Actor, run: <T>(fn: (tx: Tx) => Pro
     throw new ValidationError(`The test email was not sent: ${e instanceof Error ? e.message.slice(0, 300) : "unknown error"}`);
   }
   await run((tx) => recordAudit(tx, { actor, action: "email_message.test", entityType: "email_message", entityId: key, after: { to: email } }));
-  return email;
+  return { to: email, kept: paused && actor.role !== "admin" };
 }
