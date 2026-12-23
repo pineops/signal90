@@ -1,6 +1,6 @@
 import { and, asc, count, eq, gt, isNotNull, isNull, like, lt, lte, min, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
-import { accounts, authThrottle, invites, sessions, users, vendors, vendorUsers, verifications } from "@/db/schema";
+import { accounts, apiKeys, authThrottle, calendarTokens, invites, sessions, users, vendors, vendorUsers, verifications } from "@/db/schema";
 import { lockUser } from "../assignments/person-lock";
 import { managedVendorIdsOf } from "../vendors/managers";
 import type { Actor } from "../actor";
@@ -250,7 +250,8 @@ export async function endTwoFactorChallenges(tx: Db | Tx, userId: string): Promi
  * After a completed password reset: clears an inactivity or forced lock and
  * forgets trusted devices, so the next sign-in needs the emailed code. Every
  * other reset link and every unused invite stops working, so none of them can
- * set the password again. The person's lock comes first, as an email change and deactivation take it.
+ * set the password again. The person's API keys and calendar feed links are revoked, so whoever reset the
+ * password from a taken-over mailbox cannot leave the old ones running unnoticed. The person's lock comes first, as an email change and deactivation take it.
  */
 export async function completePasswordReset(db: Db, userId: string): Promise<void> {
   await db.transaction(async (tx) => {
@@ -264,6 +265,12 @@ export async function completePasswordReset(db: Db, userId: string): Promise<voi
     await revokeResetTokens(tx, userId);
     await tx.delete(invites).where(and(eq(invites.userId, userId), isNull(invites.usedAt)));
     await recordAudit(tx, { actor: "system", action: "user.password_reset", entityType: "user", entityId: userId });
+    const now = new Date();
+    const keys = await tx.update(apiKeys).set({ revokedAt: now }).where(and(eq(apiKeys.createdBy, userId), isNull(apiKeys.revokedAt))).returning({ id: apiKeys.id, name: apiKeys.name, prefix: apiKeys.prefix });
+    // Sequential: audit writes in this transaction.
+    for (const k of keys) await recordAudit(tx, { actor: "system", action: "api_key.revoke", entityType: "api_key", entityId: k.id, after: { name: k.name, prefix: k.prefix, revokedAt: now }, reason: "Password reset" });
+    const feeds = await tx.update(calendarTokens).set({ revokedAt: now, updatedAt: now }).where(and(eq(calendarTokens.userId, userId), isNull(calendarTokens.revokedAt))).returning({ id: calendarTokens.id });
+    for (const t of feeds) await recordAudit(tx, { actor: "system", action: "calendar_token.revoke", entityType: "calendar_token", entityId: t.id, reason: "Password reset" });
     if (!u.lockedAt) return;
     const unlocked = await tx
       .update(users)
