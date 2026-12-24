@@ -136,6 +136,12 @@ describe("scripts/restore.sh (owner decision 2026-12-21)", () => {
     expect(r.out).toContain("Then start the site: docker compose up -d");
   });
 
+  test("one file uploaded after the backup is named as one", () => {
+    const r = restore(["--yes", "--key", key, backup], "", { FAKE_MOVED: "1" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("Moved 1 file uploaded after the backup was made to ");
+  });
+
   test("files uploaded after the backup are moved to a dated folder only root can read, and it is named", () => {
     const r = restore(["--yes", "--key", key, backup], "", { FAKE_MOVED: "2" });
     expect(r.code, r.out).toBe(0);

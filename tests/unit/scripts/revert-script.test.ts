@@ -295,6 +295,13 @@ describe("scripts/revert.sh", () => {
     }
   });
 
+  test("one file uploaded after the backup is named as one", () => {
+    updated();
+    const r = revert(["--yes", "--key", key], "", { FAKE_MOVED: "1" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("Moved 1 file uploaded after the backup was made to ");
+  });
+
   test("files uploaded after the backup are moved to a dated folder only root can read, and the revert names it (owner decision 2026-12-21)", () => {
     updated();
     const r = revert(["--yes", "--key", key], "", { FAKE_MOVED: "3" });

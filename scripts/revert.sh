@@ -122,7 +122,9 @@ restore_files() {
     rmdir "$aside" 2>/dev/null || echo "Files uploaded after the backup was made may already be in $aside. Check that folder before removing it." >&2
     return 1
   }
-  if [[ "$moved" =~ ^[1-9][0-9]*$ ]]; then
+  if [[ "$moved" == 1 ]]; then
+    echo "Moved 1 file uploaded after the backup was made to $aside (it is not in the backup). Check it, then remove that folder."
+  elif [[ "$moved" =~ ^[1-9][0-9]*$ ]]; then
     echo "Moved $moved files uploaded after the backup was made to $aside (they are not in the backup). Check them, then remove that folder."
   else
     rmdir "$aside" || echo "Check $aside: it holds files that were moved there." >&2
