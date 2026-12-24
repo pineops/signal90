@@ -136,7 +136,7 @@ const standardFonts = () => join(process.cwd(), "node_modules/pdfjs-dist/standar
 export async function pdfPageImages(body: Buffer): Promise<PageImage[]> {
   await assertDecodedSize(body);
   const { getDocument, AnnotationMode } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const doc = await getDocument({ data: new Uint8Array(body), isEvalSupported: false, maxImageSize: MAX_IMAGE_PIXELS, standardFontDataUrl: standardFonts(), verbosity: 0 }).promise;
+  const doc = await getDocument({ data: new Uint8Array(body), maxImageSize: MAX_IMAGE_PIXELS, standardFontDataUrl: standardFonts(), verbosity: 0 }).promise;
   try {
     const out: PageImage[] = [];
     // Sequential: one page's canvas at a time keeps memory flat.
@@ -153,6 +153,6 @@ export async function pdfPageImages(body: Buffer): Promise<PageImage[]> {
     }
     return out;
   } finally {
-    await doc.destroy();
+    await doc.loadingTask.destroy();
   }
 }

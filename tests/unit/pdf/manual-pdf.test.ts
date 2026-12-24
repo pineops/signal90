@@ -91,12 +91,12 @@ describe("manual pdf", () => {
   test("each chapter has a bookmark", async () => {
     const pdf = await renderManualPdf(await manual());
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    const doc = await getDocument({ data: new Uint8Array(pdf), isEvalSupported: false, verbosity: 0 }).promise;
+    const doc = await getDocument({ data: new Uint8Array(pdf), verbosity: 0 }).promise;
     try {
       const outline = (await doc.getOutline()) as Array<{ title: string }>;
       expect(outline.map((o) => o.title)).toEqual(["Chapter 1: Signing in", "Chapter 2: Signing out"]);
     } finally {
-      await doc.destroy();
+      await doc.loadingTask.destroy();
     }
   });
 
