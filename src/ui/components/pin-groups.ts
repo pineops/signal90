@@ -40,9 +40,9 @@ export function splitView(group: PinGroup, zoom: number): { lat: number; lng: nu
 }
 
 /** A group's mark: its markup and its spoken name, which says what choosing it does. */
-export function groupMark(group: PinGroup, zoom: number): { html: string; name: string } {
+export function groupMark(group: PinGroup, zoom: number): { dot: string; name: string } {
   const n = group.pins.length;
-  if (n === 1) return { html: '<span class="ed-dot"></span>', name: group.pins[0].name };
+  if (n === 1) return { dot: '<span class="ed-dot"></span>', name: group.pins[0].name };
   const does = splitView(group, zoom) ? "details close together. Zoom in" : "details at this place. List them";
-  return { html: `<span class="ed-dot ed-dot-many">${n}</span>`, name: `${n} ${does}` };
+  return { dot: `<span class="ed-dot ed-dot-many">${n}</span>`, name: `${n} ${does}` };
 }

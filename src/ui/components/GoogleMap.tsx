@@ -133,8 +133,8 @@ export function GooglePinsMap({
       for (const d of drawn) d.pin.setMap(null);
       const z = m.getZoom() ?? zoom;
       drawn = groupPins(pins, z).map((group) => {
-        const { html, name } = groupMark(group, z);
-        const el = markElement("ed-mark ed-gpin ed-gmark", name, html);
+        const { dot, name } = groupMark(group, z);
+        const el = markElement("ed-mark ed-gpin ed-gmark", name, dot);
         const choose = () => {
           const to = group.pins.length > 1 ? splitView(group, z) : null;
           if (to) {

@@ -93,8 +93,8 @@ export function LeafletMap({
         for (const d of drawn) d.marker.remove();
         const z = m.getZoom();
         drawn = groupPins(pins, z).map((group) => {
-          const { html, name } = groupMark(group, z);
-          const icon = L.divIcon({ className: "ed-mark", html, iconSize: [GROUP_PX, GROUP_PX] });
+          const { dot, name } = groupMark(group, z);
+          const icon = L.divIcon({ className: "ed-mark", html: dot, iconSize: [GROUP_PX, GROUP_PX] });
           const choose = () => {
             const to = group.pins.length > 1 ? splitView(group, z) : null;
             if (to) m.setView([to.lat, to.lng], to.zoom, { animate: !matchMedia("(prefers-reduced-motion: reduce)").matches });

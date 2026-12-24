@@ -42,7 +42,7 @@ describe("splitView", () => {
 
 test("a mark is a dot with the pin's own name, or a number that says what choosing it does", () => {
   const [near, far] = groupPins(pins, 11);
-  expect(groupMark(far, 11)).toEqual({ html: '<span class="ed-dot"></span>', name: "Pin d" });
-  expect(groupMark(near, 11)).toEqual({ html: '<span class="ed-dot ed-dot-many">3</span>', name: "3 details close together. Zoom in" });
+  expect(groupMark(far, 11)).toEqual({ dot: '<span class="ed-dot"></span>', name: "Pin d" });
+  expect(groupMark(near, 11)).toEqual({ dot: '<span class="ed-dot ed-dot-many">3</span>', name: "3 details close together. Zoom in" });
   expect(groupMark(groupPins([pins[0], pins[2]], 11)[0], 11).name).toBe("2 details at this place. List them");
 });

@@ -199,8 +199,8 @@ deputy("08-calendar", 2, B, visit("/calendar"), { target: (page) => main(page).g
 deputy("09-map", 1, B, visit("/map"));
 deputy("09-map", 2, B, async (page) => {
   await page.goto("/map");
-  // A pin, not a zoom button; Leaflet listens for the click on the pin itself, wherever the map placed it.
-  await main(page).getByRole("region", { name: "Map of details" }).locator(".leaflet-marker-icon").first().dispatchEvent("click");
+  // A single detail's dot, not a number; Leaflet listens for the click on the mark itself, wherever the map placed it.
+  await main(page).getByRole("region", { name: "Map of details" }).locator(".leaflet-marker-icon:has(.ed-dot:not(.ed-dot-many))").first().dispatchEvent("click");
 });
 
 deputy("10-open-in-maps", 1, B, async (page) => {
