@@ -44,15 +44,35 @@ function inflatedSize(data: Buffer, limit: number): Promise<number | null> {
 /** Short filter names pdfjs also reads, spelled out. */
 const SHORT_FILTERS: Record<string, string> = { Fl: "FlateDecode", LZW: "LZWDecode", RL: "RunLengthDecode", AHx: "ASCIIHexDecode", A85: "ASCII85Decode" };
 
+/** Brotli named anywhere in the file: it expands a few hundred bytes to megabytes, and no W-9 needs it. */
+const BROTLI = /\/BrotliDecode(?![^\s\0/[\]<>(){}%])/;
+/** Every /Filter in the file, and what pdfjs would read the same way as this check does: a plain name, or a short list of names. */
+const FILTER_KEY = /\/Filter(?![^\s\0/[\]<>(){}%])\s*/g;
+const PLAIN_FILTER = /(?:\/[^\s\0/[\]<>(){}%]+|\[\s*(?:\/[^\s\0/[\]<>(){}%]+\s*){0,8}\])/y;
+/** /F used as a filter's key, which pdfjs reads before /Filter; as a file's name it is text in parentheses. */
+const SHORT_KEY = /\/F(?:\s*[[%/]|\s+\d+\s+\d+\s+R)/;
+
+/** Text with the #xx escapes in its names decoded, as pdfjs reads them. */
+const unescapeNames = (text: string) => text.replace(/#([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(Number.parseInt(h, 16)));
+
+/** Whether some /Filter is written another way (by reference, or with a comment in it), so what pdfjs would read cannot be told here. */
+function oddFilter(text: string): boolean {
+  for (const m of text.matchAll(FILTER_KEY)) {
+    PLAIN_FILTER.lastIndex = m.index + m[0].length;
+    if (!PLAIN_FILTER.test(text)) return true;
+  }
+  return false;
+}
+
 const refuse = () => new Error("The PDF expands too far to draw.");
 
 /** The object being read: where its "obj" is, how far its text has been read, and the /Filter and /Length found so far (null: an indirect length). */
 type ObjectKeys = { at: number; readTo: number; filter?: string; length?: number | null };
 
-/** Reads the object's /Filter and /Length from where it last stopped up to `to`, so no text is read twice. */
+/** Reads the object's /Filter and /Length from where it last stopped up to `to`, so no text is read twice. Throws when a filter goes under the short key. */
 function readKeys(text: string, obj: ObjectKeys, to: number): void {
-  if (obj.filter !== undefined && obj.length !== undefined) return;
-  const keys = text.slice(obj.readTo, to).replace(/#([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(Number.parseInt(h, 16)));
+  const keys = unescapeNames(text.slice(obj.readTo, to));
+  if (SHORT_KEY.test(keys)) throw refuse();
   obj.filter ??= /\/Filter\s*(\[[^\][]*\]|\/[^\s/[\]<>()%]+|\d+\s+\d+\s+R)/.exec(keys)?.[1];
   const length = obj.length === undefined ? /\/Length\s+(\d+)(\s+\d+\s+R)?/.exec(keys) : null;
   if (length) obj.length = length[2] ? null : Number(length[1]);
@@ -64,7 +84,7 @@ async function streamSize(body: Buffer, filter: string, start: number, end: numb
   const data = body.subarray(start, end);
   const names = (filter.match(/\/[^\s/[\]<>()%]+/g) ?? []).map((n) => SHORT_FILTERS[n.slice(1)] ?? n.slice(1));
   const flate = names.indexOf("FlateDecode");
-  if (filter.endsWith("R") || names.includes("LZWDecode") || names.includes("BrotliDecode") || (flate >= 0 && names.length > flate + 1)) throw refuse();
+  if (filter.endsWith("R") || names.includes("LZWDecode") || (flate >= 0 && names.length > flate + 1)) throw refuse();
   if (flate === 0) {
     // Without an exact length, inflated to the end of its own data, which zlib finds, so an "endstream" hidden inside cannot cut it short.
     return (await inflatedSize(exact ? data : body.subarray(start), limit)) ?? data.length * DEFLATE_MAX_RATIO;
@@ -87,12 +107,15 @@ function streamEnd(text: string, length: number | null | undefined, start: numbe
 /**
  * Refuses a PDF whose streams would expand past MAX_DECODED. Flate streams are inflated here, off the main thread,
  * and only counted; one that cannot be (an encrypted file's) counts at deflate's most, as does Flate behind ASCII85
- * or hex. Filters whose growth cannot be bounded here (LZW, Brotli, Flate twice, a filter named by reference) are refused.
+ * or hex. Filters whose growth cannot be bounded here (LZW, Brotli, Flate twice) are refused, as is a filter written so
+ * that it cannot be read here (by reference, with a comment in it, or under the short key /F).
  * Names are read as pdfjs reads them: #xx escapes decoded and short names spelled out. The file is read once, front
  * to back, so a file made to be slow to check is not.
  */
 async function assertDecodedSize(body: Buffer): Promise<void> {
   const text = body.toString("latin1");
+  const named = unescapeNames(text);
+  if (BROTLI.test(named) || oddFilter(named)) throw refuse();
   let total = 0;
   let obj: ObjectKeys = { at: -1, readTo: 0 };
   // The stream counted last. A "stream" inside its data, in the same object, under the same filter, is a word in
