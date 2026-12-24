@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import type { MapPin } from "../../_personnel/LeafletMap";
+import type { MapPin } from "@/ui/components/pin-groups";
 import { PinsMap } from "../../_personnel/PinsMap";
 
 /** A small map with one pin for an officer safety address, on the agency's map provider. */

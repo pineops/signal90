@@ -4,8 +4,9 @@ import { useMemo, useState } from "react";
 import { ButtonLink } from "@/ui/components/Button";
 import { Card } from "@/ui/components/Card";
 import { MapsLink } from "@/ui/components/MapsLink";
+import Link from "next/link";
 import { PayLabel, payRangeText } from "@/ui/components/PayLabel";
-import type { MapPin } from "../_personnel/LeafletMap";
+import type { MapPin } from "@/ui/components/pin-groups";
 import { PinsMap } from "../_personnel/PinsMap";
 
 export type MapJob = {
@@ -14,7 +15,7 @@ export type MapJob = {
   vendorName: string;
   title: string;
   when: string;
-  /** The pin's own label: the date and start time, "Dec 14, 7:45a". */
+  /** What the dot's spoken name starts with: the date and start time, "Dec 14, 7:45a". */
   pinLabel: string;
   where: string;
   address: string | null;
@@ -28,18 +29,19 @@ export type MapJob = {
   held: boolean;
 };
 
-/** The map and the card for the chosen pin, which links to the detail. */
+/** The map and what was chosen on it: one detail's card, or a list of the details that share a place. */
 export function MapView({ jobs, center }: Readonly<{ jobs: MapJob[]; center: { lat: number; lng: number; zoom: number } }>) {
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
   const pins: MapPin[] = useMemo(
-    // The pin shows when the detail is; its name starts with that label and adds the vendor, times and pay.
     () => jobs.map((j) => ({ id: j.id, lat: j.lat, lng: j.lng, label: j.pinLabel, name: `${j.pinLabel}. ${j.vendorName}, ${j.when}, ${payRangeText(j, j.upTo)}${j.held ? ", held" : ""}` })),
     [jobs],
   );
-  const job = jobs.find((j) => j.id === chosen) ?? null;
+  const picked = jobs.filter((j) => chosen.includes(j.id));
+  const job = picked.length === 1 ? picked[0] : null;
   return (
     <div className="flex flex-col gap-3">
       <PinsMap pins={pins} label="Map of details" onSelect={setChosen} center={center} className="h-[55vh] min-h-80" wheel="page" />
+      <div className="flex flex-col gap-3" data-testid="map-choice">
       <output className="block" aria-live="polite">
         {job ? (
           <Card tone="accent">
@@ -61,9 +63,33 @@ export function MapView({ jobs, center }: Readonly<{ jobs: MapJob[]; center: { l
             </div>
           </Card>
         ) : (
-          <p className="m-0 text-sm text-muted">Choose a pin to see the detail.</p>
+          <p className="m-0 text-sm text-muted">
+            {picked.length > 1 ? `${picked.length} details at this place, listed below.` : "Choose a dot to see the detail. A number is that many details close together: choose it to zoom in."}
+          </p>
         )}
       </output>
+      {picked.length > 1 ? (
+        <Card tone="accent">
+          <ul aria-label="Details at this place" className="m-0 flex max-h-96 list-none flex-col divide-y divide-line overflow-y-auto p-0">
+            {picked.map((j) => (
+              <li key={j.id} className="flex items-start justify-between gap-3 py-2">
+                <span className="flex min-w-0 flex-col">
+                  <Link href={`/jobs/${j.number}`} className="font-semibold text-link underline">
+                    {j.vendorName}, {j.when}
+                  </Link>
+                  <span className="text-sm text-muted">
+                    {j.title}
+                    {j.held ? ". Held: no new sign-ups for now." : ""}
+                  </span>
+                </span>
+                <PayLabel totalCents={j.totalCents} rateCents={j.rateCents} upTo={j.upTo} />
+              </li>
+            ))}
+          </ul>
+          <MapsLink address={picked[0].address} lat={picked[0].lat} lng={picked[0].lng} />
+        </Card>
+      ) : null}
+      </div>
     </div>
   );
 }

@@ -2,12 +2,13 @@
 
 import { GooglePinsMap, useGoogleMaps } from "@/ui/components/GoogleMap";
 import { MapFallbackNotice, useMapConfig } from "@/ui/components/MapConfig";
-import { LeafletMap, type MapPin } from "./LeafletMap";
+import type { MapPin } from "@/ui/components/pin-groups";
+import { LeafletMap } from "./LeafletMap";
 
 type Props = Readonly<{
   pins: MapPin[];
   label: string;
-  onSelect?: (id: string) => void;
+  onSelect?: (ids: string[]) => void;
   className?: string;
   zoom?: number;
   center: { lat: number; lng: number; zoom: number };

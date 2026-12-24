@@ -286,13 +286,18 @@ test.describe("maps menu and scroll position on a phone", () => {
     await page.screenshot({ path: `${E2E.screenshotDir}/maps-menu-job-row-phone.png` });
 
     await page.goto("/map");
-    // Each pin shows its date and start time; its spoken name starts with those words, then the vendor, time and pay.
-    const pins = page.getByRole("region", { name: "Map of details" }).getByRole("button", { name: /^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}[ap]/ });
-    await expect(pins.first()).toHaveAccessibleName(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}[ap]\. .+, .+\$/);
-    // Town center patrol: a pinned location with an address. (Harbor dock watch, at the same place and price, has a pin too.)
-    await page.getByRole("region", { name: "Map of details" }).getByRole("button", { name: "$280 at $70/hr" }).first().click();
-    // The chosen pin's card (the list of details below the map has its own Open in Maps buttons).
-    await page.locator('#main output[aria-live="polite"]').getByRole("button", { name: "Open in Maps" }).click();
+    // By keyboard: Enter on a number zooms in and keeps the focus on the mark its first detail is in, until a dot's card
+    // or the list of details at one place is shown.
+    const marks = page.getByRole("region", { name: "Map of details" }).getByRole("button", { name: /details (close together|at this place)|^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}[ap]\. .+, .+\$/ });
+    const openInMaps = page.getByTestId("map-choice").getByRole("button", { name: "Open in Maps" });
+    await marks.first().focus();
+    await expect(async () => {
+      if (await openInMaps.isVisible()) return;
+      await page.keyboard.press("Enter");
+      await expect(openInMaps).toBeVisible({ timeout: 700 });
+    }).toPass({ timeout: 25_000 });
+    await page.screenshot({ path: `${E2E.screenshotDir}/map-choice-phone.png`, fullPage: true });
+    await openInMaps.click();
     const pin = await menuFits(page);
     expect(pin.right).toBeLessThanOrEqual(PHONE.width);
     expect(pin.left).toBeGreaterThanOrEqual(0);
