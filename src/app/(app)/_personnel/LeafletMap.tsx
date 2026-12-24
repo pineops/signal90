@@ -69,6 +69,12 @@ export function LeafletMap({
           const el = mk.getElement();
           el?.setAttribute("role", "button");
           el?.setAttribute("aria-label", name);
+          // Leaflet calls no click for a key press on a marker.
+          el?.addEventListener("keydown", (e) => {
+            if (!choose || (e.key !== "Enter" && e.key !== " ")) return;
+            e.preventDefault();
+            choose();
+          });
         });
         if (choose) mk.on("click", choose);
         return mk.addTo(m);

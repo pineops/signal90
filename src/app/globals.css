@@ -44,9 +44,6 @@
   }
   /* The Map page: a dot for a detail, a numbered circle for several. The mark around it is the 44 px tap area. */
   .ed-map .ed-mark {
-    display: flex;
-    align-items: center;
-    justify-content: center;
     width: 44px;
     height: 44px;
     background: none;
@@ -57,6 +54,11 @@
     margin: -22px 0 0 -22px;
   }
   .ed-dot {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: block;
+    transform: translate(-50%, -50%);
     box-sizing: border-box;
     width: 18px;
     height: 18px;

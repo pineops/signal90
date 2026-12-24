@@ -68,6 +68,11 @@ test("a focused map mark shows a ring in two colours, and the numbers count ever
   const ring = await marks.first().locator(".ed-dot").evaluate((el) => ({ outline: getComputedStyle(el).outlineStyle, halo: getComputedStyle(el).boxShadow }));
   expect(ring.outline).toBe("solid");
   expect(ring.halo).toContain("4px");
+  for (const dot of await marks.locator(".ed-dot").all()) {
+    const box = (await dot.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(18);
+    expect(box.height).toBeGreaterThanOrEqual(18);
+  }
   const shown = (await marks.allInnerTexts()).reduce((n, s) => n + (Number(s) || 1), 0);
   const listed = await page.getByRole("list", { name: "Details on the map" }).getByRole("listitem").count();
   expect(shown).toBeGreaterThan(1);
