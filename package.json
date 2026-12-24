@@ -31,7 +31,7 @@
     "ical.js": "^2.2.1",
     "leaflet": "1.9.4",
     "next": "^16.5.3",
-    "nodemailer": "^10.6.8",
+    "nodemailer": "^10.6.10",
     "pdfjs-dist": "6.5.438",
     "pdfkit": "0.21.0",
     "pg": "^8.23.1",
