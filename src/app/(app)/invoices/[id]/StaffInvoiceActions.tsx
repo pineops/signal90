@@ -18,7 +18,6 @@ import {
 } from "../../coordinate/_coordinator/actions";
 import { useCoordAction } from "../../coordinate/_coordinator/status";
 import { usePanelFocus } from "@/ui/hooks/use-panel-focus";
-import { W9_EMAIL_RISK } from "@/domain/w9/email-warning";
 import { W9EmailConfirm } from "./W9EmailConfirm";
 
 /**
@@ -191,7 +190,7 @@ function ResendFields({ billingEmails, attachW9, text, setText, busy, back }: Re
       <div className="flex flex-col gap-1 rounded-md border border-line bg-subtle p-3 text-sm" data-testid="resend-recipients">
         <span className="font-semibold">This resend goes to</span>
         <span>{[...new Set([...billingEmails, ...(text.trim() ? [text.trim().toLowerCase()] : [])])].join(", ") || "No billing email on file. Add one to the vendor first."}</span>
-        {attachW9 ? <span>The W-9 goes only to the vendor&apos;s billing emails. {W9_EMAIL_RISK}</span> : null}
+        {attachW9 ? <span>The W-9 goes only to the vendor&apos;s billing emails.</span> : null}
         <span className="text-muted">Same invoice and revision. Nobody&apos;s response time changes.</span>
       </div>
       <div className="flex gap-2">

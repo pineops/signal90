@@ -1,5 +1,5 @@
 ## Everyone
-- **A clearer map.** Each detail is now a dot, and details close together show as one number. Choose a number or zoom in and it breaks up. Details at the same place are listed under the map. Enter and Space now choose what is focused on the map.
+- **A clearer map.** Each detail is now a dot, and details close together show as one number. Choose a number or zoom in and it breaks up. Details at the same place are listed under the map.
 
 ## Personnel
 - **New password, new calendar link.** Setting a new password with a reset link ends your calendar link. Make a new one under Calendar link on Profile, and replace the old one in your phone calendar.

@@ -146,11 +146,13 @@ describe("Resend invoice", () => {
     expect(actions.resendInvoiceAction).toHaveBeenCalledWith({ invoiceId: "inv-1", alsoTo: "", w9Confirmed: false });
   });
 
-  test("shows the W-9 risk when the W-9 goes again", () => {
+  test("says who gets the W-9, and shows its risk once, with the question", () => {
     const s = show({ status: "sent", canSendNow: false, canResend: true });
     s.click("Resend invoice");
     expect(s.text()).toContain("The W-9 goes only to the vendor's billing emails.");
-    expect(s.text()).toContain(W9_EMAIL_RISK);
+    expect(s.text()).not.toContain(W9_EMAIL_RISK);
+    s.submit();
+    expect(s.text()?.split(W9_EMAIL_RISK)).toHaveLength(2);
   });
 
   test("says nothing about a W-9 when W-9s are not uploaded in Signal 90, whatever the invoice carries", () => {
