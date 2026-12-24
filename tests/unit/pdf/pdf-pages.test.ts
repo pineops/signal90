@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deflateSync } from "node:zlib";
+import { brotliCompressSync, deflateSync } from "node:zlib";
 import { describe, expect, test, vi } from "vitest";
 import PDFDocument from "pdfkit";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
@@ -119,6 +119,9 @@ describe("a W-9 that expands too far is refused before pdfjs decodes it (AUD-FIL
     const page = deflateSync(Buffer.from("BT /F1 12 Tf 72 720 Td (Hello) Tj ET"));
     await expect(pdfPageImages(pdfWithStream(deflateSync(page), "[/FlateDecode /FlateDecode]"))).rejects.toThrow("The PDF expands too far to draw.");
     await expect(pdfPageImages(pdfWithStream(page, "/LZWDecode"))).rejects.toThrow("The PDF expands too far to draw.");
+    // pdfjs 6 reads Brotli too, which expands a few hundred bytes to megabytes.
+    const brotli = brotliCompressSync(Buffer.alloc(8 * 1024 * 1024));
+    for (const filter of ["/BrotliDecode", "/Brotli#44ecode", "[/ASCIIHexDecode /BrotliDecode]"]) await expect(pdfPageImages(pdfWithStream(brotli, filter))).rejects.toThrow("The PDF expands too far to draw.");
     expect(await pdfPageImages(pdfWithStream(page, "/FlateDecode"))).toHaveLength(1);
   }, 30_000);
 

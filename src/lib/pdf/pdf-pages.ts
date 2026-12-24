@@ -64,7 +64,7 @@ async function streamSize(body: Buffer, filter: string, start: number, end: numb
   const data = body.subarray(start, end);
   const names = (filter.match(/\/[^\s/[\]<>()%]+/g) ?? []).map((n) => SHORT_FILTERS[n.slice(1)] ?? n.slice(1));
   const flate = names.indexOf("FlateDecode");
-  if (filter.endsWith("R") || names.includes("LZWDecode") || (flate >= 0 && names.length > flate + 1)) throw refuse();
+  if (filter.endsWith("R") || names.includes("LZWDecode") || names.includes("BrotliDecode") || (flate >= 0 && names.length > flate + 1)) throw refuse();
   if (flate === 0) {
     // Without an exact length, inflated to the end of its own data, which zlib finds, so an "endstream" hidden inside cannot cut it short.
     return (await inflatedSize(exact ? data : body.subarray(start), limit)) ?? data.length * DEFLATE_MAX_RATIO;
@@ -87,7 +87,7 @@ function streamEnd(text: string, length: number | null | undefined, start: numbe
 /**
  * Refuses a PDF whose streams would expand past MAX_DECODED. Flate streams are inflated here, off the main thread,
  * and only counted; one that cannot be (an encrypted file's) counts at deflate's most, as does Flate behind ASCII85
- * or hex. Filters whose growth cannot be bounded here (LZW, Flate twice, a filter named by reference) are refused.
+ * or hex. Filters whose growth cannot be bounded here (LZW, Brotli, Flate twice, a filter named by reference) are refused.
  * Names are read as pdfjs reads them: #xx escapes decoded and short names spelled out. The file is read once, front
  * to back, so a file made to be slow to check is not.
  */
