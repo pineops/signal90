@@ -46,3 +46,51 @@ export function groupMark(group: PinGroup, zoom: number): { dot: string; name: s
   const does = splitView(group, zoom) ? "details close together. Zoom in" : "details at this place. List them";
   return { dot: `<span class="ed-dot ed-dot-many">${n}</span>`, name: `${n} ${does}` };
 }
+
+/** Runs `choose` when Enter or Space is pressed on a mark, as a button does. */
+export function chooseByKey(el: HTMLElement, choose: () => void): void {
+  el.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    choose();
+  });
+}
+
+/** One mark on the map, as its provider drew it. */
+type DrawnMark = { focused: () => boolean; focus: () => void; remove: () => void };
+
+/**
+ * The marks of a map that groups its pins, for either provider: `draw` replaces them for the zoom the map is at now.
+ * Choosing a dot, or a number whose pins share one place, calls `select`; any other number calls `zoomTo`.
+ */
+export function groupedMarks(o: {
+  pins: readonly MapPin[];
+  zoom: () => number;
+  add: (group: PinGroup, mark: { dot: string; name: string }, choose: () => void) => DrawnMark;
+  zoomTo: (view: { lat: number; lng: number; zoom: number }) => void;
+  select: (ids: string[]) => void;
+}): { draw: () => void; clear: () => void } {
+  let drawn: Array<{ mark: DrawnMark; ids: string[] }> = [];
+  const clear = () => {
+    for (const d of drawn) d.mark.remove();
+    drawn = [];
+  };
+  const add = (group: PinGroup, zoom: number) => {
+    const ids = group.pins.map((p) => p.id);
+    const choose = () => {
+      const view = splitView(group, zoom);
+      if (view) o.zoomTo(view);
+      else o.select(ids);
+    };
+    return { ids, mark: o.add(group, groupMark(group, zoom), choose) };
+  };
+  const draw = () => {
+    // A mark that had the focus gives it to the mark its first pin is in now.
+    const focused = drawn.find((d) => d.mark.focused())?.ids[0];
+    clear();
+    const zoom = o.zoom();
+    drawn = groupPins(o.pins, zoom).map((group) => add(group, zoom));
+    if (focused !== undefined) drawn.find((d) => d.ids.includes(focused))?.mark.focus();
+  };
+  return { draw, clear };
+}

@@ -35,7 +35,8 @@ describe("a completed password reset", () => {
     expect(feeds.filter((f) => f.userId === other.userId && !f.revokedAt)).toHaveLength(1);
 
     const keyAudit = await db.select().from(auditLog).where(and(eq(auditLog.action, "api_key.revoke"), eq(auditLog.reason, "Password reset")));
-    expect(keyAudit.map((a) => a.entityId).sort()).toEqual([one.id, two.id].sort());
+    expect(keyAudit).toHaveLength(2);
+    expect(new Set(keyAudit.map((a) => a.entityId))).toEqual(new Set([one.id, two.id]));
     expect(keyAudit.every((a) => a.actorUserId === null)).toBe(true);
     const feedAudit = await db.select().from(auditLog).where(and(eq(auditLog.action, "calendar_token.revoke"), eq(auditLog.reason, "Password reset")));
     expect(feedAudit).toHaveLength(1);

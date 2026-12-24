@@ -18,7 +18,9 @@ describe("groupPins", () => {
     const many = Array.from({ length: 200 }, (_, i) => pin(`p${i}`, 29 + ((i * 37) % 100) / 100, -82 - ((i * 61) % 100) / 100));
     for (let z = 3; z <= 19; z++) {
       const groups = groupPins(many, z);
-      expect(groups.flatMap((g) => g.pins.map((p) => p.id)).sort()).toEqual(many.map((p) => p.id).sort());
+      const ids = groups.flatMap((g) => g.pins.map((p) => p.id));
+      expect(ids).toHaveLength(many.length);
+      expect(new Set(ids)).toEqual(new Set(many.map((p) => p.id)));
       expect(groupPins(groups.map((g, i) => pin(String(i), g.lat, g.lng)), z)).toHaveLength(groups.length);
     }
     expect(GROUP_PX).toBeGreaterThanOrEqual(24);

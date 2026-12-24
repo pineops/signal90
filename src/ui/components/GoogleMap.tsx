@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { MapConfig } from "./MapConfig";
 import { baseOptions, googleFailed, guardGoogleWheel, htmlPin, loadGoogleMaps, MAP_TYPES, markGoogle, onGoogleFailure, type GMap, type GoogleMaps, type HtmlPin, type MapTypeId } from "./google-maps";
-import { groupMark, groupPins, splitView, type MapPin, type PinGroup } from "./pin-groups";
+import { chooseByKey, groupedMarks, type MapPin } from "./pin-groups";
 import { useWheelHint, WheelHint } from "./wheel-zoom";
 import { PinMoved } from "./PinMoved";
 
@@ -126,43 +126,32 @@ export function GooglePinsMap({
       pin.setMap(m);
       return pin;
     };
-    let drawn: Array<{ pin: HtmlPin; group: PinGroup }> = [];
-    const draw = () => {
-      // A mark that had the focus gives it to the mark its first pin is in now.
-      const focused = drawn.find((d) => d.pin.el === document.activeElement)?.group.pins[0].id;
-      for (const d of drawn) d.pin.setMap(null);
-      const z = m.getZoom() ?? zoom;
-      drawn = groupPins(pins, z).map((group) => {
-        const { dot, name } = groupMark(group, z);
+    const marks = groupedMarks({
+      pins,
+      zoom: () => m.getZoom() ?? zoom,
+      add: (group, { dot, name }, choose) => {
         const el = markElement("ed-mark ed-gpin ed-gmark", name, dot);
-        const choose = () => {
-          const to = group.pins.length > 1 ? splitView(group, z) : null;
-          if (to) {
-            m.setCenter({ lat: to.lat, lng: to.lng });
-            m.setZoom(to.zoom);
-          } else select.current?.(group.pins.map((p) => p.id));
-        };
         el.addEventListener("click", choose);
-        el.addEventListener("keydown", (ev) => {
-          if (ev.key === "Enter" || ev.key === " ") {
-            ev.preventDefault();
-            choose();
-          }
-        });
-        return { group, pin: place(group, el) };
-      });
-      const next = focused ? drawn.find((d) => d.group.pins.some((p) => p.id === focused)) : undefined;
-      // Google adds a mark's element to the page a moment after setMap.
-      if (next) requestAnimationFrame(() => next.pin.el.focus({ preventScroll: true }));
-    };
+        chooseByKey(el, choose);
+        const pin = place(group, el);
+        // Google adds a mark's element to the page a moment after setMap.
+        return { focused: () => el === document.activeElement, focus: () => { requestAnimationFrame(() => el.focus({ preventScroll: true })); }, remove: () => pin.setMap(null) };
+      },
+      zoomTo: (to) => {
+        m.setCenter({ lat: to.lat, lng: to.lng });
+        m.setZoom(to.zoom);
+      },
+      select: (ids) => select.current?.(ids),
+    });
     const labeled = grouped ? [] : pins.map((p) => place(p, pinElement(p.label, p.name, p.tone ?? "pay")));
     if (grouped) {
-      draw();
-      m.addListener("zoom_changed", draw);
+      marks.draw();
+      m.addListener("zoom_changed", marks.draw);
     }
     return () => {
       unguard();
-      for (const p of [...labeled, ...drawn.map((d) => d.pin)]) p.setMap(null);
+      for (const p of labeled) p.setMap(null);
+      marks.clear();
       maps.event.clearInstanceListeners(m);
       map.current = null;
     };
