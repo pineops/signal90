@@ -90,7 +90,7 @@ export const W9_UNCONFIRMED = "A W-9 can now go with this invoice. Reload the pa
  * Whether the email would carry the payee's W-9: uploaded in the app, the invoice set to attach one, and a W-9 that
  * may go to this vendor (attachableW9), read now rather than when the sender's page loaded.
  */
-async function w9WouldGo(tx: Tx, inv: { payeeUserId: string; vendorId: string; attachW9: boolean }): Promise<boolean> {
+export async function w9WouldGo(tx: Tx, inv: { payeeUserId: string; vendorId: string; attachW9: boolean }): Promise<boolean> {
   if (!inv.attachW9 || w9Mode(await getSettings(tx)) !== "uploaded") return false;
   return (await attachableW9(tx, inv.payeeUserId, inv.vendorId)).w9 !== null;
 }

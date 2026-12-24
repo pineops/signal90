@@ -128,6 +128,24 @@ describe("Approve and send", () => {
 });
 
 describe("Resend invoice", () => {
+  const sent = { status: "sent", canSendNow: false, canResend: true };
+  test("with a W-9 attached asks first, then resends with it confirmed", () => {
+    const s = show(sent);
+    s.click("Resend invoice");
+    s.submit();
+    expect(s.text()).toContain("cannot be recalled");
+    expect(actions.resendInvoiceAction).not.toHaveBeenCalled();
+    s.click("Send with the W-9");
+    expect(actions.resendInvoiceAction).toHaveBeenCalledWith({ invoiceId: "inv-1", alsoTo: "", w9Confirmed: true });
+  });
+
+  test.each([{ attachW9: false }, { payeeHasW9: false }, { w9s: false }])("goes at once when no W-9 would go (%o)", (o) => {
+    const s = show({ ...sent, ...o });
+    s.click("Resend invoice");
+    s.submit();
+    expect(actions.resendInvoiceAction).toHaveBeenCalledWith({ invoiceId: "inv-1", alsoTo: "", w9Confirmed: false });
+  });
+
   test("shows the W-9 risk when the W-9 goes again", () => {
     const s = show({ status: "sent", canSendNow: false, canResend: true });
     s.click("Resend invoice");

@@ -12,6 +12,7 @@ import { assignments, auditLog, invoiceEvents, invoices, users, vendors, vendorU
 import type { Actor } from "@/domain/actor";
 import { billAssignment } from "@/domain/billing/bill";
 import { ForbiddenError, RuleViolation, ValidationError } from "@/domain/errors";
+import { W9_UNCONFIRMED } from "@/domain/invoices/email";
 import { approveInvoice, resendInvoice } from "@/domain/invoices/review";
 import { updateSettings } from "@/domain/settings/settings";
 import { agencyInstant } from "@/domain/time/agency-time";
@@ -164,7 +165,11 @@ describe("resend an invoice", () => {
     await drain();
     mail.clear();
     const since = new Date();
-    await db.transaction((tx) => resendInvoice(admin, tx, inv.id, { alsoTo: "owner@vendor.example" }, LATER));
+    // Refused without the second click ("Send with the W-9"), and nothing goes.
+    await expect(db.transaction((tx) => resendInvoice(admin, tx, inv.id, { alsoTo: "owner@vendor.example" }, LATER))).rejects.toThrow(W9_UNCONFIRMED);
+    await drain();
+    expect(mail.sent).toHaveLength(0);
+    await db.transaction((tx) => resendInvoice(admin, tx, inv.id, { alsoTo: "owner@vendor.example", w9Confirmed: true }, LATER));
     await drain();
     const byTo = Object.fromEntries(mail.sent.map((m) => [m.to.join(","), m.attachments!.map((x) => x.filename)]));
     expect(Object.keys(byTo).sort(byText)).toEqual(["ap@vendor.example,books@vendor.example", "owner@vendor.example"]);
