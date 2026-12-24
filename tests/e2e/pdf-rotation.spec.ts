@@ -40,10 +40,10 @@ function overlap(a: Box, b: Box): number {
   return (w * h) / Math.min(a.width * a.height, b.width * b.height);
 }
 
-test("a scan saved turned 90, 180 or 270 degrees shows with its text layer over the drawn words", async ({ page, context }) => {
+test("a page upright or turned 90, 180 or 270 degrees shows with its text layer over the drawn words", async ({ page, context }) => {
   await signInAs(context, "coordinator");
   const number = (await one<{ n: string }>("select i.number::text as n from invoices i join assignments a on a.id = i.assignment_id join jobs j on j.id = a.job_id where j.title = $1", [FIXTURE.invoicedJob])).n;
-  for (const rotate of [90, 180, 270]) {
+  for (const rotate of [0, 90, 180, 270]) {
     await page.unrouteAll();
     await page.route("**/api/v1/invoices/*/pdf", (route) => route.fulfill({ status: 200, contentType: "application/pdf", body: rotatedPdf(rotate) }));
     await page.goto(`/invoices/${number}/pdf`);
@@ -74,7 +74,7 @@ test("a scan saved turned 90, 180 or 270 degrees shows with its text layer over 
     expect(ink.width, `${rotate} degrees: the word is drawn`).toBeGreaterThan(10);
     const text = (await word.boundingBox())!;
     // Turned a quarter, the word runs down the page: its box is taller than wide, like the ink.
-    expect(ink.height > ink.width, `${rotate} degrees: ink orientation`).toBe(rotate !== 180);
+    expect(ink.height > ink.width, `${rotate} degrees: ink orientation`).toBe(rotate % 180 !== 0);
     expect(overlap(ink, text), `${rotate} degrees: text layer over the drawn word, ink ${JSON.stringify(ink)}, text ${JSON.stringify(text)}`).toBeGreaterThan(0.5);
   }
 });

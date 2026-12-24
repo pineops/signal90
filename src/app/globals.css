@@ -136,12 +136,18 @@ html[data-signing-out] body > :not([data-shell="pending-sign-out"]) {
   --scale-round-x: 1px;
   --scale-round-y: 1px;
 }
+/* pdf.js sets --min-font-size, --font-height, --scale-x and --rotate on the words and leaves their size and place to these rules. */
 .pdf-page .textLayer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
   position: absolute;
   inset: 0;
   overflow: clip;
   text-align: initial;
   line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
   text-size-adjust: none;
   forced-color-adjust: none;
   transform-origin: 0 0;
@@ -167,11 +173,15 @@ html[data-signing-out] body > :not([data-shell="pending-sign-out"]) {
 }
 .pdf-page .textLayer > :not(.markedContent),
 .pdf-page .textLayer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
   z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
 }
-.pdf-page .textLayer span.markedContent {
-  top: 0;
-  height: 0;
+.pdf-page .textLayer .markedContent {
+  display: contents;
 }
 .pdf-page .textLayer ::selection {
   background: rgb(0 0 255 / 0.25);
