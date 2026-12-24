@@ -74,9 +74,10 @@ test("a focused map mark shows a ring in two colours, and the numbers count ever
     expect(box.height).toBeGreaterThanOrEqual(18);
   }
   const shown = (await marks.allInnerTexts()).reduce((n, s) => n + (Number(s) || 1), 0);
-  const listed = await page.getByRole("list", { name: "Details on the map" }).getByRole("listitem").count();
-  expect(shown).toBeGreaterThan(1);
-  expect(shown).toBeLessThanOrEqual(listed);
+  // The page says how many details have a place on the map.
+  const placed = Number.parseInt(await page.getByText(/^\d+ details?\./).innerText(), 10);
+  expect(placed).toBeGreaterThan(1);
+  expect(shown).toBe(placed);
   await page.screenshot({ path: `${E2E.screenshotDir}/map-groups-desktop.png` });
 });
 

@@ -134,8 +134,16 @@ export function GooglePinsMap({
         el.addEventListener("click", choose);
         chooseByKey(el, choose);
         const pin = place(group, el);
-        // Google adds a mark's element to the page a moment after setMap.
-        return { focused: () => el === document.activeElement, focus: () => { requestAnimationFrame(() => el.focus({ preventScroll: true })); }, remove: () => pin.setMap(null) };
+        // Google adds a mark's element to the page a moment after setMap. Until then a mark due the focus counts as having it, so a second zoom step passes it on.
+        let due = false;
+        const focus = () => {
+          due = true;
+          requestAnimationFrame(() => {
+            due = false;
+            el.focus({ preventScroll: true });
+          });
+        };
+        return { focused: () => due || el === document.activeElement, focus, remove: () => pin.setMap(null) };
       },
       zoomTo: (to) => {
         m.setCenter({ lat: to.lat, lng: to.lng });
