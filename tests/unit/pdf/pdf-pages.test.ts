@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deflateSync } from "node:zlib";
+import { brotliCompressSync, deflateSync } from "node:zlib";
 import { describe, expect, test, vi } from "vitest";
 import PDFDocument from "pdfkit";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
@@ -119,7 +119,23 @@ describe("a W-9 that expands too far is refused before pdfjs decodes it (AUD-FIL
     const page = deflateSync(Buffer.from("BT /F1 12 Tf 72 720 Td (Hello) Tj ET"));
     await expect(pdfPageImages(pdfWithStream(deflateSync(page), "[/FlateDecode /FlateDecode]"))).rejects.toThrow("The PDF expands too far to draw.");
     await expect(pdfPageImages(pdfWithStream(page, "/LZWDecode"))).rejects.toThrow("The PDF expands too far to draw.");
+    // pdfjs 6 reads Brotli too, which expands a few hundred bytes to megabytes.
+    const brotli = brotliCompressSync(Buffer.alloc(8 * 1024 * 1024));
+    for (const filter of ["/BrotliDecode", "/Brotli#44ecode", "[/ASCIIHexDecode /BrotliDecode]"]) await expect(pdfPageImages(pdfWithStream(brotli, filter))).rejects.toThrow("The PDF expands too far to draw.");
     expect(await pdfPageImages(pdfWithStream(page, "/FlateDecode"))).toHaveLength(1);
+  }, 30_000);
+
+  test("a filter written so that it cannot be read here is refused, whatever it names", async () => {
+    const page = deflateSync(Buffer.from("BT /F1 12 Tf 72 720 Td (Hello) Tj ET"));
+    const length = String(page.length);
+    // The short key, a list by reference, a comment before the name or in the list, and each of the first two under #xx escapes.
+    for (const [filter, keys] of [["", " /F /FlateDecode"], ["", " /F [/FlateDecode]"], ["", " /F 6 0 R"], ["/FlateDecode", " /F /LZWDecode"], ["", " /#46 /FlateDecode"], ["[6 0 R]", ""], ["6 0 R", ""], ["% note\n/FlateDecode", ""], ["[% note\n/FlateDecode]", ""], ["", " /Filte#72 6 0 R"]]) {
+      await expect(pdfPageImages(pdfWithStream(page, filter, length + keys)), filter + keys).rejects.toThrow("The PDF expands too far to draw.");
+    }
+    // Brotli is refused by its name, wherever that is written.
+    await expect(pdfPageImages(pdfWithStream(page, "/FlateDecode", `${length} /Note [/BrotliDecode]`))).rejects.toThrow("The PDF expands too far to draw.");
+    // Ordinary spellings are still drawn: a list of one, spaces, and a file's name under /F.
+    for (const filter of ["[/FlateDecode]", "[ /FlateDecode ]", "  /FlateDecode"]) expect(await pdfPageImages(pdfWithStream(page, filter)), filter).toHaveLength(1);
   }, 30_000);
 
   test("the word stream inside a page's own data is not counted as more streams", async () => {

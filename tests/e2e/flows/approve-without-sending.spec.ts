@@ -92,6 +92,8 @@ test("approve without sending then Send now, a paid invoice sent as paid, and a 
     await coordinator.getByLabel("Also send to").fill(extra);
     await expect(coordinator.getByTestId("resend-recipients")).toContainText("The W-9 goes only to the vendor's billing emails.");
     await coordinator.getByRole("button", { name: "Resend invoice" }).click();
+    await expect(coordinator.getByText("cannot be recalled")).toBeVisible();
+    await coordinator.getByRole("button", { name: "Send with the W-9" }).click();
     await expect(coordinator.getByRole("status").filter({ hasText: `Invoice resent to ${agency.vendor.billingEmail}, ${extra}.` })).toBeVisible();
     const since = mail.mark();
     await clock.deliver();

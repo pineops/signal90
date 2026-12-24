@@ -18,7 +18,7 @@ function standardFontsDir(): string {
 
 async function open(pdf: Buffer): Promise<PDFDocumentProxy> {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  return getDocument({ data: new Uint8Array(pdf), isEvalSupported: false, standardFontDataUrl: standardFontsDir(), verbosity: 0 }).promise;
+  return getDocument({ data: new Uint8Array(pdf), standardFontDataUrl: standardFontsDir(), fontExtraProperties: true, verbosity: 0 }).promise;
 }
 
 const collapse = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -40,12 +40,16 @@ function textByContentId(items: Array<TextItem | TextMarkedContent>): Map<string
   return out;
 }
 
+/** Whether any of an element is on the page read: pdfjs also lists the parts of it that are on other pages, empty. */
+const onPage = (n: PdfjsNode): boolean => n.children.some((kid) => !("role" in kid) || onPage(kid));
+
 function toNode(n: PdfjsNode, text: Map<string, string>): StructNode {
   let own = "";
   const children: StructNode[] = [];
   for (const kid of n.children) {
-    if ("role" in kid) children.push(toNode(kid, text));
-    else if (kid.type === "content") own += text.get(kid.id) ?? "";
+    if ("role" in kid) {
+      if (onPage(kid)) children.push(toNode(kid, text));
+    } else if (kid.type === "content") own += text.get(kid.id) ?? "";
   }
   return { role: n.role, ...(n.alt === undefined ? {} : { alt: n.alt }), text: collapse(n.alt ?? own), children };
 }
@@ -64,7 +68,7 @@ export async function readStructure(pdf: Buffer): Promise<StructNode> {
       const text = textByContentId((await page.getTextContent({ includeMarkedContent: true })).items);
       const tree = (await page.getStructTree()) as PdfjsNode | null;
       for (const top of tree?.children ?? []) {
-        if (!("role" in top)) continue;
+        if (!("role" in top) || !onPage(top)) continue;
         const node = toNode(top, text);
         if (node.role === "Document") root.children.push(...node.children);
         else root.children.push(node);
@@ -72,7 +76,7 @@ export async function readStructure(pdf: Buffer): Promise<StructNode> {
     }
     return root;
   } finally {
-    await doc.destroy();
+    await doc.loadingTask.destroy();
   }
 }
 
@@ -94,7 +98,7 @@ export async function catalog(pdf: Buffer): Promise<{
   try {
     const meta = await doc.getMetadata();
     const info = meta.info as Record<string, unknown>;
-    const prefs = (await doc.getViewerPreferences()) as Record<string, unknown> | null;
+    const prefs = await doc.getViewerPreferences();
     const fonts = new Map<string, { name: string; embedded: boolean }>();
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
@@ -109,12 +113,12 @@ export async function catalog(pdf: Buffer): Promise<{
     return {
       lang: typeof info.Language === "string" ? info.Language : null,
       title: typeof info.Title === "string" ? info.Title : null,
-      displayDocTitle: prefs?.DisplayDocTitle === true,
+      displayDocTitle: prefs?.get("DisplayDocTitle") === true,
       pdfua: meta.metadata?.get("pdfuaid:part") === "1",
       fonts: [...fonts.values()],
     };
   } finally {
-    await doc.destroy();
+    await doc.loadingTask.destroy();
   }
 }
 
@@ -134,6 +138,6 @@ export async function drawnText(pdf: Buffer, pageNumber: number): Promise<DrawnT
     const items = (await page.getTextContent()).items as TextItem[];
     return items.filter((i) => i.str.trim()).map((i) => ({ str: i.str, x: i.transform[4], y: i.transform[5], width: i.width, height: i.height }));
   } finally {
-    await doc.destroy();
+    await doc.loadingTask.destroy();
   }
 }

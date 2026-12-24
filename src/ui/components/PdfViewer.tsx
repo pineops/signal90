@@ -42,7 +42,7 @@ export function PdfViewer({
         const data = new Uint8Array(await res.arrayBuffer());
         // Closed meanwhile: start no reader (its worker would never be released).
         if (!alive) return;
-        const task = pdfjs.getDocument({ data, isEvalSupported: false, enableXfa: false });
+        const task = pdfjs.getDocument({ data, enableXfa: false });
         destroy = () => void task.destroy();
         const doc = await task.promise;
         const holder = box.current;

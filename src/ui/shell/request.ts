@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import { cache } from "react";
 import { runInMode, runnerFor, type Tx } from "@/db/client";
 import { getRequestContext } from "@/domain/auth/session";
+import { lockSignedIn } from "@/domain/auth/sign-in-policy";
+import { UnauthenticatedError } from "@/domain/errors";
 import type { RequestContext } from "@/domain/training/mode";
 
 // Kept on globalThis so every Next bundle in the process shares it (see db/client.ts).
@@ -36,4 +38,11 @@ export function runInRequest<T>(ctx: RequestContext | null, fn: () => Promise<T>
 export async function withTx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   const ctx = await requestContext();
   return (ctx?.run ?? runnerFor("live"))(fn);
+}
+
+/** For an action that makes a credential: holds off a password reset, and refuses if one has ended this session. Training has no sessions of its own. */
+export async function holdSession(tx: Tx): Promise<void> {
+  const ctx = await requestContext();
+  if (!ctx) throw new UnauthenticatedError();
+  if (ctx.mode === "live") await lockSignedIn(tx, ctx.user.userId, ctx.sessionId);
 }

@@ -106,10 +106,15 @@ test("Google as the map provider: maps, suggestions, pins and the fallback", asy
     await sql("update vendor_locations set lat = 29.3712, lng = -82.2244 where id = $1", [agency.vendor.location.id]);
     const job = await agency.detail({ title: `Gate watch ${agency.tag}`, startAt: agencyAt(3, 9) });
     const deputy = await session(agency.deputy, { viewport: DESKTOP });
-    await deputy.goto("/map?f=1");
     const map = deputy.getByRole("region", { name: "Map of details" });
+    // Two details at one place are a number, and choosing it lists them.
+    const second = await agency.detail({ title: `Lot watch ${agency.tag}`, startAt: agencyAt(4, 9) });
+    await deputy.goto(`/map?f=1&q=${encodeURIComponent(agency.vendor.name)}`);
     await expect(map).toHaveAttribute("data-map-provider", "google");
-    const pin = map.getByRole("button", { name: new RegExp(agency.vendor.name) }).first();
+    await map.getByRole("button", { name: "2 details at this place. List them" }).click();
+    for (const d of [job, second]) await expect(deputy.getByTestId("map-choice").locator(`a[href="/jobs/${d.number}"]`)).toBeVisible();
+    await deputy.goto(`/map?f=1&num=${job.number}`);
+    const pin = map.getByRole("button", { name: new RegExp(agency.vendor.name) });
     await pin.click();
     const card = deputy.getByRole("link", { name: "View detail" });
     await expect(card).toHaveAttribute("href", `/jobs/${job.number}`);

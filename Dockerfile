@@ -8,7 +8,8 @@ FROM node:24-bookworm-slim AS base
 # Dependencies, from the lockfile only (cached until package.json or package-lock.json changes).
 FROM base AS deps
 WORKDIR /app
-ENV NODE_OPTIONS=--max-old-space-size=1536
+# The type check in the build needs about 2 GB.
+ENV NODE_OPTIONS=--max-old-space-size=2560
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 

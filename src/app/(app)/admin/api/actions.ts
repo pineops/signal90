@@ -2,7 +2,7 @@
 
 import { forbidden } from "next/navigation";
 import type { Actor } from "@/domain/actor";
-import { requestContext, runInRequest, withTx } from "@/ui/shell/request";
+import { holdSession, requestContext, runInRequest, withTx } from "@/ui/shell/request";
 import { createApiKey, revokeApiKey, type ApiKeyScope } from "@/domain/api-keys/api-keys";
 import { shownMessage, ValidationError } from "@/domain/errors";
 import { agencyDateOnly } from "@/domain/time/agency-time";
@@ -34,7 +34,10 @@ export async function createApiKeyAction(f: NewKeyForm): Promise<ActionResult> {
       expiresAt = agencyDateOnly(f.expiresOn, "end") ?? undefined;
       if (!expiresAt) throw new ValidationError("Enter a valid expiry date.");
     }
-    const { key } = await withTx((tx) => createApiKey(actor, tx, { name: f.name, scopes, expiresAt }));
+    const { key } = await withTx(async (tx) => {
+      await holdSession(tx);
+      return createApiKey(actor, tx, { name: f.name, scopes, expiresAt });
+    });
     return { ok: true, message: "Key created. Copy it now.", value: key };
   });
 }

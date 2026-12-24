@@ -546,9 +546,10 @@ export async function approveInvoiceAction(invoiceId: string, opts: { attachW9?:
   });
 }
 
-export async function resendInvoiceAction(input: { invoiceId: string; alsoTo: string }): Promise<ActionResult> {
+/** `w9Confirmed`: true only when the person pressed "Send with the W-9". */
+export async function resendInvoiceAction(input: { invoiceId: string; alsoTo: string; w9Confirmed?: boolean }): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    const { to } = await resendInvoice(actor, tx, input.invoiceId, { alsoTo: input.alsoTo });
+    const { to } = await resendInvoice(actor, tx, input.invoiceId, { alsoTo: input.alsoTo, w9Confirmed: input.w9Confirmed === true });
     return { ok: true, message: `Invoice resent to ${to.join(", ")}.` };
   });
 }

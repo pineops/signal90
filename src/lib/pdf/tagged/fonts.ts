@@ -34,7 +34,7 @@ function glyphs(name: FontName): Font {
   if (!f) {
     const opener = new PDFDocument({ font: null as unknown as string });
     opener.font(fontBytes(name));
-    // pdfkit is pinned at exactly 0.20.1: its current font (_font, an EmbeddedFont) holds the fontkit Font it opened in .font.
+    // pdfkit is pinned at exactly 0.21.0: its current font (_font, an EmbeddedFont) holds the fontkit Font it opened in .font.
     f = (opener as unknown as { _font: { font: Font } })._font.font;
     opener.end();
     parsed.set(name, f);

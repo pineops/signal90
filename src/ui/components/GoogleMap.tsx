@@ -3,6 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { MapConfig } from "./MapConfig";
 import { baseOptions, googleFailed, guardGoogleWheel, htmlPin, loadGoogleMaps, MAP_TYPES, markGoogle, onGoogleFailure, type GMap, type GoogleMaps, type HtmlPin, type MapTypeId } from "./google-maps";
+import { chooseByKey, groupedMarks, type MapPin } from "./pin-groups";
 import { useWheelHint, WheelHint } from "./wheel-zoom";
 import { PinMoved } from "./PinMoved";
 
@@ -53,23 +54,24 @@ export function MapTypeControl({ value, onChange }: Readonly<{ value: MapTypeId;
 /** A character as an HTML numeric entity, for the pin label markup. */
 const entity = (c: string) => `&#${c.codePointAt(0)};`;
 
-/** A pin element: the same pill as the OpenStreetMap pins, as a focusable button named in words. */
-function pinElement(label: string, name: string, tone: string): HTMLElement {
+/** A focusable button named in words, with its markup. */
+function markElement(className: string, name: string, html: string): HTMLElement {
   const el = document.createElement("div");
-  el.className = "ed-pin ed-gpin";
+  el.className = className;
   el.setAttribute("role", "button");
   el.setAttribute("tabindex", "0");
   el.setAttribute("aria-label", name);
   el.title = name;
-  el.innerHTML = `<span class="ed-pin-label ed-pin-${tone}">${label.replace(/[&<>"]/g, entity)}</span>`;
+  el.innerHTML = html;
   return el;
 }
 
-export type GooglePin = { id: string; lat: number; lng: number; label: string; name: string; tone?: "pay" | "safety" | "plain" };
+/** A labeled pin element: the same pill as the OpenStreetMap pins. */
+const pinElement = (label: string, name: string, tone: string) => markElement("ed-pin ed-gpin", name, `<span class="ed-pin-label ed-pin-${tone}">${label.replace(/[&<>"]/g, entity)}</span>`);
 
 /**
- * A Google map with labeled pins, the Google twin of LeafletMap: pins are keyboard-focusable buttons, choosing one
- * calls `onSelect`, and Street, Satellite and Hybrid sit above it. Google draws its own logo and credits.
+ * A Google map with pins, the Google twin of LeafletMap: the same dots and numbered circles with `onSelect`, the same
+ * labeled pins without it, all keyboard-focusable buttons. Street, Satellite and Hybrid sit above it. Google draws its own logo and credits.
  */
 export function GooglePinsMap({
   maps,
@@ -82,9 +84,9 @@ export function GooglePinsMap({
   wheel,
 }: Readonly<{
   maps: GoogleMaps;
-  pins: GooglePin[];
+  pins: MapPin[];
   label: string;
-  onSelect?: (id: string) => void;
+  onSelect?: (ids: string[]) => void;
   className: string;
   zoom: number;
   center: { lat: number; lng: number; zoom: number };
@@ -93,6 +95,7 @@ export function GooglePinsMap({
   const box = useRef<HTMLElement>(null);
   const map = useRef<GMap | null>(null);
   const select = useRef(onSelect);
+  const grouped = onSelect !== undefined;
   const [type, setType] = useState<MapTypeId>("roadmap");
   // A map drawn again (new pins) starts on the type chosen, not Street.
   const typeNow = useRef(type);
@@ -110,26 +113,6 @@ export function GooglePinsMap({
     map.current = m;
     markGoogle(m, el);
     const unguard = wheel === "guarded" ? guardGoogleWheel(m, el, showHint) : () => {};
-    const seen = new Map<string, number>();
-    const drawn: HtmlPin[] = pins.map((p) => {
-      const key = `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
-      const stack = seen.get(key) ?? 0;
-      seen.set(key, stack + 1);
-      const pinEl = pinElement(p.label, p.name, p.tone ?? "pay");
-      // Pins at the same place stack upward instead of hiding each other.
-      pinEl.style.marginTop = `${-stack * 30}px`;
-      const choose = () => select.current?.(p.id);
-      pinEl.addEventListener("click", choose);
-      pinEl.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          choose();
-        }
-      });
-      const pin = htmlPin(maps, { lat: p.lat, lng: p.lng }, pinEl);
-      pin.setMap(m);
-      return pin;
-    });
     if (pins.length === 1) {
       m.setCenter({ lat: pins[0].lat, lng: pins[0].lng });
       m.setZoom(zoom);
@@ -138,13 +121,49 @@ export function GooglePinsMap({
       for (const p of pins) b.extend({ lat: p.lat, lng: p.lng });
       m.fitBounds(b, 48);
     }
+    const place = (at: { lat: number; lng: number }, pinEl: HTMLElement) => {
+      const pin = htmlPin(maps, { lat: at.lat, lng: at.lng }, pinEl);
+      pin.setMap(m);
+      return pin;
+    };
+    const marks = groupedMarks({
+      pins,
+      zoom: () => m.getZoom() ?? zoom,
+      add: (group, { dot, name }, choose) => {
+        const el = markElement("ed-mark ed-gpin ed-gmark", name, dot);
+        el.addEventListener("click", choose);
+        chooseByKey(el, choose);
+        const pin = place(group, el);
+        // Google adds a mark's element to the page a moment after setMap. Until then a mark due the focus counts as having it, so a second zoom step passes it on.
+        let due = false;
+        const focus = () => {
+          due = true;
+          requestAnimationFrame(() => {
+            due = false;
+            el.focus({ preventScroll: true });
+          });
+        };
+        return { focused: () => due || el === document.activeElement, focus, remove: () => pin.setMap(null) };
+      },
+      zoomTo: (to) => {
+        m.setCenter({ lat: to.lat, lng: to.lng });
+        m.setZoom(to.zoom);
+      },
+      select: (ids) => select.current?.(ids),
+    });
+    const labeled = grouped ? [] : pins.map((p) => place(p, pinElement(p.label, p.name, p.tone ?? "pay")));
+    if (grouped) {
+      marks.draw();
+      m.addListener("zoom_changed", marks.draw);
+    }
     return () => {
       unguard();
-      for (const p of drawn) p.setMap(null);
+      for (const p of labeled) p.setMap(null);
+      marks.clear();
       maps.event.clearInstanceListeners(m);
       map.current = null;
     };
-  }, [maps, pins, zoom, center.lat, center.lng, center.zoom, wheel, showHint]);
+  }, [maps, pins, zoom, center.lat, center.lng, center.zoom, wheel, showHint, grouped]);
 
   useEffect(() => map.current?.setMapTypeId(type), [type]);
 

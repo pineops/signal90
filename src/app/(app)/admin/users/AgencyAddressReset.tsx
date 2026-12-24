@@ -25,9 +25,9 @@ type Viewer = "admin" | "coordinator" | "assistant_coordinator";
 
 /** The button names whom the press covers: the accounts the viewer may change. */
 const LABEL: Record<Viewer, string> = {
-  assistant_coordinator: "Set deputies and assistant coordinators to the agency address",
-  coordinator: "Set deputies, assistant coordinators and coordinators to the agency address",
-  admin: "Set deputies, assistant coordinators, coordinators and admins to the agency address",
+  assistant_coordinator: "Set all personnel except coordinators and admins to the agency address",
+  coordinator: "Set all personnel except admins to the agency address",
+  admin: "Set all personnel to the agency address",
 };
 
 /** What the press leaves alone, for the confirmation. */

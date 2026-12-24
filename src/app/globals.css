@@ -42,6 +42,44 @@
     background: var(--color-surface);
     color: var(--color-ink);
   }
+  /* The Map page: a dot for a detail, a numbered circle for several. The mark around it is the 44 px tap area. */
+  .ed-map .ed-mark {
+    width: 44px;
+    height: 44px;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+  .ed-map .ed-gmark {
+    margin: -22px 0 0 -22px;
+  }
+  .ed-dot {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: block;
+    transform: translate(-50%, -50%);
+    box-sizing: border-box;
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--color-surface);
+    border-radius: 999px;
+    background: var(--color-success-ink);
+    box-shadow: 0 0 0 1px var(--color-success-ink);
+  }
+  .ed-dot-many {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 6px;
+    color: var(--color-surface);
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
   /* Pins on a Google map: the same pill, placed by the map, dragged by its own pointer handling. */
   .ed-map .ed-gpin {
     cursor: pointer;
@@ -53,6 +91,7 @@
     outline: none;
   }
   /* Two colours (the ring and a surface halo) so the focus shows over any map tile (WCAG 1.4.11, 2.4.7). */
+  .ed-map .ed-mark:focus-visible .ed-dot,
   .ed-map .ed-gpin:focus-visible .ed-pin-label,
   .ed-map .leaflet-marker-icon:focus-visible .ed-pin-label {
     outline: 2px solid var(--color-focus);
@@ -97,12 +136,18 @@ html[data-signing-out] body > :not([data-shell="pending-sign-out"]) {
   --scale-round-x: 1px;
   --scale-round-y: 1px;
 }
+/* pdf.js sets --min-font-size, --font-height, --scale-x and --rotate on the words and leaves their size and place to these rules. */
 .pdf-page .textLayer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
   position: absolute;
   inset: 0;
   overflow: clip;
   text-align: initial;
   line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
   text-size-adjust: none;
   forced-color-adjust: none;
   transform-origin: 0 0;
@@ -128,11 +173,15 @@ html[data-signing-out] body > :not([data-shell="pending-sign-out"]) {
 }
 .pdf-page .textLayer > :not(.markedContent),
 .pdf-page .textLayer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
   z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
 }
-.pdf-page .textLayer span.markedContent {
-  top: 0;
-  height: 0;
+.pdf-page .textLayer .markedContent {
+  display: contents;
 }
 .pdf-page .textLayer ::selection {
   background: rgb(0 0 255 / 0.25);

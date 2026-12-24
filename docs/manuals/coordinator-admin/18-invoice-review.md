@@ -29,7 +29,7 @@ Which invoices come to a coordinator depends on the **Invoice review** setting (
 5. Later, on a sent invoice:
    - **Send now** sends an approved invoice that was kept back (**Send now, with the next batch** when the vendor is batched).
    - **Send paid invoice** sends an invoice paid on the spot, or one you closed as paid, marked Paid with $0.00 due (**Send paid invoice with the next batch** when batched).
-   - **Resend invoice** sends it again. **Also send to** adds one extra email address for this resend only. The W-9 never goes to that extra address.
+   - **Resend invoice** sends it again. **Also send to** adds one extra email address for this resend only. The W-9 never goes to that extra address. When the invoice carries a W-9, choose **Send with the W-9** to confirm, as for a first send.
    - **View PDF** shows the invoice in the page, with its text readable by a screen reader. **Download PDF** saves a copy. On **Payments**, each invoice has **View** and **PDF** too.
 
    ![A sent invoice](../images/coordinator-admin/18-invoice-review-3-desktop.webp)

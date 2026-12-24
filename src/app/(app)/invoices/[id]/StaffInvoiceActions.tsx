@@ -18,7 +18,6 @@ import {
 } from "../../coordinate/_coordinator/actions";
 import { useCoordAction } from "../../coordinate/_coordinator/status";
 import { usePanelFocus } from "@/ui/hooks/use-panel-focus";
-import { W9_EMAIL_RISK } from "@/domain/w9/email-warning";
 import { W9EmailConfirm } from "./W9EmailConfirm";
 
 /**
@@ -191,7 +190,7 @@ function ResendFields({ billingEmails, attachW9, text, setText, busy, back }: Re
       <div className="flex flex-col gap-1 rounded-md border border-line bg-subtle p-3 text-sm" data-testid="resend-recipients">
         <span className="font-semibold">This resend goes to</span>
         <span>{[...new Set([...billingEmails, ...(text.trim() ? [text.trim().toLowerCase()] : [])])].join(", ") || "No billing email on file. Add one to the vendor first."}</span>
-        {attachW9 ? <span>The W-9 goes only to the vendor&apos;s billing emails. {W9_EMAIL_RISK}</span> : null}
+        {attachW9 ? <span>The W-9 goes only to the vendor&apos;s billing emails.</span> : null}
         <span className="text-muted">Same invoice and revision. Nobody&apos;s response time changes.</span>
       </div>
       <div className="flex gap-2">
@@ -433,7 +432,7 @@ export function StaffInvoiceActions({
   const [internal, setInternal] = useState(false);
   const [last, setLast] = useState<Mode>(null);
   // An email that carries a W-9 waits here for a second click: the approval (with whether it sends) or the send.
-  const [w9Confirm, setW9Confirm] = useState<"send" | "approve-send" | "edit" | null>(null);
+  const [w9Confirm, setW9Confirm] = useState<"send" | "approve-send" | "edit" | "resend" | null>(null);
   const { run, busy } = useCoordAction();
   const { panelRef, triggerRef } = usePanelFocus<HTMLFormElement>(mode !== null);
   const done = () => {
@@ -526,7 +525,7 @@ export function StaffInvoiceActions({
       back: () => sendBackInvoiceAction({ invoiceId, comment: text, payeeName }),
       close: () => closeInvoiceAction({ invoiceId, outcome: outcome === "resolved" ? "paid" : outcome, reason: text }),
       waiting: () => issueWaitingOnAction({ issueId: issueId!, party, note: text }),
-      resend: () => resendInvoiceAction({ invoiceId, alsoTo: text }),
+      resend: () => resendInvoiceAction({ invoiceId, alsoTo: text, w9Confirmed }),
       takeOut: () => takeOutOfSendAction({ invoiceId }),
       note: () => issueNoteAction({ issueId: issueId!, note: text, internal }),
       closeIssue: () => closeIssueAction({ issueId: issueId!, outcome, note: text }),
@@ -536,7 +535,8 @@ export function StaffInvoiceActions({
   const submit = (e: React.SubmitEvent) => {
     e.preventDefault();
     // Saving an edit to a sent invoice emails the vendor a revised invoice, and it carries the W-9 when one is attached.
-    if (mode === "edit" && status === "sent" && attachW9 && payeeHasW9 && w9s) setW9Confirm("edit");
+    // A resend carries it too.
+    if (attachW9 && payeeHasW9 && w9s && ((mode === "edit" && status === "sent") || mode === "resend")) setW9Confirm(mode);
     else submitCall();
   };
   const back = (
@@ -548,7 +548,8 @@ export function StaffInvoiceActions({
   return (
     <form ref={panelRef} tabIndex={-1} className="flex flex-col gap-3" onSubmit={submit}>
       {mode === "edit" ? <EditFields lateCancel={lateCancel} edit={edit} setEdit={setEdit} status={status} {...fields} /> : null}
-      {mode === "edit" && w9Confirm === "edit" ? (
+      {mode === "resend" ? <ResendFields billingEmails={billingEmails} attachW9={attachW9 && w9s} {...fields} /> : null}
+      {w9Confirm === mode ? (
         <W9EmailConfirm
           payeeName={payeeName}
           vendorName={vendorName}
@@ -564,7 +565,6 @@ export function StaffInvoiceActions({
       {mode === "takeOut" ? <TakeOutFields paid={status === "paid"} busy={busy} back={back} /> : null}
       {mode === "close" || mode === "closeIssue" ? <CloseFields mode={mode} outcome={outcome} setOutcome={setOutcome} {...fields} /> : null}
       {mode === "waiting" ? <WaitingFields waitingOn={waitingOn} party={party} setParty={setParty} {...fields} /> : null}
-      {mode === "resend" ? <ResendFields billingEmails={billingEmails} attachW9={attachW9 && w9s} {...fields} /> : null}
       {mode === "note" ? <NoteFields internal={internal} setInternal={setInternal} {...fields} /> : null}
     </form>
   );

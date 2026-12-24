@@ -11,7 +11,7 @@ import { applyResponsibility, closeUnsentIfPaid, NO_VENDOR_PAID, vendorEvent } f
 import { appliedMinimumMinutes, billableMinutes, invoiceTotal, lateCancelMinutes, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation, ValidationError } from "@/domain/errors";
 import { isBatched, isQueued, OWN_INVOICE_SEND, queueForBatch, queuePaidSend } from "@/domain/invoices/batch";
-import { queueInvoiceEmail, queueInvoiceResend, refuseSendWhilePaused } from "@/domain/invoices/email";
+import { queueInvoiceEmail, queueInvoiceResend, refuseSendWhilePaused, W9_UNCONFIRMED, w9WouldGo } from "@/domain/invoices/email";
 import { normalizeEmail } from "@/domain/auth/sign-in-policy";
 import { formatInvoiceNumber, type Invoice } from "@/domain/invoices/invoices";
 import { outsideRange, rateRangeMessage } from "@/domain/jobs/rate";
@@ -197,9 +197,10 @@ export async function sendApprovedInvoice(actor: Actor, tx: Tx, id: string, now:
 /**
  * Emails an invoice already sent again, as it stands (a paid one as its paid version): to the vendor's billing
  * emails and, optionally, one extra address that is not saved anywhere. The revision, the sent date and the
- * response clocks do not change. A staff-only `resent` event and an audit row name the recipients.
+ * response clocks do not change. A staff-only `resent` event and an audit row name the recipients. As for a first send,
+ * a W-9 goes only with `w9Confirmed` ("Send with the W-9"): one that would go without it is refused.
  */
-export async function resendInvoice(actor: Actor, tx: Tx, id: string, input: { alsoTo?: string | null }, now: Date = new Date()): Promise<{ to: string[] }> {
+export async function resendInvoice(actor: Actor, tx: Tx, id: string, input: { alsoTo?: string | null; w9Confirmed?: boolean }, now: Date = new Date()): Promise<{ to: string[] }> {
   assertCan(actor, "invoice.review");
   // Refused here, not failed later by the worker after the coordinator was told it went. Before the invoice lock:
   // the settings row is locked first, as saves lock it.
@@ -213,13 +214,15 @@ export async function resendInvoice(actor: Actor, tx: Tx, id: string, input: { a
   const [vendor] = await tx.select({ billingEmails: vendors.billingEmails }).from(vendors).where(eq(vendors.id, inv.vendorId));
   const billing = vendor?.billingEmails ?? [];
   const to = [...new Set([...billing, ...(extra ? [extra] : [])])];
+  if (input.w9Confirmed !== true && (await w9WouldGo(tx, inv))) throw new ValidationError(W9_UNCONFIRMED);
+  const withW9 = inv.attachW9 && input.w9Confirmed === true;
   // The billing emails get the invoice as before, W-9 included when it attaches one (read as this coordinator). When
   // it does, an extra address gets its own email without the W-9.
-  if (inv.attachW9 && extra && !billing.includes(extra)) {
+  if (withW9 && extra && !billing.includes(extra)) {
     await queueInvoiceResend(tx, id, billing, { w9ReadBy: actor.userId });
     await queueInvoiceResend(tx, id, [extra], { noW9: true });
   } else {
-    await queueInvoiceResend(tx, id, to, { w9ReadBy: actor.userId });
+    await queueInvoiceResend(tx, id, to, withW9 ? { w9ReadBy: actor.userId } : { noW9: true });
   }
   await tx.insert(invoiceEvents).values({ invoiceId: id, actorUserId: actor.userId, event: "resent", note: `To ${to.join(", ")}`, vendorVisible: false, at: now });
   await recordAudit(tx, {
@@ -228,7 +231,7 @@ export async function resendInvoice(actor: Actor, tx: Tx, id: string, input: { a
     entityType: "invoice",
     entityId: id,
     before: { emailStatus: inv.emailStatus },
-    after: { to, revision: inv.revision, w9To: inv.attachW9 ? billing : [] },
+    after: { to, revision: inv.revision, w9To: withW9 ? billing : [] },
   });
   return { to };
 }

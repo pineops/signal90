@@ -20,3 +20,7 @@ Use CSV to open the data in a spreadsheet and JSON to move it to another system.
 ## Before you turn off an admin
 
 Keys belong to the admin who made them. When you choose **Deactivate user** on an admin with active keys, a warning lists the keys that will stop working. Tick **I understand these keys will stop working** before **Turn off account**. Make new keys under another admin first if a system still needs them.
+
+## After a password reset
+
+When an admin sets a new password with a reset link (from **Forgot password?** or one sent from **Users**), every key that admin made is revoked at once, and the audit log records each one with the reason "Password reset". This stops someone who got into the admin's email from leaving the old keys running. After a reset, make new keys for each system that still needs one.

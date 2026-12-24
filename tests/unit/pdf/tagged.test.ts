@@ -99,15 +99,15 @@ test("a title and an author with & < > are escaped in the XMP and kept as they a
   expect(xmp).not.toMatch(/&(?!(?:amp|lt|gt|quot|apos);)/);
   expect(xmp).not.toMatch(/<(?![A-Za-z/?!])/);
   expect(xmp).toContain("Invoice summary for Smith &amp; Sons &lt;Events&gt;");
-  expect(xmp).toContain("Bayside &amp; Harbor &lt;County&gt; Sheriff's Office");
+  expect(xmp).toContain("Bayside &amp; Harbor &lt;County&gt; Sheriff&apos;s Office");
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const doc = await getDocument({ data: new Uint8Array(buffer), isEvalSupported: false, verbosity: 0 }).promise;
+  const doc = await getDocument({ data: new Uint8Array(buffer), verbosity: 0 }).promise;
   try {
     const meta = await doc.getMetadata();
     expect(meta.metadata?.get("dc:title")).toBe(title);
     expect((meta.info as Record<string, unknown>).Author).toBe(author);
   } finally {
-    await doc.destroy();
+    await doc.loadingTask.destroy();
   }
 });
 

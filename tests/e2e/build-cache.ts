@@ -63,7 +63,9 @@ export function ensureBuild(env: NodeJS.ProcessEnv, log: number | "inherit"): bo
   const key = sourceKey(env);
   if (process.env.E2E_REUSE_BUILD === "1" && built && readFileSync(stamp, "utf8") === key) return true;
   rmSync(stamp, { force: true });
-  const build = spawnSync(process.execPath, [NEXT_CLI, "build"], { cwd: ROOT, stdio: ["ignore", log, log], env: { ...env, NEXT_DIST_DIR: DIST_DIR } });
+  // The type check in the build needs about 2 GB; the last heap size named wins over the one the servers run with.
+  const NODE_OPTIONS = `${env.NODE_OPTIONS ?? ""} --max-old-space-size=2560`.trim();
+  const build = spawnSync(process.execPath, [NEXT_CLI, "build"], { cwd: ROOT, stdio: ["ignore", log, log], env: { ...env, NODE_OPTIONS, NEXT_DIST_DIR: DIST_DIR } });
   if (build.status !== 0) return false;
   writeFileSync(stamp, key);
   return true;

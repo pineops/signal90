@@ -59,14 +59,26 @@ test("the header and tab bar are not fixed on a short phone screen", async ({ pa
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 });
 
-test("a focused map pin shows a ring in two colours", async ({ page, context }) => {
+test("a focused map mark shows a ring in two colours, and the numbers count every detail", async ({ page, context }) => {
   await signInAs(context, "deputy");
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/map");
-  const pin = page.locator(".ed-pin").first();
-  await pin.focus();
-  const label = pin.locator(".ed-pin-label");
-  expect(await label.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
+  const marks = page.locator(".ed-mark");
+  await marks.first().focus();
+  const ring = await marks.first().locator(".ed-dot").evaluate((el) => ({ outline: getComputedStyle(el).outlineStyle, halo: getComputedStyle(el).boxShadow }));
+  expect(ring.outline).toBe("solid");
+  expect(ring.halo).toContain("4px");
+  for (const dot of await marks.locator(".ed-dot").all()) {
+    const box = (await dot.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(18);
+    expect(box.height).toBeGreaterThanOrEqual(18);
+  }
+  const shown = (await marks.allInnerTexts()).reduce((n, s) => n + (Number(s) || 1), 0);
+  // The page says how many details have a place on the map.
+  const placed = Number.parseInt(await page.getByText(/^\d+ details?\./).innerText(), 10);
+  expect(placed).toBeGreaterThan(1);
+  expect(shown).toBe(placed);
+  await page.screenshot({ path: `${E2E.screenshotDir}/map-groups-desktop.png` });
 });
 
 test("record pages have titles that name the record", async ({ page, context }) => {
@@ -102,7 +114,7 @@ test("an unknown page says so, with one heading and a way home", async ({ page }
   await expect(page.locator("h1")).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
   await expect(page.getByRole("link", { name: "Go to Home" })).toHaveAttribute("href", "/");
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
 });
 
@@ -267,7 +279,7 @@ async function recordPath(path: string): Promise<string> {
   return out;
 }
 
-const AA_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
+const AA_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const violationsOf = async (page: Page, rules?: string[]) => {
   const axe = new AxeBuilder({ page }).withTags(AA_TAGS);
   const { violations } = await (rules ? axe.withRules(rules) : axe).analyze();
@@ -276,7 +288,7 @@ const violationsOf = async (page: Page, rules?: string[]) => {
 
 for (const [who, paths] of Object.entries(A11Y_PAGES) as Array<[keyof typeof A11Y_PAGES, string[]]>) {
   for (const raw of paths) {
-    test(`${who} ${raw} passes WCAG 2.1 AA checks on phone and desktop, in day and night, and fits 320 px`, async ({ page, context }) => {
+    test(`${who} ${raw} passes WCAG 2.2 AA checks on phone and desktop, in day and night, and fits 320 px`, async ({ page, context }) => {
       if (who !== "signed-out") await signInAs(context, who);
       const path = await recordPath(raw);
       for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
