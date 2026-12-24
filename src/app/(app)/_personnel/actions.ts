@@ -1,6 +1,6 @@
 "use server";
 
-import { withTx } from "@/ui/shell/request";
+import { holdSession, withTx } from "@/ui/shell/request";
 import { offerSpot, withdrawOffer } from "@/domain/assignments/giveaway";
 import { cancelSignup, claimSpot } from "@/domain/assignments/cancel";
 import { reportNotWorked } from "@/domain/assignments/no-show";
@@ -328,7 +328,10 @@ export async function unsubscribePushAction(endpoint: string): Promise<ActionRes
 
 /** Makes a new feed link and returns its token once; the page builds the URL. */
 export async function rotateFeedAction(): Promise<ActionResult> {
-  return act(async (actor, tx) => ({ ok: true, message: "New calendar link made. Any old link stopped working.", value: await rotateCalendarToken(actor, tx) }));
+  return act(async (actor, tx) => {
+    await holdSession(tx);
+    return { ok: true, message: "New calendar link made. Any old link stopped working.", value: await rotateCalendarToken(actor, tx) };
+  });
 }
 
 export async function revokeFeedAction(): Promise<ActionResult> {

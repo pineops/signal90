@@ -1,10 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { makeUser } from "../users/helpers";
-import { apiKeys, auditLog, calendarTokens } from "@/db/schema";
+import { apiKeys, auditLog, calendarTokens, sessions } from "@/db/schema";
 import { createApiKey, revokeApiKey } from "@/domain/api-keys/api-keys";
-import { completePasswordReset } from "@/domain/auth/sign-in-policy";
+import { lockUser } from "@/domain/assignments/person-lock";
+import { completePasswordReset, lockSignedIn } from "@/domain/auth/sign-in-policy";
+import { UnauthenticatedError } from "@/domain/errors";
 import { rotateCalendarToken } from "@/domain/planning/ics-feed";
 
 describe("a completed password reset", () => {
@@ -40,5 +42,33 @@ describe("a completed password reset", () => {
     expect(keyAudit.every((a) => a.actorUserId === null)).toBe(true);
     const feedAudit = await db.select().from(auditLog).where(and(eq(auditLog.action, "calendar_token.revoke"), eq(auditLog.reason, "Password reset")));
     expect(feedAudit).toHaveLength(1);
+  });
+
+  test("a request under way when the reset completes cannot make a new key; one from a live session can", async () => {
+    const { db } = get();
+    const admin = (await makeUser(db, "admin", `rk-late-${seq++}@example.test`)).actor;
+    const start = async () => (await db.insert(sessions).values({ userId: admin.userId, token: `rk-token-${seq++}`, expiresAt: new Date(Date.now() + 3_600_000) }).returning({ id: sessions.id }))[0].id;
+    const make = (sessionId: string) =>
+      db.transaction(async (tx) => {
+        await lockSignedIn(tx, admin.userId, sessionId);
+        return createApiKey(admin, tx, { name: "Late sync", scopes: ["read"] });
+      });
+    const old = await start();
+    await make(old);
+
+    // The reset holds the person's lock when the request arrives, so the request waits and then finds its session gone.
+    let late!: Promise<unknown>;
+    await db.transaction(async (tx) => {
+      await lockUser(tx, admin.userId);
+      late = make(old).catch((e: unknown) => e);
+      await tx.delete(sessions).where(eq(sessions.id, old));
+    });
+    expect(await late).toBeInstanceOf(UnauthenticatedError);
+    await completePasswordReset(db, admin.userId);
+    const working = () => db.select({ id: apiKeys.id }).from(apiKeys).where(and(eq(apiKeys.createdBy, admin.userId), isNull(apiKeys.revokedAt)));
+    expect(await working()).toHaveLength(0);
+
+    await make(await start());
+    expect(await working()).toHaveLength(1);
   });
 });

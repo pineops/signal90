@@ -7,6 +7,7 @@ import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
 import { getSettings, type AgencySettings } from "../settings/settings";
 import { isInactive } from "./inactivity";
+import { UnauthenticatedError } from "../errors";
 import { activeIpBlock, IP_FAILURE_LIMIT, startIpBlock } from "./ip-block";
 import { ipBanApplies, ipBanKey } from "./ip-key";
 import { isTrustedAddress } from "./trusted-address";
@@ -244,6 +245,17 @@ export async function forgetTrustedDevices(tx: Db | Tx, userId: string): Promise
  */
 export async function endTwoFactorChallenges(tx: Db | Tx, userId: string): Promise<void> {
   await tx.delete(verifications).where(and(eq(verifications.value, userId), like(verifications.identifier, "2fa-%")));
+}
+
+/**
+ * Takes the person's lock and refuses when their session has ended, so a request already under way cannot make a new
+ * API key or calendar link after a password reset revoked the old ones: a reset ends the sessions first, then revokes
+ * under the same lock.
+ */
+export async function lockSignedIn(tx: Tx, userId: string, sessionId: string): Promise<void> {
+  await lockUser(tx, userId);
+  const live = await tx.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId), gt(sessions.expiresAt, new Date())));
+  if (!live.length) throw new UnauthenticatedError();
 }
 
 /**
