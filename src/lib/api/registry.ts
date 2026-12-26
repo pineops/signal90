@@ -126,6 +126,7 @@ const jobBody = z
 
 /** Create anyway when a live detail already has the same vendor, place, start and end. */
 const allowDuplicate = z.boolean().optional().meta({ description: "Create the detail even when a live one has the same vendor, place, start and end." });
+const confirmW9 = z.boolean().optional().meta({ description: "Needed when the email would carry the payee's W-9. Without it such a call is refused (400) and nothing is sent." });
 
 /** A payment: a date-only paid date is agency midnight, so cash-basis year boundaries hold. */
 const payment = z.object({
@@ -413,28 +414,29 @@ export const routes = define({
   "POST /invoices/{id}/approve": {
     tag: "Billing",
     summary: "Approve an invoice",
-    description: "`send: false` approves it without sending (status approved_unsent: no email, no batch, the vendor does not see it). Left out, the vendor's emailApprovedInvoices setting decides.",
-    body: z.object({ send: z.boolean().optional(), attachW9: z.boolean().optional() }).loose().optional(),
+    description: "`send: false` approves it without sending (status approved_unsent: no email, no batch, the vendor does not see it). Left out, the vendor's emailApprovedInvoices setting decides. `attachW9: true` attaches the payee's W-9 and confirms sending it.",
+    body: z.object({ send: z.boolean().optional(), attachW9: z.boolean().optional(), confirmW9 }).loose().optional(),
     response: record("The invoice."),
   },
   "POST /invoices/{id}/resend": {
     tag: "Billing",
     summary: "Resend an invoice already sent",
     description: "Coordinators and admins. Goes to the vendor's billing emails, plus `alsoTo` when given (not saved). A paid invoice resends its paid version. The revision and response times do not change. Refused while outgoing email is paused; nothing is queued.",
-    body: z.object({ alsoTo: z.string().optional() }).loose().optional(),
+    body: z.object({ alsoTo: z.string().optional(), confirmW9 }).loose().optional(),
     response: z.object({ to: z.array(z.string()) }),
   },
   "POST /invoices/{id}/send": {
     tag: "Billing",
     summary: "Send an invoice approved without sending",
     description: "Follows the normal send path: emailed now, or queued for the vendor's next batch. Refused while outgoing email is paused; nothing is marked sent.",
+    body: z.object({ confirmW9 }).loose().optional(),
     response: record("The invoice."),
   },
   "POST /invoices/{id}/edit": {
     tag: "Billing",
     summary: "Edit an invoice under review",
-    description: "Also an invoice paid on the spot and queued for the next send, until it is sent: it stays paid, and the vendor gets the corrected copy with the batch.",
-    body: z.object({ startAt: text.optional(), endAt: text.optional(), rateCents: z.number().optional(), minimumBillableMinutes: z.number().optional(), reason: text.optional(), rateOverrideReason: text.optional() }),
+    description: "Also an invoice paid on the spot and queued for the next send, until it is sent: it stays paid, and the vendor gets the corrected copy with the batch. A sent invoice is emailed again as revised.",
+    body: z.object({ confirmW9, startAt: text.optional(), endAt: text.optional(), rateCents: z.number().optional(), minimumBillableMinutes: z.number().optional(), reason: text.optional(), rateOverrideReason: text.optional() }),
     response: record("The invoice."),
   },
   "POST /invoices/{id}/send-back": {

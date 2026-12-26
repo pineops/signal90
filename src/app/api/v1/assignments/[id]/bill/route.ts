@@ -11,7 +11,7 @@ export const POST = apiHandler(routes["POST /assignments/{id}/bill"], async ({ a
       changeReason: body.changeReason,
       attachW9: body.attachW9 === true,
       paidOnSpot: body.paidOnSpot,
-      // An API caller asks for the bill itself, with no page read earlier, so a W-9 it attaches counts as confirmed.
+      // A W-9 goes with a bill only when this same call asks to attach it, which confirms it.
       w9Confirmed: true,
     }),
   ),
