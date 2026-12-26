@@ -22,6 +22,7 @@ import { clock, dateLabel, dateTime, dayLabel, plural, timeRange, whenText } fro
 import { DetailInvoiceHold } from "../../../coordinate/_coordinator/ChoiceSave";
 import type { DetailWire } from "../../../coordinate/_coordinator/detail-input";
 import { RateOverrideNote } from "../../../coordinate/_coordinator/rate-override";
+import { RemoveContract } from "../../../coordinate/_coordinator/RemoveContract";
 import { Facts, OwnRequestNote } from "../../../coordinate/_coordinator/ui";
 import {
   AssignForm,
@@ -648,6 +649,11 @@ export function AttachmentsCard({ c }: Readonly<{ c: DetailContext }>) {
             <li key={a.id} className="flex flex-wrap items-center gap-2">
               <AttachmentLabel a={a} jobId={job.id} />
               <Chip>Contract</Chip>
+              <RemoveContract
+                from={{ jobId: job.id, attachmentId: a.id }}
+                label={a.label}
+                message={`Remove "${a.label}" from this detail? It then needs another contract, unless one on the vendor covers it.${a.fileId ? " The uploaded file itself is kept." : ""}`}
+              />
             </li>
           ))}
         </ul>

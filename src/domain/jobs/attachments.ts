@@ -37,6 +37,21 @@ export async function attachContractToJob(actor: Actor, tx: Tx, jobId: string, i
   return row;
 }
 
+/**
+ * Takes a contract added by mistake off one detail, by whoever may attach one. The detail is missing a contract again
+ * unless the vendor's covers it. An uploaded file stays on the server, since copies share it. Audited.
+ */
+export async function removeContractFromJob(actor: Actor, tx: Tx, jobId: string, attachmentId: string): Promise<void> {
+  const [job] = await tx.select({ id: jobs.id, vendorId: jobs.vendorId, confidential: jobs.confidential }).from(jobs).where(eq(jobs.id, jobId));
+  assertCan(actor, "job.update", { vendorId: rowVendorId(job) });
+  const [row] = await tx
+    .delete(jobAttachments)
+    .where(and(eq(jobAttachments.id, attachmentId), eq(jobAttachments.jobId, jobId), eq(jobAttachments.isContract, true)))
+    .returning();
+  if (!row) throw new NotFoundError("Contract not found. It may already be removed.");
+  await recordAudit(tx, { actor, action: "job_attachment.delete", entityType: "job_attachment", entityId: row.id, before: row, after: null });
+}
+
 export type DeputyDocumentInput = {
   label?: string;
   file: { body: Buffer; filename: string; contentType: string };

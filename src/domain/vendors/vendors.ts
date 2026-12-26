@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, inArray, isNull, lte, notExists, notInArray, or, gte, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, notExists, notInArray, or, gte, isNotNull, sql } from "drizzle-orm";
 import { tidyAddress } from "@/lib/address-match";
 import type { Tx } from "@/db/client";
 import { assignments, invoices, jobs, users, vendorDocuments, vendorHolds, vendorLocations, vendors, vendorTypes, vendorUsers } from "@/db/schema";
@@ -585,6 +585,20 @@ export async function addVendorDocument(actor: Actor, tx: Tx, vendorId: string, 
   return row;
 }
 
+/**
+ * Takes a contract added by mistake off the vendor, by whoever may add one: the vendor's details it covered are missing
+ * a contract again. An uploaded file stays on the server, unused. Audited.
+ */
+export async function removeVendorContract(actor: Actor, tx: Tx, vendorId: string, documentId: string): Promise<void> {
+  assertCan(actor, "vendor.manage");
+  const [row] = await tx
+    .delete(vendorDocuments)
+    .where(and(eq(vendorDocuments.id, documentId), eq(vendorDocuments.vendorId, vendorId), eq(vendorDocuments.kind, "contract")))
+    .returning();
+  if (!row) throw new NotFoundError("Contract not found. It may already be removed.");
+  await recordAudit(tx, { actor, action: "vendor_document.delete", entityType: "vendor_document", entityId: row.id, before: row, after: null });
+}
+
 /** Coordinators, admins and that vendor's own users. */
 export async function listVendorDocuments(actor: Actor, tx: Tx, vendorId: string): Promise<VendorDocument[]> {
   await authorizeVendor(actor, tx, vendorId, "vendor.read");
@@ -599,7 +613,10 @@ export async function readVendorDocumentFile(actor: Actor, tx: Tx, vendorId: str
   return readStoredFile(tx, doc.fileId);
 }
 
-/** True when the vendor has a contract document in force on the agency date (YYYY-MM-DD): signed by then and not expired. */
+/**
+ * True when the vendor has a contract document covering the agency date (YYYY-MM-DD): one not expired by then. A
+ * contract also covers details from before it was signed (owner decision 2026-12-26).
+ */
 export async function vendorHasCurrentContract(tx: Tx, vendorId: string, onDate: string): Promise<boolean> {
   const rows = await tx
     .select({ id: vendorDocuments.id })
@@ -608,7 +625,6 @@ export async function vendorHasCurrentContract(tx: Tx, vendorId: string, onDate:
       and(
         eq(vendorDocuments.vendorId, vendorId),
         eq(vendorDocuments.kind, "contract"),
-        or(isNull(vendorDocuments.signedOn), lte(vendorDocuments.signedOn, onDate)),
         or(isNull(vendorDocuments.expiresOn), gte(vendorDocuments.expiresOn, onDate)),
       ),
     )

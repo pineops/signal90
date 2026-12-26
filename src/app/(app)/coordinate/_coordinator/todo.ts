@@ -1,11 +1,20 @@
-import type { CoordinatorTodo } from "@/domain/coordinator/views";
+import type { CoordinatorTodo, MissingContractRow } from "@/domain/coordinator/views";
 import { dollars } from "@/ui/components/PayLabel";
 import { invoicePath, jobHref } from "@/domain/links";
+import { plural } from "../../_personnel/format";
 
 /** A detail's staff controls: the Manage tab of the shared detail page. */
 export const manageHref = (number: number, hash = "") => jobHref({ number }, `?tab=manage${hash}`);
+/** A vendor's contracts and documents, on its page. */
+export const vendorDocumentsHref = (vendorId: string) => `/coordinate/vendors/${vendorId}#documents`;
 
-/** Every item waiting on a coordinator; an open access review counts as one. */
+/** A vendor's details with no contract: "3 past details, 2 upcoming". */
+export function missingContractText({ past, upcoming }: Pick<MissingContractRow, "past" | "upcoming">): string {
+  if (past === 0) return plural(upcoming, "upcoming detail");
+  return `${plural(past, "past detail")}${upcoming ? `, ${upcoming} upcoming` : ""}`;
+}
+
+/** Every item waiting on a coordinator; an open access review counts as one, and so does a vendor missing contracts. */
 export function todoCount(t: CoordinatorTodo): number {
   return (
     (t.accessReview ? 1 : 0) +
@@ -62,7 +71,7 @@ export function firstTodoItems(t: CoordinatorTodo, limit = 3): TodoItem[] {
     ...t.signupRequests.map((r) => ({ key: `signup-${r.id}`, text: `Sign-up request: ${r.userName}, #${r.number} ${r.title}`, href: `${TODO}#signup-requests` })),
     ...t.shiftRequests.map((r) => ({ key: `shift-${r.id}`, text: `Shift request: ${r.userName}, ${r.requested}`, href: `${TODO}#shift-requests` })),
     ...t.hireDateRequests.map((r) => ({ key: `hire-${r.id}`, text: `Date of hire to approve: ${r.userName}`, href: `${TODO}#hire-date-requests` })),
-    ...t.missingContract.map((m) => ({ key: `mc-${m.jobId}`, text: `Missing a contract: #${m.number} ${m.title}, ${m.vendorName}`, href: manageHref(m.number) })),
+    ...t.missingContract.map((v) => ({ key: `mc-${v.vendorId}`, text: `Missing a contract: ${v.vendorName}, ${missingContractText(v)}`, href: vendorDocumentsHref(v.vendorId) })),
     ...t.invoices.map((i) => ({ key: `inv-${i.id}`, text: `Invoice to review: ${i.payeeName}, ${i.vendorName}, ${dollars(i.totalCents)}`, href: invoicePath(i.formattedNumber) })),
     ...t.sendInvoices.map((b) => ({ key: `send-${b.vendorId}`, text: `Invoices to send: ${b.vendorName}`, href: `/coordinate/send-invoices#vendor-${b.vendorId}` })),
     ...t.issues.map((i) => ({ key: `iss-${i.issueId}`, text: `Payment issue: ${i.vendorName}, for ${i.payeeName}`, href: invoicePath(i.number) })),

@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, inArray, notInArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { jobAttachments, jobs, vendorDocuments, vendors } from "@/db/schema";
 import { NotFoundError } from "../errors";
@@ -6,9 +6,6 @@ import { agencyDayKey } from "../time/agency-time";
 import { vendorHasCurrentContract } from "../vendors/vendors";
 
 export type ContractStatus = "vendor" | "detail" | "missing";
-
-/** How far back "recent" reaches for the missing-contract to-do list. */
-const RECENT_CONTRACT_DAYS = 30;
 
 async function statusFor(tx: Tx, job: { id: string; vendorId: string; startAt: Date }): Promise<ContractStatus> {
   if (await vendorHasCurrentContract(tx, job.vendorId, agencyDayKey(job.startAt))) return "vendor";
@@ -27,51 +24,30 @@ export async function jobContractStatus(tx: Tx, jobId: string): Promise<Contract
   return statusFor(tx, job);
 }
 
-export type MissingContractJob = { id: string; number: number; title: string; vendorId: string; startAt: Date };
-
-/** Upcoming and recent (last 30 days) jobs that are not canceled or declined and have no contract. */
-export async function detailsMissingContract(tx: Tx, now: Date): Promise<MissingContractJob[]> {
-  const since = new Date(now.getTime() - RECENT_CONTRACT_DAYS * 86_400_000);
-  const rows = await tx
-    .select({ id: jobs.id, number: jobs.number, title: jobs.title, vendorId: jobs.vendorId, startAt: jobs.startAt })
-    .from(jobs)
-    .where(and(gte(jobs.startAt, since), notInArray(jobs.state, ["canceled", "declined"])))
-    .orderBy(asc(jobs.startAt), asc(jobs.id));
-  const out: MissingContractJob[] = [];
-  // Sequential: these queries share one transaction's connection, which runs one at a time.
-  for (const j of rows) if ((await statusFor(tx, j)) === "missing") out.push(j);
-  return out;
-}
+export type MissingContractJob = { id: string; number: number; title: string; vendorId: string; vendorName: string; startAt: Date; endAt: Date };
 
 /**
- * Details that have not ended (and are not canceled or declined) with no contract: neither one of the vendor's
- * contract documents in force on the detail's agency date nor a contract attached to the detail. Three queries,
- * whatever the number of details. Soonest first, with the vendor's name.
+ * Details with no contract: none attached to the detail, and none of the vendor's contracts covers its agency
+ * date. A detail stays listed after it ends, however old, until a contract covers it (owner decision
+ * 2026-12-26). Canceled and declined details are left out, and so is a vendor's request nobody approved before its
+ * end. One query, whatever the number of details. Oldest first, with the vendor's name.
  */
-export async function upcomingMissingContract(tx: Tx, now: Date): Promise<Array<MissingContractJob & { vendorName: string }>> {
+export async function detailsMissingContract(tx: Tx, now: Date): Promise<MissingContractJob[]> {
+  const contractsOf = and(eq(vendorDocuments.vendorId, jobs.vendorId), eq(vendorDocuments.kind, "contract"));
+  const lastExpiry = tx.select({ day: sql`max(${vendorDocuments.expiresOn})` }).from(vendorDocuments).where(contractsOf);
   const rows = await tx
-    .select({ id: jobs.id, number: jobs.number, title: jobs.title, vendorId: jobs.vendorId, startAt: jobs.startAt, vendorName: vendors.name })
+    .select({ id: jobs.id, number: jobs.number, title: jobs.title, vendorId: jobs.vendorId, vendorName: vendors.name, startAt: jobs.startAt, endAt: jobs.endAt, coveredTo: sql<string | null>`(${lastExpiry})::text` })
     .from(jobs)
     .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
-    .where(and(gt(jobs.endAt, now), notInArray(jobs.state, ["canceled", "declined"])))
+    .where(
+      and(
+        or(inArray(jobs.state, ["scheduled", "active"]), and(eq(jobs.state, "requested"), gt(jobs.endAt, now))),
+        notExists(tx.select({ id: jobAttachments.id }).from(jobAttachments).where(and(eq(jobAttachments.jobId, jobs.id), eq(jobAttachments.isContract, true)))),
+        // A contract with no expiry covers every detail of the vendor.
+        notExists(tx.select({ id: vendorDocuments.id }).from(vendorDocuments).where(and(contractsOf, isNull(vendorDocuments.expiresOn)))),
+      ),
+    )
     .orderBy(asc(jobs.startAt), asc(jobs.id));
-  if (rows.length === 0) return [];
-  const docs = await tx
-    .select({ vendorId: vendorDocuments.vendorId, signedOn: vendorDocuments.signedOn, expiresOn: vendorDocuments.expiresOn })
-    .from(vendorDocuments)
-    .where(and(eq(vendorDocuments.kind, "contract"), inArray(vendorDocuments.vendorId, [...new Set(rows.map((r) => r.vendorId))])));
-  const attached = new Set(
-    (
-      await tx
-        .select({ jobId: jobAttachments.jobId })
-        .from(jobAttachments)
-        .where(and(eq(jobAttachments.isContract, true), inArray(jobAttachments.jobId, rows.map((r) => r.id))))
-    ).map((a) => a.jobId),
-  );
-  return rows.filter((r) => {
-    if (attached.has(r.id)) return false;
-    const day = agencyDayKey(r.startAt);
-    // As vendorHasCurrentContract: signed by then (or undated) and not expired.
-    return !docs.some((d) => d.vendorId === r.vendorId && (!d.signedOn || d.signedOn <= day) && (!d.expiresOn || d.expiresOn >= day));
-  });
+  // As vendorHasCurrentContract: covered through the day the vendor's last contract expires.
+  return rows.filter((r) => !r.coveredTo || r.coveredTo < agencyDayKey(r.startAt));
 }

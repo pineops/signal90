@@ -22,6 +22,7 @@ import { dayText, vendorW9Gaps } from "@/domain/w9/w9";
 import { getSettings } from "@/domain/settings/settings";
 import { CountSection, Row, Rows } from "../../_coordinator/ui";
 import { ContactsManager } from "../../_coordinator/ContactsManager";
+import { RemoveContract } from "../../_coordinator/RemoveContract";
 import { EditLocation } from "../../../vendor/locations/LocationForms";
 import { AddDocumentLink, AddLocation, AddLogin, EditVendor, LiftRestriction, LocationActive, NoteTools, PaymentHold, Restrict, VendorActive } from "../VendorActions";
 import { VendorLoginTools } from "../VendorLoginTools";
@@ -233,6 +234,13 @@ export default async function VendorPage({ params, searchParams }: Readonly<Prop
                       <span className="text-sm text-muted">
                         {[d.signedOn ? `Signed ${day(d.signedOn)}` : "", d.expiresOn ? `Expires ${day(d.expiresOn)}` : "", `Added ${dateLabel(d.createdAt)}`].filter(Boolean).join(". ")}.
                       </span>
+                      {d.kind === "contract" ? (
+                        <RemoveContract
+                          from={{ vendorId: v.id, documentId: d.id }}
+                          label={d.label}
+                          message={`Remove "${d.label}" from ${v.name}? Details with no other contract go back on To-do.${d.fileId ? " The uploaded file itself is kept." : ""}`}
+                        />
+                      ) : null}
                     </li>
                   ))}
                 </ul>

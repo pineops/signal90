@@ -1,15 +1,15 @@
 import { beforeAll, describe, expect, test, vi } from "vitest";
-import { eq, lte } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import pg from "pg";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { HOUR, setupFixture } from "../assignments/helpers";
-import { assignments, deputyNotes, invoiceEvents, invoices, jobSeries, jobs, opsPlans, paymentIssues, vendorHolds, vendors } from "@/db/schema";
+import { assignments, deputyNotes, invoiceEvents, invoices, jobSeries, jobs, opsPlans, paymentIssues, vendorDocuments, vendorHolds, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { coordinatorTodo, jobAdmin, paymentsBoard, sendableW9Ids, staffInvoice, vendorNotConfirmedInvoices } from "@/domain/coordinator/views";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
 import { realBillingLockReader } from "@/domain/billing/lock";
-import { detailsMissingContract } from "@/domain/jobs/contract-status";
+import { jobContractStatus } from "@/domain/jobs/contract-status";
 import { getJobOpsPlan } from "@/domain/ops-plans/ops-plans";
 import { setIssueWaitingOn } from "@/domain/payment-issues/issues";
 import { editInvoice } from "@/domain/invoices/review";
@@ -104,6 +104,27 @@ describe("coordinator views", () => {
     const req = todo.requests.filter((r) => r.jobId === a.job.id || r.jobId === b.job.id);
     expect(req).toHaveLength(1);
     expect(req[0].dates).toBe(2);
+  });
+
+  test("vendors missing a contract: one row each by name, with past and upcoming details, whatever their age", async () => {
+    const { db } = get();
+    const mk = async (vendorId: string, days: number) => {
+      const { job } = await f.mkJob({ vendor: vendorId });
+      const startAt = new Date(NOW.getTime() + days * DAY);
+      await db.update(jobs).set({ startAt, endAt: new Date(startAt.getTime() + 4 * HOUR) }).where(eq(jobs.id, job.id));
+      return job.id;
+    };
+    const [zoo] = await db.insert(vendors).values({ name: "Zoo", defaultRateCents: 7000 }).returning();
+    const [arena] = await db.insert(vendors).values({ name: "Arena", defaultRateCents: 7000 }).returning();
+    const past = await mk(zoo.id, -200);
+    const upcoming = await mk(zoo.id, 5);
+    const running = await mk(arena.id, -0.1);
+    const mine = async () => (await f.run((tx) => coordinatorTodo(f.coord, tx, NOW))).missingContract.filter((v) => v.vendorId === zoo.id || v.vendorId === arena.id);
+    const rows = await mine();
+    expect(rows.map((v) => [v.vendorName, v.past, v.upcoming])).toEqual([["Arena", 0, 1], ["Zoo", 1, 1]]);
+    expect(rows.map((v) => v.details.map((d) => d.jobId))).toEqual([[running], [past, upcoming]]);
+    await db.insert(vendorDocuments).values({ vendorId: zoo.id, kind: "contract", label: "Agreement", url: "https://example.test/z.pdf", signedOn: "2035-03-01" });
+    expect((await mine()).map((v) => v.vendorName)).toEqual(["Arena"]);
   });
 
   test("a locked detail reports late pay only when the hold came inside the late window", async () => {
@@ -247,9 +268,11 @@ describe("coordinator to-do loading", () => {
     );
     expect(expected.length).toBeGreaterThan(0);
 
-    const old = await f.run((tx) => detailsMissingContract(tx, NOW));
-    const ended = new Set((await get().db.select({ id: jobs.id }).from(jobs).where(lte(jobs.endAt, NOW))).map((j) => j.id));
-    expect(todo.missingContract.map((m) => m.jobId)).toEqual(old.filter((j) => !ended.has(j.id)).map((j) => j.id));
+    const all = await get().db.select({ id: jobs.id }).from(jobs).where(inArray(jobs.state, ["scheduled", "active"])).orderBy(asc(jobs.startAt), asc(jobs.id));
+    const missing: string[] = [];
+    for (const j of all) if ((await f.run((tx) => jobContractStatus(tx, j.id))) === "missing") missing.push(j.id);
+    expect(missing.length).toBeGreaterThan(0);
+    expect(todo.missingContract.flatMap((v) => v.details.map((d) => d.jobId))).toEqual(missing);
 
     const overdue = new Set(todo.opsOverdue.map((o) => o.jobId));
     for (const id of overdue) {

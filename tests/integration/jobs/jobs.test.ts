@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { makeUser } from "../users/helpers";
@@ -20,6 +20,7 @@ import {
 import { seed } from "@/db/seed";
 import type { Actor } from "@/domain/actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/domain/errors";
+import { removeContractFromJob } from "@/domain/jobs/attachments";
 import { detailsMissingContract, jobContractStatus } from "@/domain/jobs/contract-status";
 import { cancelJob, createJob, getJob, listJobs, releaseHold, updateJob, type JobInput } from "@/domain/jobs/jobs";
 import { releaseAt } from "@/domain/release/release";
@@ -457,7 +458,7 @@ describe("jobs", () => {
       expect(await run((tx) => jobContractStatus(tx, job.id))).toBe("detail");
     });
 
-    test("detailsMissingContract lists upcoming and recent jobs only", async () => {
+    test("detailsMissingContract keeps past details, however old, until a contract covers them", async () => {
       const { db } = get();
       const [v] = await db.insert(vendors).values({ name: "Delta", defaultRateCents: 5000 }).returning();
       const now = new Date();
@@ -468,13 +469,66 @@ describe("jobs", () => {
         );
       const upcoming = await mk(5, "upcoming");
       const recent = await mk(-3, "recent");
-      await mk(-90, "old");
+      const old = await mk(-400, "old");
       const canceled = await mk(6, "canceled");
       await run((tx) => cancelJob(coord, tx, canceled.id, "x"));
-      const covered = await mk(7, "covered");
+      const covered = await mk(-7, "covered");
       await db.insert(jobAttachments).values({ jobId: covered.id, label: "c", url: "https://example.test/c", isContract: true });
-      const ids = (await run((tx) => detailsMissingContract(tx, now))).filter((j) => j.vendorId === v.id).map((j) => j.id);
-      expect(ids).toEqual([recent.id, upcoming.id]);
+      // A document for deputies is not a contract.
+      await db.insert(jobAttachments).values({ jobId: recent.id, label: "map", url: "https://example.test/map", isContract: false });
+      // A request nobody approved: listed while it can still run, not once its time has passed.
+      const askedLater = await mk(8, "asked, upcoming");
+      const askedBefore = await mk(-8, "asked, past");
+      await db.update(jobs).set({ state: "requested" }).where(inArray(jobs.id, [askedLater.id, askedBefore.id]));
+      const missing = async () => (await run((tx) => detailsMissingContract(tx, now))).filter((j) => j.vendorId === v.id);
+      expect((await missing()).map((j) => j.id)).toEqual([old.id, recent.id, upcoming.id, askedLater.id]);
+      expect((await missing())[0]).toMatchObject({ number: old.number, title: "old", vendorName: "Delta" });
+    });
+
+    test("a vendor contract covers earlier details too, up to its expiry", async () => {
+      const { db } = get();
+      const [v] = await db.insert(vendors).values({ name: "Epsilon", defaultRateCents: 5000 }).returning();
+      const at = (year: number) => ({ vendorId: v.id, startAt: agencyInstant(year, 6, 10, 17, 0), endAt: agencyInstant(year, 6, 10, 23, 0) });
+      const before = await run((tx) => createJob(coord, tx, base(at(2031))));
+      const lastDay = await run((tx) => createJob(coord, tx, base(at(2032))));
+      const after = await run((tx) => createJob(coord, tx, base(at(2033))));
+      const missing = async () => (await run((tx) => detailsMissingContract(tx, start))).filter((j) => j.vendorId === v.id).map((j) => j.id);
+      expect(await missing()).toEqual([before.id, lastDay.id, after.id]);
+      await db.insert(vendorDocuments).values({ vendorId: v.id, kind: "other", label: "Insurance", url: "https://example.test/i.pdf" });
+      expect(await missing()).toEqual([before.id, lastDay.id, after.id]);
+      // Signed after the first detail, in force through the day of the second.
+      await db.insert(vendorDocuments).values({ vendorId: v.id, kind: "contract", label: "2032", url: "https://example.test/a.pdf", signedOn: "2032-01-01", expiresOn: "2032-06-10" });
+      expect(await missing()).toEqual([after.id]);
+      expect(await run((tx) => jobContractStatus(tx, before.id))).toBe("vendor");
+      expect(await run((tx) => jobContractStatus(tx, after.id))).toBe("missing");
+      await db.insert(vendorDocuments).values({ vendorId: v.id, kind: "contract", label: "Open ended", url: "https://example.test/b.pdf", signedOn: "2034-01-01" });
+      expect(await missing()).toEqual([]);
+    });
+
+    test("removing a contract from the wrong detail puts it back on the list, audited; only those who can attach one can", async () => {
+      const { db } = get();
+      const [v] = await db.insert(vendors).values({ name: "Zeta", defaultRateCents: 5000 }).returning();
+      const job = await run((tx) => createJob(coord, tx, base({ vendorId: v.id })));
+      const other = await run((tx) => createJob(coord, tx, base({ vendorId: v.id })));
+      const [contract, map] = await db
+        .insert(jobAttachments)
+        .values([
+          { jobId: job.id, label: "Wrong contract", url: "https://example.test/w.pdf", isContract: true },
+          { jobId: job.id, label: "Map", url: "https://example.test/m.pdf", isContract: false },
+        ])
+        .returning();
+      await expect(run((tx) => removeContractFromJob(deputy, tx, job.id, contract.id))).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(run((tx) => removeContractFromJob(vendorUser, tx, job.id, contract.id))).rejects.toBeInstanceOf(ForbiddenError);
+      // Another detail's contract, and a document that is not a contract, are not found.
+      await expect(run((tx) => removeContractFromJob(coord, tx, other.id, contract.id))).rejects.toBeInstanceOf(NotFoundError);
+      await expect(run((tx) => removeContractFromJob(coord, tx, job.id, map.id))).rejects.toBeInstanceOf(NotFoundError);
+      expect(await run((tx) => jobContractStatus(tx, job.id))).toBe("detail");
+      await run((tx) => removeContractFromJob(coord, tx, job.id, contract.id));
+      expect(await run((tx) => jobContractStatus(tx, job.id))).toBe("missing");
+      const log = await db.select().from(auditLog).where(and(eq(auditLog.action, "job_attachment.delete"), eq(auditLog.entityId, contract.id)));
+      expect(log).toHaveLength(1);
+      expect(log[0].before).toMatchObject({ label: "Wrong contract", jobId: job.id });
+      await expect(run((tx) => removeContractFromJob(coord, tx, job.id, contract.id))).rejects.toBeInstanceOf(NotFoundError);
     });
 
     test("deputies never see contract attachments; coordinators and the vendor do", async () => {

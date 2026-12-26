@@ -13,8 +13,9 @@ import { readBody } from "./files";
 
 /**
  * Stored files that coordinators and admins may delete once they are no longer needed (owner decision 2026-12-06):
- * documents for deputies, detail contracts, vendor contracts and documents, ops plans, and files nothing uses any more.
- * W-9s and the agency logo in use are never listed. There are no retention holds: the people deleting decide.
+ * documents for deputies, vendor documents, ops plans, and files nothing uses any more. Contracts are listed but kept:
+ * one is deleted only after it is taken off its detail or vendor (owner decision 2026-12-26). W-9s and the agency logo
+ * in use are never listed. There are no other retention holds: the people deleting decide.
  */
 
 export type FileCategory = "document" | "contract" | "vendor" | "ops_plan" | "unused";
@@ -22,7 +23,7 @@ export type FileCategory = "document" | "contract" | "vendor" | "ops_plan" | "un
 export type FileUse =
   | { kind: "document" | "contract" | "ops_plan"; jobId: string; number: number; title: string; endAt: Date; upcoming: boolean }
   | { kind: "ops_plan_library"; label: string; at: Date }
-  | { kind: "vendor"; vendorId: string; vendorName: string; label: string; at: Date };
+  | { kind: "vendor"; vendorId: string; vendorName: string; label: string; at: Date; contract: boolean };
 
 export type StoredFile = {
   id: string;
@@ -35,7 +36,9 @@ export type StoredFile = {
   uses: FileUse[];
   /** The latest end of a detail it is on; for a vendor document its expiry, else its upload; unused: the upload. */
   lastUsed: Date;
-  /** On a detail that has not ended: it cannot be deleted yet. */
+  /** A contract on a detail or a vendor: kept until it is removed there. */
+  contract: boolean;
+  /** A contract, or on a detail that has not ended: it cannot be deleted. */
   protected: boolean;
 };
 
@@ -62,13 +65,13 @@ async function usesOf(tx: Tx, fileIds: string[], now: Date): Promise<Map<string,
   }
 
   const vendorDocs = await tx
-    .select({ fileId: vendorDocuments.fileId, label: vendorDocuments.label, expiresOn: vendorDocuments.expiresOn, createdAt: vendorDocuments.createdAt, vendorId: vendors.id, vendorName: vendors.name })
+    .select({ fileId: vendorDocuments.fileId, label: vendorDocuments.label, kind: vendorDocuments.kind, expiresOn: vendorDocuments.expiresOn, createdAt: vendorDocuments.createdAt, vendorId: vendors.id, vendorName: vendors.name })
     .from(vendorDocuments)
     .innerJoin(vendors, eq(vendors.id, vendorDocuments.vendorId))
     .where(inArray(vendorDocuments.fileId, fileIds));
   for (const d of vendorDocs) {
     const at = d.expiresOn ? new Date(`${d.expiresOn}T12:00:00Z`) : d.createdAt;
-    out.get(d.fileId!)?.push({ kind: "vendor", vendorId: d.vendorId, vendorName: d.vendorName, label: d.label, at });
+    out.get(d.fileId!)?.push({ kind: "vendor", vendorId: d.vendorId, vendorName: d.vendorName, label: d.label, at, contract: d.kind === "contract" });
   }
 
   const plans = await tx
@@ -94,6 +97,9 @@ function categoryOf(uses: FileUse[]): FileCategory {
   if (uses.some((u) => u.kind === "document")) return "document";
   return "unused";
 }
+
+const isContract = (uses: FileUse[]) => uses.some((u) => u.kind === "contract" || (u.kind === "vendor" && u.contract));
+const isUpcoming = (uses: FileUse[]) => uses.some((u) => "upcoming" in u && u.upcoming);
 
 function lastUsedOf(uses: FileUse[], uploadedAt: Date): Date {
   const times = uses.map((u) => ("endAt" in u ? u.endAt : u.at).getTime());
@@ -133,7 +139,8 @@ export async function listStoredFiles(
       category: categoryOf(u),
       uses: u,
       lastUsed: lastUsedOf(u, f.createdAt),
-      protected: u.some((x) => "upcoming" in x && x.upcoming),
+      contract: isContract(u),
+      protected: isContract(u) || isUpcoming(u),
     };
   });
   if (filter.category) list = list.filter((f) => f.category === filter.category);
@@ -180,7 +187,8 @@ async function lockForDelete(tx: Tx, fileIds: string[]): Promise<void> {
  * Deletes files for good: takes each off every detail and vendor that uses it, marks it deleted (the row stays, so ops
  * plan history and the audit log still name it) and records the removal of each stored object, which stands only if
  * the delete commits and is tried until it succeeds (src/domain/files/removals.ts). Returns each object's key and
- * size so the caller can try at once (see removeStoredObjects). A file on a detail that has not ended is refused.
+ * size so the caller can try at once (see removeStoredObjects). A contract, or a file on a detail that has not ended, is
+ * refused.
  * Audited, one entry per file.
  */
 export async function deleteStoredFiles(
@@ -196,7 +204,9 @@ export async function deleteStoredFiles(
   const rows = await candidates(tx, wanted);
   if (rows.length !== wanted.length) throw new NotFoundError("A chosen file was not found. It may already be deleted. Reload the page.");
   const uses = await usesOf(tx, wanted, now);
-  const blocked = rows.filter(({ f }) => (uses.get(f.id) ?? []).some((u) => "upcoming" in u && u.upcoming));
+  const contracts = rows.filter(({ f }) => isContract(uses.get(f.id) ?? []));
+  if (contracts.length) throw new ValidationError(`Contracts are kept: ${contracts.map(({ f }) => f.filename).join(", ")}. If one was added by mistake, remove it from its detail or vendor first.`);
+  const blocked = rows.filter(({ f }) => isUpcoming(uses.get(f.id) ?? []));
   if (blocked.length) {
     const names = blocked.map(({ f }) => f.filename).join(", ");
     throw new ValidationError(`Still on a detail that has not ended: ${names}. Delete ${blocked.length === 1 ? "it" : "them"} after the detail.`);
