@@ -11,6 +11,7 @@ import {
   ranks,
   seasons,
   users,
+  vendorTypes,
 } from "./schema";
 import { errorForLog } from "../lib/log-error";
 
@@ -50,6 +51,8 @@ const POSITION_TYPES: {
 ];
 
 const JOB_TYPES = ["Basic Security", "Traffic Control", "County Permitted Event"];
+/** What a new install starts with (owner decision 2026-12-26). */
+const VENDOR_TYPES = ["School", "Church", "Business", "Event", "Sports", "Construction", "Utility", "Neighborhood or HOA", "Government", "Other"];
 const PAYMENT_METHODS = ["Check handed to deputy", "Check mailed", "Cash", "Ramp", "Bill.com", "Other"];
 
 const NOTE_PRESETS: Record<(typeof notePresets.$inferInsert)["context"], string[]> = {
@@ -101,6 +104,10 @@ export async function seedInTx(tx: Tx, opts: { adminEmail?: string } = {}): Prom
     .insert(paymentMethods)
     .values(PAYMENT_METHODS.map((name, i) => ({ name, sortOrder: i + 1 })))
     .onConflictDoNothing({ target: paymentMethods.name });
+
+  // Only into an empty list: the seed runs on every update, and an agency that made its own types keeps just those.
+  const haveTypes = await tx.select({ id: vendorTypes.id }).from(vendorTypes).limit(1);
+  if (haveTypes.length === 0) await tx.insert(vendorTypes).values(VENDOR_TYPES.map((name, i) => ({ name, sortOrder: i + 1 })));
 
   // Presets have no unique name; seed a context only while it has no presets at all.
   // Sequential: reads and writes in this transaction.

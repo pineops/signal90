@@ -70,9 +70,8 @@ type DemoW9 = { userId: string; status: "pending" | "approved" | "rejected"; upl
 type DemoAudit = { action: string; entityType: string; entityId: string; actorUserId: string | null; at: Date; reason?: string; before?: unknown; after?: unknown };
 
 export type DemoData = {
-  vendorTypes: WithId<Ins<typeof vendorTypes>>[];
   users: DemoUser[];
-  vendors: WithId<Ins<typeof vendors>>[];
+  vendors: Array<WithId<Omit<Ins<typeof vendors>, "typeId">> & { type: string }>;
   vendorLocations: WithId<Ins<typeof vendorLocations>>[];
   vendorContacts: WithId<Ins<typeof vendorContacts>>[];
   vendorUsers: Ins<typeof vendorUsers>[];
@@ -101,28 +100,28 @@ const DAY = 24 * HOUR;
 const FIRST = ["Avery", "Blake", "Casey", "Drew", "Emerson", "Finley", "Gray", "Harper", "Jordan", "Kendall", "Logan", "Morgan", "Noel", "Parker", "Quinn", "Reese", "Rowan", "Sawyer", "Taylor", "Tatum", "Wren", "Arden", "Bailey", "Cameron", "Dakota", "Ellis", "Frankie", "Hayden", "Jamie", "Lane", "Marley", "Peyton"];
 const LAST = ["Ashford", "Bellamy", "Calder", "Dorsey", "Easton", "Fairbanks", "Garrison", "Holloway", "Ingram", "Jessup", "Kingsley", "Lockhart", "Merritt", "Norwood", "Oakes", "Prescott", "Radford", "Sutton", "Thornton", "Underwood", "Vance", "Whitaker", "Yardley", "Abbott", "Barlow", "Corbin", "Delaney", "Everett", "Fletcher", "Hartley", "Langley", "Mercer"];
 
-const VENDOR_TYPES = ["Events", "Retail", "Construction", "Hospitality", "Schools"];
-const VENDOR_NAMES = [
-  "Harbor Point Marina",
-  "Seabreeze Outdoor Market",
-  "Pinecrest Builders",
-  "Bayside Amphitheater",
-  "Dune Ridge Resort",
-  "Coastal Freight Yard",
-  "Sandhill Church Fellowship",
-  "Gulfview Shopping Center",
-  "Redfish Fishing Rodeo",
-  "Bayside Unified Schools",
-  "Old Mill Brewing Company",
-  "Twin Bridges Paving",
-  "Sunset Wedding Gardens",
-  "Northshore Hospital",
-  "Cypress Golf Club",
-  "Lighthouse Concert Series",
-  "Palmetto Apartments",
-  "Bayside Farmers Co-op",
-  "Tidewater Utilities",
-  "Eastpoint Car Show",
+/** Each vendor with its type, one of the built-in ones. */
+const VENDORS = [
+  ["Harbor Point Marina", "Business"],
+  ["Seabreeze Outdoor Market", "Event"],
+  ["Pinecrest Builders", "Construction"],
+  ["Bayside Amphitheater", "Event"],
+  ["Dune Ridge Resort", "Business"],
+  ["Coastal Freight Yard", "Business"],
+  ["Sandhill Church Fellowship", "Church"],
+  ["Gulfview Shopping Center", "Business"],
+  ["Redfish Fishing Rodeo", "Event"],
+  ["Bayside Unified Schools", "School"],
+  ["Old Mill Brewing Company", "Business"],
+  ["Twin Bridges Paving", "Construction"],
+  ["Sunset Wedding Gardens", "Event"],
+  ["Northshore Hospital", "Business"],
+  ["Cypress Golf Club", "Sports"],
+  ["Lighthouse Concert Series", "Event"],
+  ["Palmetto Apartments", "Business"],
+  ["Bayside Farmers Co-op", "Business"],
+  ["Tidewater Utilities", "Utility"],
+  ["Eastpoint Car Show", "Event"],
 ];
 const STREETS = ["Harbor Blvd", "Coastal Hwy", "County Rd 100", "Bayshore Dr", "Main St", "Cypress Ave", "Live Oak Ln", "Magnolia St", "Gulf Pkwy", "Pine Ridge Rd"];
 
@@ -185,7 +184,6 @@ const FUTURE_MONTH: Future[] = ["open", "filled", "backup", "pending_short", "fl
 
 export function buildDemoData(today: Date): DemoData {
   const d: DemoData = {
-    vendorTypes: VENDOR_TYPES.map((name, i) => ({ id: uuidv7(), name, sortOrder: i + 1 })),
     users: [],
     vendors: [],
     vendorLocations: [],
@@ -275,12 +273,12 @@ export function buildDemoData(today: Date): DemoData {
 
   // Vendors, each with a location and site contacts; one on payment hold, one batched weekly, one approve-only.
   const BATCHED_VENDORS: Partial<Record<number, "weekly" | "monthly">> = { 4: "weekly", 7: "monthly" };
-  VENDOR_NAMES.forEach((name, i) => {
+  VENDORS.forEach(([name, type], i) => {
     const id = uuidv7();
     d.vendors.push({
       id,
       name,
-      typeId: d.vendorTypes[i % VENDOR_TYPES.length].id,
+      type,
       contactName: `${FIRST[(i + 5) % FIRST.length]} ${LAST[(i + 11) % LAST.length]}`,
       phone: phone(200 + i),
       billingEmails: [`ap@${slug(name)}.example`],
@@ -693,6 +691,7 @@ export async function loadDemoData(tx: Tx, data: DemoData): Promise<void> {
   const rankId = new Map((await tx.select().from(ranks)).map((r) => [r.name, r.id]));
   const qualId = new Map((await tx.select().from(qualifications)).map((q) => [q.name, q.id]));
   const typeId = new Map((await tx.select().from(jobTypes)).map((t) => [t.name, t.id]));
+  const vendorTypeId = new Map((await tx.select().from(vendorTypes)).map((t) => [t.name, t.id]));
   const positionId = new Map((await tx.select().from(positionTypes)).map((p) => [p.name, p.id]));
   const methodId = new Map((await tx.select().from(paymentMethods)).map((m) => [m.name, m.id]));
   const need = <T>(m: Map<string, T>, k: string, what: string): T => {
@@ -705,7 +704,6 @@ export async function loadDemoData(tx: Tx, data: DemoData): Promise<void> {
     for (let i = 0; i < rows.length; i += 500) await insert(rows.slice(i, i + 500));
   };
 
-  await tx.insert(vendorTypes).values(data.vendorTypes).onConflictDoNothing({ target: vendorTypes.name });
   await chunks(
     // Only the users table's columns are written; rank and qualifications are resolved separately.
     data.users.map((u) => ({ ...u, rankId: u.rank ? need(rankId, u.rank, "rank") : null })),
@@ -713,7 +711,7 @@ export async function loadDemoData(tx: Tx, data: DemoData): Promise<void> {
   );
   const quals = data.users.flatMap((u) => u.qualifications.map((q) => ({ userId: u.id, qualificationId: need(qualId, q, "qualification") })));
   if (quals.length) await tx.insert(userQualifications).values(quals);
-  await tx.insert(vendors).values(data.vendors);
+  await tx.insert(vendors).values(data.vendors.map(({ type, ...v }) => ({ ...v, typeId: need(vendorTypeId, type, "vendor type") })));
   await tx.insert(vendorLocations).values(data.vendorLocations);
   await tx.insert(vendorContacts).values(data.vendorContacts);
   await tx.insert(vendorUsers).values(data.vendorUsers);
