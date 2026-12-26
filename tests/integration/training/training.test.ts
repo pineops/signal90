@@ -13,7 +13,7 @@ import { closeDb, currentMode, dbFor, liveDb, runInMode, runnerFor, type Db } fr
 import { buildDemoData, seedDemo } from "@/db/demo-seed";
 import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
-import { assignments, auditLog, files, invoices, jobPositions, jobs, jobTypes, positionTypes, pushSubscriptions, ranks, sessions, trainingOutbox, users, vendors } from "@/db/schema";
+import { assignments, auditLog, files, invoices, jobPositions, jobs, jobTypes, positionTypes, pushSubscriptions, ranks, sessions, storageRemovals, trainingOutbox, users, vendors } from "@/db/schema";
 import { dropOwnPushAction } from "@/ui/shell/device-actions";
 import { runInRequest } from "@/ui/shell/request";
 import type { Actor } from "@/domain/actor";
@@ -329,6 +329,24 @@ describe("training mode", () => {
     await expect(saving).resolves.toBeUndefined();
     await expect(ticking).resolves.toBe(true);
     expect(await training.select({ id: jobs.id }).from(jobs).where(eq(jobs.notes, "Practice edit"))).toEqual([]);
+  });
+
+  test("a reset waits for the file cleanup to finish a file, without deadlocking with it", async () => {
+    const training = dbFor("training");
+    const [file] = await training.select({ key: files.storageKey }).from(files).limit(1);
+    await training.insert(storageRemovals).values({ storageKey: file.key, onlyIfOrphan: true, notBefore: today }).onConflictDoNothing();
+    let resetting!: Promise<void>;
+    // The cleanup's own order (src/domain/files/removals.ts, settle): it locks the removal, then reads the files.
+    const sweeping = training.transaction(async (tx) => {
+      await tx.select().from(storageRemovals).where(eq(storageRemovals.storageKey, file.key)).for("update");
+      resetting = runnerFor("training")((r) => resetTrainingData("system", r, today));
+      resetting.catch(() => undefined); // Read below.
+      // Long enough for the reset to be waiting on this file.
+      await new Promise((r) => setTimeout(r, 1_500));
+      await tx.select({ id: files.id }).from(files).where(eq(files.storageKey, file.key));
+    });
+    await expect(sweeping).resolves.toBeUndefined();
+    await expect(resetting).resolves.toBeUndefined();
   });
 
   test("a second reset while one is running is told so, and does not hold it up", async () => {

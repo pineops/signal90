@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { currentMode, type Tx } from "@/db/client";
 import { buildDemoData, loadDemoData } from "@/db/demo-seed";
-import { files, users } from "@/db/schema";
+import { files, storageRemovals, users } from "@/db/schema";
 import { seedInTx } from "@/db/seed";
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
@@ -41,21 +41,26 @@ async function assertTrainingDatabase(tx: Tx): Promise<void> {
 }
 
 /**
- * Takes every table for the reset, or none: while a practice page or save is using one, it lets go of them all and
- * tries again. So it never holds a table while it waits for another, and a page that reads one more table cannot
- * deadlock with it. One reset at a time: two would wait on each other.
+ * Takes every table for the reset and every recorded file removal, or none: while a practice page, a save or the file
+ * cleanup is using one, it lets go of them all and tries again. So it never holds a table while it waits for
+ * something else, and work that reads one more table cannot deadlock with it. One reset at a time: two would wait on
+ * each other.
  */
 async function takeTables(tx: Tx, tables: string): Promise<void> {
   const { rows } = await tx.execute<{ ok: boolean }>(sql`select pg_try_advisory_xact_lock(hashtextextended('training-reset', 0)) as ok`);
   if (!rows[0].ok) throw new ValidationError("The training data is already being reset. Try again in a moment.");
   const until = Date.now() + TABLES_WAIT_MS;
+  // One savepoint for every try: going back to it gives back what the failed try had taken.
+  await tx.execute(sql`savepoint take_tables`);
   for (;;) {
     try {
-      // A savepoint: a try that fails gives back the tables it had taken.
-      await tx.transaction((sp) => sp.execute(sql.raw(`lock table ${tables} in access exclusive mode nowait`)));
+      await tx.execute(sql.raw(`lock table ${tables} in access exclusive mode nowait`));
+      // The cleanup locks a removal, then reads the files.
+      await tx.select({ key: storageRemovals.storageKey }).from(storageRemovals).for("update", { noWait: true });
       return;
     } catch (e) {
       if (!isBusy(e) || Date.now() > until) throw e;
+      await tx.execute(sql`rollback to savepoint take_tables`);
     }
     await new Promise((resolve) => setTimeout(resolve, TABLES_RETRY_MS));
   }
