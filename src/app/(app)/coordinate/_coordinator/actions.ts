@@ -837,8 +837,8 @@ export async function removeVendorContractAction(input: { vendorId: string; docu
 /** Takes a contract added by mistake off one detail. */
 export async function removeDetailContractAction(input: { jobId: string; attachmentId: string }): Promise<ActionResult> {
   return act(async (actor, tx) => {
-    await removeContractFromJob(actor, tx, input.jobId, input.attachmentId);
-    return { ok: true, message: "Contract removed." };
+    const others = await removeContractFromJob(actor, tx, input.jobId, input.attachmentId);
+    return { ok: true, message: others ? `Contract removed. It is still on ${plural(others, "other detail")}: remove it there too if it is wrong.` : "Contract removed." };
   });
 }
 

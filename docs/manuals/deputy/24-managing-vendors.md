@@ -28,7 +28,7 @@ Open one of your vendors' details and choose **Manage this detail**. There you c
 - **Cancel detail** or **Reactivate**, with a reason. Inside the vendor cutoff (24 hours before the start by default) or when you are signed up on the detail and canceling it would pay you late cancellation, your cancel goes to the coordinators as a request, and the form says so: the detail stays on until one of them approves it, and you are told what they decide. Your cancel counts as the vendor's, so inside the late window the people on the detail are paid the minimum. Other deputies no longer see a canceled detail, but you still find your vendors' canceled details in **Details**, where you can reactivate one.
 - **Cancel this and later dates** on a detail in a series: every later date is ticked to start, untick the ones to keep, give one reason, and each date says whether its people are paid. Dates inside the vendor cutoff, and those that would pay you late cancellation, go to the coordinators as requests.
 
-A confidential detail of your vendor is not yours to manage: you cannot edit, reactivate, attach a contract to or copy from one, and an edit to this and later details of a series that holds one is refused, so edit the other details one at a time.
+A confidential detail of your vendor is not yours to manage: you cannot edit or reactivate it, attach or remove a contract on it, or copy from it, and an edit to this and later details of a series that holds one is refused, so edit the other details one at a time.
 
 ![Managing a detail](../images/deputy/24-managing-vendors-2-desktop.webp)
 

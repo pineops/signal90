@@ -7,7 +7,7 @@ import { jobAttachments, jobs, jobTypes } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { loadActiveActor } from "@/domain/auth/sign-in-policy";
 import { ForbiddenError } from "@/domain/errors";
-import { attachContractToJob } from "@/domain/jobs/attachments";
+import { attachContractToJob, removeContractFromJob } from "@/domain/jobs/attachments";
 import { applyEdit, previewEdit, seriesIds } from "@/domain/jobs/bulk-edit";
 import { setConfidential } from "@/domain/jobs/confidential";
 import { createJobsOnDates } from "@/domain/jobs/copy";
@@ -98,6 +98,19 @@ describe("a vendor manager and a confidential detail of their vendor", () => {
     await expect(f.run((tx) => attachContractToJob(manager, tx, secret.id, contract))).rejects.toBeInstanceOf(ForbiddenError);
     await f.run((tx) => attachContractToJob(f.coord, tx, secret.id, contract));
     expect(await get().db.select().from(jobAttachments).where(eq(jobAttachments.jobId, secret.id))).toHaveLength(1);
+  });
+
+  test("removing a contract: theirs on their vendor's detail, refused on the confidential one and on another vendor's", async () => {
+    const { db } = get();
+    const elsewhere = await f.run((tx) => createJob(f.coord, tx, input({ vendorId: f.otherVendorId })));
+    const url = "https://example.test/repeated.pdf";
+    const [mine, hidden, theirs] = await db.insert(jobAttachments).values([first, secret, elsewhere].map((j) => ({ jobId: j.id, label: "Repeated", url, isContract: true }))).returning();
+    await expect(f.run((tx) => removeContractFromJob(manager, tx, secret.id, hidden.id))).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(f.run((tx) => removeContractFromJob(manager, tx, elsewhere.id, theirs.id))).rejects.toBeInstanceOf(ForbiddenError);
+    // The count of others with the same contract leaves out the details they cannot manage.
+    expect(await f.run((tx) => removeContractFromJob(manager, tx, first.id, mine.id))).toBe(0);
+    expect(await f.run((tx) => removeContractFromJob(f.coord, tx, secret.id, hidden.id))).toBe(1);
+    expect((await db.select({ id: jobAttachments.id }).from(jobAttachments).where(eq(jobAttachments.url, url))).map((r) => r.id)).toEqual([theirs.id]);
   });
 
   test("a new detail cannot copy the confidential detail's attachments", async () => {

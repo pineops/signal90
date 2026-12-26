@@ -472,6 +472,8 @@ describe("jobs", () => {
       const old = await mk(-400, "old");
       const canceled = await mk(6, "canceled");
       await run((tx) => cancelJob(coord, tx, canceled.id, "x"));
+      const declined = await mk(-9, "declined");
+      await db.update(jobs).set({ state: "declined" }).where(eq(jobs.id, declined.id));
       const covered = await mk(-7, "covered");
       await db.insert(jobAttachments).values({ jobId: covered.id, label: "c", url: "https://example.test/c", isContract: true });
       // A document for deputies is not a contract.
@@ -488,7 +490,8 @@ describe("jobs", () => {
     test("a vendor contract covers earlier details too, up to its expiry", async () => {
       const { db } = get();
       const [v] = await db.insert(vendors).values({ name: "Epsilon", defaultRateCents: 5000 }).returning();
-      const at = (year: number) => ({ vendorId: v.id, startAt: agencyInstant(year, 6, 10, 17, 0), endAt: agencyInstant(year, 6, 10, 23, 0) });
+      // 9 PM in the agency's time zone is already the next day in UTC: the agency's date is the one that counts.
+      const at = (year: number) => ({ vendorId: v.id, startAt: agencyInstant(year, 6, 10, 21, 0), endAt: agencyInstant(year, 6, 10, 23, 0) });
       const before = await run((tx) => createJob(coord, tx, base(at(2031))));
       const lastDay = await run((tx) => createJob(coord, tx, base(at(2032))));
       const after = await run((tx) => createJob(coord, tx, base(at(2033))));
@@ -523,7 +526,10 @@ describe("jobs", () => {
       await expect(run((tx) => removeContractFromJob(coord, tx, other.id, contract.id))).rejects.toBeInstanceOf(NotFoundError);
       await expect(run((tx) => removeContractFromJob(coord, tx, job.id, map.id))).rejects.toBeInstanceOf(NotFoundError);
       expect(await run((tx) => jobContractStatus(tx, job.id))).toBe("detail");
-      await run((tx) => removeContractFromJob(coord, tx, job.id, contract.id));
+      // The other detail, a copy, keeps the same link: the answer counts it.
+      await db.insert(jobAttachments).values({ jobId: other.id, label: "Wrong contract", url: contract.url, isContract: true });
+      expect(await run((tx) => removeContractFromJob(coord, tx, job.id, contract.id))).toBe(1);
+      expect(await run((tx) => jobContractStatus(tx, other.id))).toBe("detail");
       expect(await run((tx) => jobContractStatus(tx, job.id))).toBe("missing");
       const log = await db.select().from(auditLog).where(and(eq(auditLog.action, "job_attachment.delete"), eq(auditLog.entityId, contract.id)));
       expect(log).toHaveLength(1);

@@ -220,7 +220,7 @@ export default async function VendorPage({ params, searchParams }: Readonly<Prop
           </CountSection>
 
           <CountSection title="Contracts and documents" id="documents" action={<AddDocumentLink vendorId={v.id} />}>
-            <Card>
+            <Card as="div">
               {rec.documents.length === 0 ? (
                 <p className="m-0 text-sm text-muted">No contract on file. Details can still be posted.</p>
               ) : (

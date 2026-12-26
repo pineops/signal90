@@ -4,7 +4,7 @@ import pg from "pg";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { HOUR, setupFixture } from "../assignments/helpers";
-import { assignments, deputyNotes, invoiceEvents, invoices, jobSeries, jobs, opsPlans, paymentIssues, vendorDocuments, vendorHolds, vendors } from "@/db/schema";
+import { assignments, deputyNotes, invoiceEvents, invoices, jobAttachments, jobSeries, jobs, opsPlans, paymentIssues, vendorDocuments, vendorHolds, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { coordinatorTodo, jobAdmin, paymentsBoard, sendableW9Ids, staffInvoice, vendorNotConfirmedInvoices } from "@/domain/coordinator/views";
 import { ForbiddenError, ValidationError } from "@/domain/errors";
@@ -21,6 +21,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getSettings, updateSettings } from "@/domain/settings/settings";
+import { agencyDayKey } from "@/domain/time/agency-time";
 
 const DAY = 24 * HOUR;
 const NOW = new Date("2035-03-10T18:00:00Z");
@@ -268,11 +269,22 @@ describe("coordinator to-do loading", () => {
     );
     expect(expected.length).toBeGreaterThan(0);
 
-    const all = await get().db.select({ id: jobs.id }).from(jobs).where(inArray(jobs.state, ["scheduled", "active"])).orderBy(asc(jobs.startAt), asc(jobs.id));
-    const missing: string[] = [];
-    for (const j of all) if ((await f.run((tx) => jobContractStatus(tx, j.id))) === "missing") missing.push(j.id);
-    expect(missing.length).toBeGreaterThan(0);
-    expect(todo.missingContract.flatMap((v) => v.details.map((d) => d.jobId))).toEqual(missing);
+    const all = await get().db.select({ id: jobs.id, startAt: jobs.startAt }).from(jobs).where(inArray(jobs.state, ["scheduled", "active"])).orderBy(asc(jobs.startAt), asc(jobs.id));
+    // A vendor contract that runs out partway through the vendor's details, and a contract on one later detail.
+    const middle = all[Math.floor(all.length / 2)];
+    const last = all[all.length - 1];
+    const [vendorContract] = await get().db.insert(vendorDocuments).values({ vendorId: f.vendorId, kind: "contract", label: "Half", url: "https://example.test/half.pdf", expiresOn: agencyDayKey(middle.startAt) }).returning();
+    const [own] = await get().db.insert(jobAttachments).values({ jobId: last.id, label: "Own", url: "https://example.test/own.pdf", isContract: true }).returning();
+    try {
+      const statuses: Array<{ id: string; status: string }> = [];
+      for (const j of all) statuses.push({ id: j.id, status: await f.run((tx) => jobContractStatus(tx, j.id)) });
+      expect(new Set(statuses.map((s) => s.status))).toEqual(new Set(["vendor", "detail", "missing"]));
+      const listed = (await f.run((tx) => coordinatorTodo(f.coord, tx, NOW))).missingContract.flatMap((v) => v.details.map((d) => d.jobId));
+      expect(listed).toEqual(statuses.filter((s) => s.status === "missing").map((s) => s.id));
+    } finally {
+      await get().db.delete(vendorDocuments).where(eq(vendorDocuments.id, vendorContract.id));
+      await get().db.delete(jobAttachments).where(eq(jobAttachments.id, own.id));
+    }
 
     const overdue = new Set(todo.opsOverdue.map((o) => o.jobId));
     for (const id of overdue) {
