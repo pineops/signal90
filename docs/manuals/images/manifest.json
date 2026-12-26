@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-24",
+  "capturedAt": "2026-12-26",
   "source": "staging",
   "shots": [
     {
@@ -312,7 +312,7 @@
       "file": "coordinator-admin/16-vendors-and-payment-holds-2-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/coordinate/vendors/01a27849-0421-7c29-983f-5755e48f8c36",
+      "path": "/coordinate/vendors/01a2b492-6160-7084-9962-01480ffa2ef4",
       "size": "desktop",
       "width": 1280,
       "height": 800
@@ -321,7 +321,7 @@
       "file": "coordinator-admin/16-vendors-and-payment-holds-3-desktop.webp",
       "source": "staging",
       "role": "coordinator",
-      "path": "/coordinate/vendors/01a27849-0421-7c29-983f-57491d377af2",
+      "path": "/coordinate/vendors/01a2b492-615f-7d9f-a8e6-20e2a6192609",
       "size": "desktop",
       "width": 360,
       "height": 296
