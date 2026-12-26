@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, notExists, or, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { jobAttachments, jobs, vendorDocuments, vendors } from "@/db/schema";
 import { NotFoundError } from "../errors";
@@ -33,18 +33,28 @@ export type MissingContractJob = { id: string; number: number; title: string; ve
  * end. One query, whatever the number of details. Oldest first, with the vendor's name.
  */
 export async function detailsMissingContract(tx: Tx, now: Date): Promise<MissingContractJob[]> {
-  const contractsOf = and(eq(vendorDocuments.vendorId, jobs.vendorId), eq(vendorDocuments.kind, "contract"));
-  const lastExpiry = tx.select({ day: sql`max(${vendorDocuments.expiresOn})` }).from(vendorDocuments).where(contractsOf);
+  // Once per vendor, not per detail: past details add up.
+  const contracts = tx
+    .select({
+      vendorId: vendorDocuments.vendorId,
+      coveredTo: sql<string | null>`max(${vendorDocuments.expiresOn})::text`.as("covered_to"),
+      noExpiry: sql<boolean>`bool_or(${vendorDocuments.expiresOn} is null)`.as("no_expiry"),
+    })
+    .from(vendorDocuments)
+    .where(eq(vendorDocuments.kind, "contract"))
+    .groupBy(vendorDocuments.vendorId)
+    .as("contracts");
   const rows = await tx
-    .select({ id: jobs.id, number: jobs.number, title: jobs.title, vendorId: jobs.vendorId, vendorName: vendors.name, startAt: jobs.startAt, endAt: jobs.endAt, coveredTo: sql<string | null>`(${lastExpiry})::text` })
+    .select({ id: jobs.id, number: jobs.number, title: jobs.title, vendorId: jobs.vendorId, vendorName: vendors.name, startAt: jobs.startAt, endAt: jobs.endAt, coveredTo: contracts.coveredTo })
     .from(jobs)
     .innerJoin(vendors, eq(vendors.id, jobs.vendorId))
+    .leftJoin(contracts, eq(contracts.vendorId, jobs.vendorId))
     .where(
       and(
         or(inArray(jobs.state, ["scheduled", "active"]), and(eq(jobs.state, "requested"), gt(jobs.endAt, now))),
         notExists(tx.select({ id: jobAttachments.id }).from(jobAttachments).where(and(eq(jobAttachments.jobId, jobs.id), eq(jobAttachments.isContract, true)))),
         // A contract with no expiry covers every detail of the vendor.
-        notExists(tx.select({ id: vendorDocuments.id }).from(vendorDocuments).where(and(contractsOf, isNull(vendorDocuments.expiresOn)))),
+        sql`${contracts.noExpiry} is not true`,
       ),
     )
     .orderBy(asc(jobs.startAt), asc(jobs.id));
