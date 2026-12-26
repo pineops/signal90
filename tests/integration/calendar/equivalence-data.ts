@@ -290,6 +290,8 @@ async function seedExtras(db: Db, f: Fixture, s: Spec, jobId: string): Promise<v
 
 export async function seedEquivalenceData(db: Db): Promise<EquivalenceWorld> {
   const f = await setupFixture(db, "eqv");
+  // Recorded before the seed added vendor types: only the ones below.
+  await db.delete(vendorTypes);
   const coordinator = f.coord;
   await db.update(users).set({ name: "Morgan Vale" }).where(eq(users.id, coordinator.userId));
   // Details open up to 30 minutes early by years of service (default ranges: 4 years 10 minutes, 10 years 30).

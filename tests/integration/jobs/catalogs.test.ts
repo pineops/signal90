@@ -68,7 +68,7 @@ describe("catalogs", () => {
   });
 
   test("vendor types: create, update, deactivate", async () => {
-    const vt = await run((tx) => createVendorType(coord, tx, { name: "Church" }));
+    const vt = await run((tx) => createVendorType(coord, tx, { name: "Fairground" }));
     const up = await run((tx) => updateVendorType(coord, tx, vt.id, { name: "Place of worship", sortOrder: 5 }));
     expect(up).toMatchObject({ name: "Place of worship", sortOrder: 5 });
     expect((await run((tx) => setVendorTypeActive(coord, tx, vt.id, false))).active).toBe(false);

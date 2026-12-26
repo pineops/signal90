@@ -711,7 +711,10 @@ export async function loadDemoData(tx: Tx, data: DemoData): Promise<void> {
   );
   const quals = data.users.flatMap((u) => u.qualifications.map((q) => ({ userId: u.id, qualificationId: need(qualId, q, "qualification") })));
   if (quals.length) await tx.insert(userQualifications).values(quals);
-  await tx.insert(vendors).values(data.vendors.map(({ type, ...v }) => ({ ...v, typeId: need(vendorTypeId, type, "vendor type") })));
+  await tx.insert(vendors).values(
+    // No type where the agency's own list has no such name: the seed adds the built-in ones only to an empty list.
+    data.vendors.map(({ type, ...v }) => ({ ...v, typeId: vendorTypeId.get(type) ?? null })),
+  );
   await tx.insert(vendorLocations).values(data.vendorLocations);
   await tx.insert(vendorContacts).values(data.vendorContacts);
   await tx.insert(vendorUsers).values(data.vendorUsers);
