@@ -350,6 +350,7 @@ describe("training mode", () => {
   });
 
   test("a second reset while one is running is told so, and does not hold it up", async () => {
+    const { actor } = await practice("coordinator");
     let release!: () => void;
     const hold = new Promise<void>((resolve) => (release = resolve));
     let started!: () => void;
@@ -361,7 +362,8 @@ describe("training mode", () => {
     });
     await running;
     try {
-      await expect(runnerFor("training")((tx) => resetTrainingData("system", tx, today))).rejects.toThrow("The training data is already being reset.");
+      // The nightly job, and a person: neither waits for the running reset to end and then resets again.
+      for (const by of ["system", actor] as const) await expect(runnerFor("training")((tx) => resetTrainingData(by, tx, today))).rejects.toThrow("The training data is already being reset.");
     } finally {
       release();
       await first;

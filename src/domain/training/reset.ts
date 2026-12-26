@@ -74,7 +74,6 @@ async function takeTables(tx: Tx, tables: string): Promise<void> {
 export async function resetTrainingData(actor: Actor | "system", tx: Tx, now: Date = new Date()): Promise<void> {
   if (actor !== "system") assertCan(actor, "training.reset");
   await assertTrainingDatabase(tx);
-  const email = actor === "system" ? null : (await tx.select({ email: users.email }).from(users).where(eq(users.id, actor.userId)))[0]?.email;
   // Every app table; the migrations and the queue live in other schemas. No RESTART IDENTITY: that needs the
   // sequences' owner, and the app's database role is not (detail and invoice numbers simply continue). Not the
   // storage removals: the demo uploads below record their checks there outside this transaction, which would wait
@@ -82,6 +81,8 @@ export async function resetTrainingData(actor: Actor | "system", tx: Tx, now: Da
   const { rows } = await tx.execute<{ name: string }>(sql`select tablename as name from pg_tables where schemaname = 'public' and tablename <> 'storage_removals'`);
   const tables = rows.map((r) => `"public"."${r.name}"`).join(", ");
   await takeTables(tx, tables);
+  // Only now: read before, it would wait for a running reset, and then reset again.
+  const email = actor === "system" ? null : (await tx.select({ email: users.email }).from(users).where(eq(users.id, actor.userId)))[0]?.email;
   // The files emptied below lose their rows, and their upload checks were settled long ago: record their objects'
   // removal now, so the sweep frees training storage (practice W-9s among them) and it does not grow every night.
   const stored = await tx.select({ key: files.storageKey }).from(files);
