@@ -3,3 +3,7 @@
 - **A vendor's contract covers its earlier details too.** One contract on the vendor's page now covers every detail up to its expiry date, including those from before it was signed.
 - **Remove a contract added by mistake.** Choose Remove beside a contract on a vendor or a detail. Details with no other contract go back on To-do.
 - **Contracts are kept.** Management, Files no longer deletes a contract that is on a detail or a vendor.
+
+## Admins
+- **API calls confirm a W-9 before it is sent.** An invoice email that would carry a W-9 is refused through the API until the call adds "confirmW9": true. If another system sends invoices for you, have it add this.
+- **New installs start with vendor types.** School, Church, Business and seven more are ready to use. An agency that already has its own list keeps it unchanged.

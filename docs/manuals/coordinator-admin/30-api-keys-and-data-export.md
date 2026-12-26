@@ -11,6 +11,8 @@ Keys let other systems, such as payroll, read and change Signal 90 data through 
 4. **Keys** lists each key with its last use. When a key is no longer needed, choose **Revoke**, then confirm with **Revoke** and the key's name. Systems using it stop at once.
 5. **API reference** lists every route. **Download the OpenAPI document** for developers. Other systems read it with an API key; it is not open to anyone signed out. A detail can be read by its number as well as its id, for example `GET /api/v1/jobs/9`.
 
+An invoice email that would carry a deputy's W-9 is not sent through the API until the call confirms it, as **Send with the W-9** does on screen. The call is refused with a message, and nothing is sent; the other system repeats it with `"confirmW9": true`. This applies to approving, sending, resending and editing an invoice. Approving with `"attachW9": true` confirms it too.
+
 ## Data export
 
 The full export is `GET /api/v1/export?format=json` (or `csv`) with an admin key. It includes every table except passwords and security tokens. Single tables are at `GET /api/v1/data/{table}`.

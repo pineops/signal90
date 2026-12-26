@@ -6,7 +6,7 @@ The agency's rules are settings, so changing one needs no programmer. Every chan
    - **People**: **Users**, **Ranks**, **Special flags**, **W-9s** (while the agency uses W-9s) and **Access review**.
    - **Sign-up rules**: **Seasons and caps**, **Release** (the monthly release day and time, and earlier sign-up by years of service), **Sign-up** (with **Hold or release by date** at the top; see [Hold and Release](10-hold-and-release.md)), **Vendor limits** and **Ops plan review**.
    - **Billing**: **Billing and invoices** and **Reminders and locks**.
-   - **Lists**: **Position types**, **Shift teams**, **Job types**, **Vendor types**, **Payment methods** and **Note presets**.
+   - **Lists**: **Position types**, **Shift teams**, **Job types**, **Vendor types** (a new install starts with ten, such as School, Church and Business; change them to fit), **Payment methods** and **Note presets**.
    - **Agency**: **Agency profile**, **Notifications**, **Map**, **What's new** and **Audit log**.
    - **System** (admins only): **Email**, **Security**, **Blocked addresses**, **API access** and **Accessibility reports**. See [Accessibility reports](41-accessibility-reports.md).
 
