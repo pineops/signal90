@@ -55,6 +55,7 @@ describe("the audit tables are append-only for the app role", () => {
       await allowTrainingAuditReset(db);
       expect(await asApp(db, sql`update audit_log set reason = 'edited' where id = 'a1'`)).toBe("42501");
       expect(await asApp(db, sql`delete from audit_log where id = 'a1'`)).toBe("42501");
+      expect(await asApp(db, sql`lock table audit_log, audit_records in access exclusive mode nowait`)).toBeNull();
       expect(await asApp(db, sql`truncate audit_log, audit_records`)).toBeNull();
     } finally {
       await db.$client.end();
