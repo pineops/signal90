@@ -43,4 +43,11 @@ describe("date-only input is agency midnight", () => {
     expect(body("/api/v1/billing/invoices/{id}/vendor-mark-paid").paidAt.format).toBe("date-time");
     expect(body("/api/v1/reports/saved/{id}/export").from.format).toBe("date-time");
   });
+
+  test("the OpenAPI document asks for a body only where the route needs one", () => {
+    const doc = openApiDocument() as { paths: Record<string, { post: { requestBody: { required: boolean } } }> };
+    const required = (path: string) => doc.paths[path].post.requestBody.required;
+    expect(["approve", "resend", "send"].map((a) => required(`/api/v1/invoices/{id}/${a}`))).toEqual([false, false, false]);
+    expect(required("/api/v1/invoices/{id}/edit")).toBe(true);
+  });
 });

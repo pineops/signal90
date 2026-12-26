@@ -11,7 +11,8 @@ export const vendorDocumentsHref = (vendorId: string) => `/coordinate/vendors/${
 /** A vendor's details with no contract: "3 past details, 2 upcoming". */
 export function missingContractText({ past, upcoming }: Pick<MissingContractRow, "past" | "upcoming">): string {
   if (past === 0) return plural(upcoming, "upcoming detail");
-  return `${plural(past, "past detail")}${upcoming ? `, ${upcoming} upcoming` : ""}`;
+  const pastText = plural(past, "past detail");
+  return upcoming ? `${pastText}, ${upcoming} upcoming` : pastText;
 }
 
 /** Every item waiting on a coordinator; an open access review counts as one, and so does a vendor missing contracts. */

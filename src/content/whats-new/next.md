@@ -5,5 +5,5 @@
 - **Contracts are kept.** Management, Files no longer deletes a contract that is on a detail or a vendor.
 
 ## Admins
-- **API calls confirm a W-9 before it is sent.** An invoice email that would carry a W-9 is refused through the API until the call adds "confirmW9": true. If another system sends invoices for you, have it add this.
-- **New installs start with vendor types.** School, Church, Business and seven more are ready to use. An agency that already has its own list keeps it unchanged.
+- **API calls confirm a W-9 before it is sent.** An invoice email that would carry a W-9 is refused through the API until the call adds "confirmW9": true (or "attachW9": true when it approves or bills). If another system sends invoices for you, have it add this.
+- **Starter vendor types.** An empty Vendor types list now starts with ten, such as School, Church and Business. If you already have your own list, it stays as it is.

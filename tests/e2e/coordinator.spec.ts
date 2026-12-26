@@ -536,15 +536,21 @@ test("a coordinator attaches a contract to a detail that has none, and the detai
   await expect(file.getByText("Contract, kept")).toBeVisible();
   await expect(file.getByRole("checkbox")).toBeDisabled();
 
-  // Attached to the wrong detail: Remove asks first, and the detail is missing a contract again.
+  // Attached to the wrong detail: Remove asks first, names the copy left on another detail, and this one is missing a
+  // contract again.
+  const [copy] = await rows<{ id: string }>(
+    "insert into job_attachments (id, job_id, label, file_id, is_contract) select gen_random_uuid(), (select id from jobs where id <> $1 limit 1), label, file_id, true from job_attachments where job_id = $1 returning id",
+    [id],
+  );
   await page.goto(`/jobs/${id}?tab=manage`);
   await page.getByRole("button", { name: "Remove, Gym doors agreement" }).click();
   const confirm = page.getByRole("form", { name: "Remove Gym doors agreement" });
   await expect(confirm).toBeFocused();
   await expectNoSeriousA11yIssues(page);
   await confirm.getByRole("button", { name: "Remove contract" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Contract removed." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Contract removed. It is still on 1 other detail: remove it there too if it is wrong." })).toBeVisible();
   await expect(page.getByText("No contract", { exact: true })).toBeVisible();
+  await rows("delete from job_attachments where id = $1", [copy.id]);
   expect(await rows("select id from job_attachments where job_id = $1", [id])).toHaveLength(0);
 });
 
@@ -563,7 +569,7 @@ test("a vendor with past details stays on the to-do until a contract is added, a
   await openList();
   const row = section.getByRole("listitem").filter({ has: page.getByRole("link", { name: COORD.batchVendor, exact: true }) });
   await expect(row).toContainText(new RegExp(`${past.length} past details?`));
-  await row.getByRole("button", { name: new RegExp(`^Show \\d+ details?, ${COORD.batchVendor}$`) }).click();
+  await row.getByRole("button", { name: new RegExp(`^Show \\d+ details? ?, ${COORD.batchVendor}$`) }).click();
   await expect(row.getByRole("link", { name: new RegExp(`^#${past[0].number} `) })).toHaveAttribute("href", `/jobs/${past[0].number}?tab=manage#attachments`);
   await expectNoSeriousA11yIssues(page);
   await page.setViewportSize({ width: 320, height: 640 });

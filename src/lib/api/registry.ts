@@ -389,6 +389,7 @@ export const routes = define({
   "POST /assignments/{id}/bill": {
     tag: "Billing",
     summary: "Bill a worked detail",
+    description: "`attachW9: true` attaches the payee's W-9 and confirms sending it. Without it no W-9 goes.",
     hideForbidden: true,
     body: z.object({ startAt: text, endAt: text, changeReason: text.optional(), attachW9: z.boolean().optional(), paidOnSpot: z.object({ methodId: text, reference: text.optional() }).optional() }),
     response: record("The invoice."),
