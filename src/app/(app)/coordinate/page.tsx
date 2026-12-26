@@ -110,6 +110,11 @@ function MissingContracts({ vendors }: Readonly<{ vendors: MissingContractRow[] 
                   <span className="sr-only">, {v.vendorName}</span>
                 </span>
               }
+              openLabel={
+                <span>
+                  Hide details<span className="sr-only">, {v.vendorName}</span>
+                </span>
+              }
             >
               <ul className="m-0 flex list-none flex-col p-0 text-sm">
                 {v.details.map((d) => (

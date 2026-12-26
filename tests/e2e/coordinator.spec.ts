@@ -571,6 +571,7 @@ test("a vendor with past details stays on the to-do until a contract is added, a
   await expect(row).toContainText(new RegExp(`${past.length} past details?`));
   await row.getByRole("button", { name: new RegExp(`^Show \\d+ details? ?, ${COORD.batchVendor}$`) }).click();
   await expect(row.getByRole("link", { name: new RegExp(`^#${past[0].number} `) })).toHaveAttribute("href", `/jobs/${past[0].number}?tab=manage#attachments`);
+  await expect(row.getByRole("button", { name: /^Hide details/ })).toHaveAttribute("aria-expanded", "true");
   await expectNoSeriousA11yIssues(page);
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
