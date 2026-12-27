@@ -8,7 +8,7 @@ import { ValidationError } from "@/domain/errors";
 import { liftIpBlock } from "@/domain/auth/ip-block";
 import { addTrustedAddress, removeTrustedAddress } from "@/domain/auth/trusted-address";
 import { microsoftProblems } from "@/domain/settings/microsoft-email";
-import { agencySettingsSchema, getSettings, smtpHostChanged, updateSettings, type AgencySettings } from "@/domain/settings/settings";
+import { agencySettingsSchema, getSettings, getSettingsLocked, smtpHostChanged, updateSettings, type AgencySettings } from "@/domain/settings/settings";
 import { sendTestEmail } from "@/domain/settings/test-email";
 import { invalidFieldsMessage } from "@/ui/forms/invalid-fields";
 import { act, actOutsideTx, type ActionResult } from "../../../_personnel/result";
@@ -149,7 +149,8 @@ export async function saveEmailAction(f: EmailForm): Promise<ActionResult> {
     if (f.from.trim() && !/^[^<>]*<[^<>\s@]+@[^<>\s@]+>\s*$|^[^\s@<>]+@[^\s@<>]+$/.test(f.from.trim())) fields.from = "Enter an address, such as Signal 90 <noreply@your-county.example>.";
     if (!f.from.trim()) fields.from = "Enter the address mail is sent from.";
     if ((f.fromName ?? "").trim().length > 100 || /["<>]/.test(f.fromName ?? "")) fields.fromName = "Enter a name of 100 characters or fewer, without quotes or angle brackets.";
-    const current = (await getSettings(tx)).email;
+    // Locked, so the saved secrets are checked against what another admin is saving at the same moment.
+    const current = (await getSettingsLocked(tx)).email;
     const app = microsoftApp(f, current.microsoft);
     Object.assign(fields, app.problems);
     if (Object.keys(fields).length) return { ok: false, error: invalidFieldsMessage(Object.entries(EMAIL_LABELS).filter(([k]) => k in fields).map(([, l]) => l)), fields };

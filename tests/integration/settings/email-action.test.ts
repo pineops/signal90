@@ -4,7 +4,7 @@ import { useTestDb } from "../../setup/test-db";
 import { makeUser } from "../users/helpers";
 import type { Actor } from "@/domain/actor";
 import { auditLog } from "@/db/schema";
-import { getSettings } from "@/domain/settings/settings";
+import { getSettings, updateSettings } from "@/domain/settings/settings";
 import type { RequestContext } from "@/domain/training/mode";
 import { decryptSecret } from "@/lib/crypto/secrets";
 import { runInRequest } from "@/ui/shell/request";
@@ -172,6 +172,18 @@ describe("saveEmailAction: Microsoft 365 with an app registration (owner decisio
     expect(await saved()).toEqual(before);
     // The same IDs in capitals are the same app.
     expect(await save(form({ tenantId: APP.tenantId.toUpperCase(), clientId: APP.clientId.toUpperCase(), clientSecret: "" }))).toMatchObject({ ok: true });
+  });
+
+  test("a blank secret is checked against the app another admin is saving at the same moment", async () => {
+    let second: ReturnType<typeof save> | undefined;
+    await get().db.transaction(async (tx) => {
+      await updateSettings(admin, tx, { email: { microsoft: { clientId: "99999999-bbbb-cccc-dddd-eeeeeeeeeeee", clientSecret: "other~app~secret" } } });
+      second = save(form({ clientSecret: "" }));
+      // Long enough for the second save to read the settings, or to start waiting for this one.
+      await new Promise((r) => setTimeout(r, 500));
+    });
+    expect(await second).toMatchObject({ ok: false, fields: { clientSecret: "Enter the client secret's value." } });
+    expect(await save(form())).toMatchObject({ ok: true });
   });
 
   test("settings saved before 0.31.0 have no Microsoft 365 app: they read and save as before", async () => {
