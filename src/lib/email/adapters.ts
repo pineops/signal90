@@ -107,20 +107,21 @@ export async function microsoftToken(app: MicrosoftApp, fetchImpl: FetchLike = f
  */
 export function microsoftSender(from: string, app: MicrosoftApp, fetchImpl: FetchLike = fetch, server: Pick<SmtpConfig, "host" | "port" | "secure"> = MICROSOFT_SMTP): EmailSender {
   const mailbox = parseAddress(from).email;
-  const connect = () =>
-    createTransport({
-      ...smtpTransportOptions({ ...server, user: "", password: "" }),
-      auth: {
-        type: "OAuth2",
-        user: mailbox,
-        provisionCallback: (_user, _renew, done) => {
-          microsoftToken(app, fetchImpl).then(
-            (t) => done(null, t.accessToken, t.expires),
-            (err: Error) => done(err, "", 0),
-          );
-        },
+  const options: SMTPTransport.Options = {
+    ...smtpTransportOptions({ ...server, user: "", password: "" }),
+    auth: {
+      type: "OAuth2",
+      user: mailbox,
+      provisionCallback: (_user, _renew, done) => {
+        microsoftToken(app, fetchImpl).then(
+          (t) => done(null, t.accessToken, t.expires),
+          (err: Error) => done(err, "", 0),
+        );
       },
-    }); // NOSONAR: smtpTransportOptions requires TLS (STARTTLS) for every server not on this machine.
+    },
+  };
+  // smtpTransportOptions requires TLS (secure or STARTTLS) for every server not on this machine.
+  const connect = (): MailTransport => createTransport(options); // NOSONAR
   let transport: MailTransport | undefined;
   return {
     async send(msg) {
