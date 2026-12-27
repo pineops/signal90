@@ -30,12 +30,12 @@ A W-9 larger than 7 MB on its own is not emailed. The email says it is too large
 
 ## Quotes before a detail
 
-Some vendors ask ahead of time who is working a detail, so they can prepare checks, cash or payroll. A quote shows what each deputy's invoice would say if they work their scheduled hours.
+Some vendors ask ahead of time who is working a detail, so they can prepare checks, cash or payroll. Others need the full price up front. A quote shows what each deputy's invoice would say if they work their scheduled hours, and a price for each vacant position, so its total covers the whole detail.
 
-1. Open the detail. In **Manage this detail**, choose **Print quote**. It shows for a detail that has not ended, with at least one deputy signed up. A detail on hold or not yet released can still be quoted; a canceled one cannot.
+1. Open the detail. In **Manage this detail**, choose **Print quote**. It shows for a detail that has not ended, even with nobody signed up yet. A detail on hold or not yet released can still be quoted; a canceled one cannot.
 2. To add each deputy's W-9, tick **Include W-9s** first. It shows only when W-9s are uploaded in Signal 90. Only an approved W-9 that an invoice to this vendor could carry is added; a deputy without one gets **No W-9 on file** on their page, and one whose W-9 on file has no copy in Signal 90 gets **W-9 on file with the agency, not attached**. For a vendor that needs a W-9 signed this year, an older one is not added and the page says so.
-3. The PDF downloads. The first page lists the detail, the vendor and a line per deputy with the amount, and the total. Then each deputy has a page laid out like their invoice, titled **Quote** and marked **Quote for detail #** with the detail number. Their W-9 follows their page when you asked for it.
+3. The PDF downloads. The first page lists the detail, the vendor, a line per deputy with the amount, a line for each vacant position, such as **Vacant, Deputy Sheriff**, and the total. Then each deputy has a page laid out like their invoice, titled **Quote** and marked **Quote for detail #** with the detail number. Their W-9 follows their page when you asked for it.
 
-Only deputies signed up are on the quote: backups and requests for a shorter shift that are not confirmed yet are left out. Each deputy's hours are their own planned times when they set them, otherwise the detail's times, with the same minimum hours, rounding and rate the invoice uses. A deputy with no mailing address shows **Mailing address not on file**.
+Only deputies signed up are named. Backups and requests for a shorter shift that are not confirmed yet are left out, and the position they are waiting for shows as vacant. Each deputy's hours are their own planned times when they set them, otherwise the detail's times, with the same minimum hours, rounding and rate the invoice uses. A vacant position is priced at the detail's full hours and that position's rate, and has no page of its own. A deputy with no mailing address shows **Mailing address not on file**.
 
 A quote is an estimate. The invoice sent after the detail is the amount due. Every quote printed, and every W-9 added to one, is in the audit log.

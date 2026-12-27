@@ -13,30 +13,43 @@ export type QuoteDeputy = {
   w9: Buffer | null;
 };
 
-export type QuotePdfData = { preparedAt: Date; deputies: QuoteDeputy[]; totalCents: number };
+/** A position nobody holds yet: a line on the cover, with no page of its own. */
+export type QuoteVacancy = { position: string; totalCents: number };
+
+export type QuotePdfData = {
+  preparedAt: Date;
+  /** What the cover names, whoever is signed up. */
+  cover: Pick<InvoicePdfData, "agency" | "vendor" | "job" | "replyTo">;
+  deputies: QuoteDeputy[];
+  vacant: QuoteVacancy[];
+  totalCents: number;
+};
 
 const W9_UNREADABLE = "The W-9 on file could not be added. Open it from their user page.";
 
 const MUTED = "#444444";
 const LABEL: TextStyle = { font: "regular", size: 8, color: "#666666", upper: true, spaceAfter: 3 };
 
-/** The cover: the detail, the vendor, a line per deputy and the total. Long rosters run onto more pages. */
+/** The cover: the detail, the vendor, a line per deputy and per vacant position, and the total. Long rosters run onto more pages. */
 function coverPage(pdf: TaggedPdf, d: QuotePdfData): void {
-  const first = d.deputies[0].page;
-  agencyHeader(pdf, first.agency);
-  titleRow(pdf, 1, "Quote", first.vendor.name, [
-    [`Detail #${first.job.number}`, { font: "bold" }],
+  const { agency, vendor, job, replyTo } = d.cover;
+  agencyHeader(pdf, agency);
+  titleRow(pdf, 1, "Quote", vendor.name, [
+    [`Detail #${job.number}`, { font: "bold" }],
     [`Quote, prepared ${formatDate(d.preparedAt)}`, { color: MUTED, spaceBefore: 2 }],
   ]);
 
   pdf.heading(2, "Job", LABEL);
-  pdf.paragraph(`#${first.job.number} ${first.job.title}`, { font: "bold" });
-  if (first.job.location) pdf.paragraph(first.job.location);
-  pdf.paragraph(formatSpan(first.job.startAt, first.job.endAt), { spaceAfter: 16 });
+  pdf.paragraph(`#${job.number} ${job.title}`, { font: "bold" });
+  if (job.location) pdf.paragraph(job.location);
+  pdf.paragraph(formatSpan(job.startAt, job.endAt), { spaceAfter: 16 });
 
   pdf.table({
     columns: [{ label: "Deputy" }, { label: "Amount", align: "right" }],
-    rows: d.deputies.map(({ page }) => [page.payee.name, formatMoney(page.totalCents)]),
+    rows: [
+      ...d.deputies.map(({ page }) => [page.payee.name, formatMoney(page.totalCents)]),
+      ...d.vacant.map((v) => [`Vacant, ${v.position}`, formatMoney(v.totalCents)]),
+    ],
     totals: ["Total", formatMoney(d.totalCents)],
     totalsStyle: { size: 13 },
     headStyle: { size: 8, upper: true },
@@ -50,7 +63,7 @@ function coverPage(pdf: TaggedPdf, d: QuotePdfData): void {
   const w = pdf.width;
   pdf.artifact((doc) => doc.moveTo(x, ruleY).lineTo(x + w, ruleY).lineWidth(0.5).strokeColor("#cccccc").stroke());
   pdf.y += 10.5;
-  pdf.paragraph(`Each deputy's page follows. Questions: ${first.replyTo || "contact the agency"}`);
+  pdf.paragraph(`${d.deputies.length ? "Each deputy's page follows. " : ""}Questions: ${replyTo || "contact the agency"}`);
 }
 
 /** A page of a W-9, drawn at its own size with its description; the training band takes the top of the page. */
@@ -86,8 +99,8 @@ async function drawW9s(deputies: QuoteDeputy[]): Promise<Rendered[]> {
 /** Server only. The cover, then each deputy's page followed by their W-9 when one was added. */
 export async function renderQuotePdf(data: QuotePdfData): Promise<Buffer> {
   const rendered = await drawW9s(data.deputies);
-  const first = data.deputies[0].page;
-  const pdf = TaggedPdf.create({ title: `Quote for detail #${first.job.number}`, author: first.agency.name, margins: invoiceMargins() });
+  const { job, agency } = data.cover;
+  const pdf = TaggedPdf.create({ title: `Quote for detail #${job.number}`, author: agency.name, margins: invoiceMargins() });
   trainingMark(pdf);
   coverPage(pdf, data);
   for (const { deputy, note, w9Pages } of rendered) {

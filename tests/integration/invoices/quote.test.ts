@@ -6,10 +6,11 @@ import { call, bearer, sessionToken, useApiDb } from "../api/helpers";
 import { setupFixture, HOUR, MIN } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { approveCurrentW9 } from "../w9/helpers";
-import { assignments, auditLog, jobPositions, jobs, users, vendorUsers } from "@/db/schema";
+import { assignments, auditLog, jobPositions, jobs, positionTypes, users, vendorUsers } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { createApiKey } from "@/domain/api-keys/api-keys";
 import { billAssignment } from "@/domain/billing/bill";
+import { jobAdmin } from "@/domain/coordinator/views";
 import { ForbiddenError, RuleViolation, ValidationError } from "@/domain/errors";
 import { buildInvoicePdfData } from "@/domain/invoices/invoices";
 import { buildQuote } from "@/domain/invoices/quote";
@@ -80,7 +81,9 @@ describe("quotes for a detail before it happens", () => {
     expect(q.deputies.map((d) => d.page.payee.name)).toEqual(["Avery Short", "Blake Full"]);
     expect(q.deputies.map((d) => d.page.minutes)).toEqual([240, 360]);
     expect(q.deputies[0].page.rateCents).toBe(job.rateCents + 500);
-    expect(q.totalCents).toBe(q.deputies[0].page.totalCents + q.deputies[1].page.totalCents);
+    // The third spot is still open: six hours at the position's rate, in the total with the two deputies.
+    expect(q.vacant).toEqual([{ position: "Deputy Sheriff", totalCents: 6 * (job.rateCents + 500) }]);
+    expect(q.totalCents).toBe(q.deputies[0].page.totalCents + q.deputies[1].page.totalCents + q.vacant[0].totalCents);
 
     const billed = [
       { a: aShort, who: short, times: shortTimes },
@@ -96,7 +99,7 @@ describe("quotes for a detail before it happens", () => {
     }
   });
 
-  test("a deputy's planned times change their amount; backups and unconfirmed shorter requests are left out", async () => {
+  test("a deputy's planned times change their amount; a backup or an unconfirmed shorter request leaves its spot vacant", async () => {
     const { job, positionId } = await fx.mkJob({ count: 3, hours: [12, 22] });
     const planned = await deputy("Casey Planned");
     const whole = await deputy("Drew Whole");
@@ -111,9 +114,63 @@ describe("quotes for a detail before it happens", () => {
       ["Drew Whole", 600],
     ]);
     expect(q.deputies[0].page.totalCents).toBeLessThan(q.deputies[1].page.totalCents);
+    expect(q.vacant).toEqual([{ position: "Deputy Sheriff", totalCents: q.deputies[1].page.totalCents }]);
   });
 
-  test("a held detail can be quoted; a canceled, requested, ended or empty one cannot", async () => {
+  test("the total covers every position: one vacant line per open spot, at its own position's rate and the vendor's minimum (owner decision 2026-12-27)", async () => {
+    const { db } = get();
+    // Two hours, so the four-hour minimum applies to a vacant spot as it does to a deputy.
+    const { job, positionId } = await fx.mkJob({ count: 11, hours: [18, 20] });
+    const [sergeant] = await db.insert(positionTypes).values({ name: "Quote Site Lead" }).returning();
+    await db.insert(jobPositions).values({ jobId: job.id, positionTypeId: sergeant.id, count: 1, rateDifferentialCents: 1000 });
+    // A position taken off the detail keeps its history only.
+    await db.insert(jobPositions).values({ jobId: job.id, positionTypeId: sergeant.id, count: 5, retiredAt: new Date() });
+    for (let i = 0; i < 7; i++) await signUp(job.id, positionId, await deputy(`Rowan Seven ${i}`));
+
+    const q = await quote(fx.coord, job.id);
+    expect(q.deputies).toHaveLength(7);
+    expect(q.vacant).toEqual([
+      ...Array.from({ length: 4 }, () => ({ position: "Deputy Sheriff", totalCents: 4 * job.rateCents })),
+      { position: "Quote Site Lead", totalCents: 4 * (job.rateCents + 1000) },
+    ]);
+    expect(q.totalCents).toBe(11 * 4 * job.rateCents + 4 * (job.rateCents + 1000));
+    // The same figure Manage this detail shows as the vendor total when full.
+    const { vendorTotalCents } = await db.transaction((tx) => jobAdmin(fx.coord, tx, job.id));
+    expect(q.totalCents).toBe(vendorTotalCents);
+    const [print] = await db.select().from(auditLog).where(and(eq(auditLog.action, "invoice.quote"), eq(auditLog.entityId, job.id)));
+    expect(print.after).toMatchObject({ deputies: 7, vacant: 5, totalCents: q.totalCents });
+  });
+
+  test("a deputy added past a position's count leaves no vacant line; one who already billed holds their spot", async () => {
+    const { job, positionId } = await fx.mkJob({ count: 2 });
+    const billed = await signUp(job.id, positionId, await deputy("Sage Billed"));
+    await signUp(job.id, positionId, await deputy("Sage Working"));
+    await get().db.update(assignments).set({ status: "billed" }).where(eq(assignments.id, billed.id));
+    const q = await quote(fx.coord, job.id);
+    expect(q.deputies.map((d) => d.page.payee.name)).toEqual(["Sage Working"]);
+    expect(q.vacant).toEqual([]);
+
+    await signUp(job.id, positionId, await deputy("Sage Extra"));
+    expect((await quote(fx.coord, job.id)).vacant).toEqual([]);
+  });
+
+  test("a detail nobody has signed up for is quoted, all vacant; with everyone billed there is nothing left to quote", async () => {
+    const { job, positionId } = await fx.mkJob({ count: 2 });
+    const q = await quote(fx.coord, job.id, true);
+    expect(q.deputies).toEqual([]);
+    expect(q.vacant).toHaveLength(2);
+    expect(q.totalCents).toBe(2 * 6 * job.rateCents);
+    expect(q.cover.job.number).toBe(job.number);
+    expect(q.cover.vendor.name).toBe("quote Vendor");
+
+    for (const name of ["Terry Billed", "Tatum Billed"]) {
+      const a = await signUp(job.id, positionId, await deputy(name));
+      await get().db.update(assignments).set({ status: "billed" }).where(eq(assignments.id, a.id));
+    }
+    await expect(quote(fx.coord, job.id)).rejects.toThrow("Everyone on this detail has billed.");
+  });
+
+  test("a held detail can be quoted; a canceled, requested or ended one cannot", async () => {
     const { job, positionId } = await fx.mkJob();
     await signUp(job.id, positionId, await deputy("Gray Held"));
     await get().db.update(jobs).set({ held: true, releaseAt: new Date("2099-01-01") }).where(eq(jobs.id, job.id));
@@ -125,9 +182,6 @@ describe("quotes for a detail before it happens", () => {
     await expect(quote(fx.coord, job.id)).rejects.toThrow("canceled");
     await get().db.update(jobs).set({ state: "requested" }).where(eq(jobs.id, job.id));
     await expect(quote(fx.coord, job.id)).rejects.toThrow(RuleViolation);
-
-    const empty = await fx.mkJob();
-    await expect(quote(fx.coord, empty.job.id)).rejects.toThrow("Nobody is signed up");
   });
 
   test("a deputy with no mailing address is quoted, and a confidential detail is named without saying it is confidential", async () => {
@@ -300,6 +354,18 @@ describe("quotes for a detail before it happens", () => {
       expect((await fetchQuote("readKey")).status).toBe(200);
       expect((await fetchQuote("readKey", true)).status).toBe(403);
       expect((await fetchQuote("w9Key", true)).status).toBe(200);
+    });
+
+    test("a detail nobody has signed up for downloads as the cover alone", async () => {
+      const { job } = await fx.mkJob({ count: 2 });
+      const res = await call(quoteRoute, `/api/v1/jobs/${job.id}/quote`, { headers: bearer(tokens.coord), params: { id: job.id } });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-disposition")).toContain(`Quote - Detail ${job.number}.pdf`);
+      const parser = new PDFParse({ data: new Uint8Array(await res.arrayBuffer()) });
+      const r = await parser.getText();
+      await parser.destroy();
+      expect(r.total).toBe(1);
+      expect(r.text.match(/Vacant, Deputy Sheriff/g)).toHaveLength(2);
     });
 
     test("a deputy and a vendor get not found", async () => {

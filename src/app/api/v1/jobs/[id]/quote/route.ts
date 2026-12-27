@@ -12,5 +12,5 @@ export const GET = apiHandler(routes["GET /jobs/{id}/quote"], async ({ actor, pr
   const includeW9s = query.w9 === "1";
   if (includeW9s) requireKeyScope(principal, "w9");
   const data = await run((tx) => buildQuote(actor, tx, params.id, { includeW9s }));
-  return attachment(await renderQuotePdf(data), "application/pdf", `Quote - Detail ${data.deputies[0].page.job.number}.pdf`);
+  return attachment(await renderQuotePdf(data), "application/pdf", `Quote - Detail ${data.cover.job.number}.pdf`);
 });

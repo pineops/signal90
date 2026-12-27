@@ -153,11 +153,11 @@ export function EditDetailCard({ c }: Readonly<{ c: DetailContext }>) {
   return <EditDetail key={JSON.stringify(c.initial)} jobId={job.id} initial={c.initial} date={agencyDayKey(job.startAt)} options={c.d.options} seriesLater={admin.laterInSeries} started={c.started} approved={!!c.d.rateOverride} />;
 }
 
-/** Print quote: coordinators and admins, for a live detail that has not ended with someone signed up. */
+/** Print quote: coordinators and admins, for a live detail that has not ended, whether or not anyone is signed up. */
 function quotable(c: DetailContext): boolean {
-  const { job, admin } = c.d;
+  const { job } = c.d;
   const live = job.state === "scheduled" || job.state === "active";
-  return c.coordinator && live && c.now.getTime() < job.endAt.getTime() && admin.roster.some((r) => r.status === "signed_up");
+  return c.coordinator && live && c.now.getTime() < job.endAt.getTime();
 }
 
 const SERIES_LINK = "inline-flex h-11 w-fit items-center rounded-md border border-line bg-surface px-4 font-semibold text-ink no-underline hover:bg-subtle hover:text-ink";

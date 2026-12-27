@@ -1,19 +1,20 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { assignments, jobPositions, jobs, users, vendors } from "@/db/schema";
+import { assignments, jobPositions, jobs, positionTypes, users, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { recordAudit } from "@/domain/audit/audit";
 import { assertCan } from "@/domain/auth/policy";
 import { billedMinutes } from "@/domain/billing/bill";
 import { appliedMinimumMinutes, invoiceTotal, resolveMinimum } from "@/domain/billing/rules";
 import { NotFoundError, RuleViolation } from "@/domain/errors";
-import { invoiceParties, loadAgencyHeader } from "@/domain/invoices/invoices";
+import { billedDetail, invoicePayee, loadAgencyHeader } from "@/domain/invoices/invoices";
+import { livePositionsOf } from "@/domain/jobs/live-position";
 import { positionRateCents } from "@/domain/jobs/rate";
-import { getSettings } from "@/domain/settings/settings";
+import { getSettings, type AgencySettings } from "@/domain/settings/settings";
 import { agencyDateParts, minutesBetween } from "@/domain/time/agency-time";
 import { assertW9sInUse } from "@/domain/w9/in-use";
 import { readW9ForQuote, type AttachableW9 } from "@/domain/w9/w9";
-import type { QuotePdfData, QuoteDeputy } from "@/lib/pdf/quote-pdf";
+import type { QuotePdfData, QuoteDeputy, QuoteVacancy } from "@/lib/pdf/quote-pdf";
 import type { Storage } from "@/lib/storage";
 
 type Job = typeof jobs.$inferSelect;
@@ -39,10 +40,32 @@ function w9Line(problem: AttachableW9["problem"], now: Date): string | null {
 }
 
 /**
+ * One line per spot nobody holds yet, so a quote covers the whole detail (owner decision 2026-12-27): the detail's
+ * full hours at the position's rate, billed the way billing bills it. A deputy who already billed holds their spot; a
+ * backup or a request for a shorter shift that is not confirmed does not.
+ */
+async function vacancies(tx: Tx, job: Job, vendor: typeof vendors.$inferSelect, settings: AgencySettings): Promise<QuoteVacancy[]> {
+  const positions = await tx
+    .select({ id: jobPositions.id, name: positionTypes.name, count: jobPositions.count, rateDifferentialCents: jobPositions.rateDifferentialCents })
+    .from(jobPositions)
+    .innerJoin(positionTypes, eq(positionTypes.id, jobPositions.positionTypeId))
+    .where(livePositionsOf(job.id))
+    .orderBy(asc(jobPositions.createdAt), asc(jobPositions.id));
+  const held = await tx
+    .select({ positionId: assignments.jobPositionId })
+    .from(assignments)
+    .where(and(eq(assignments.jobId, job.id), inArray(assignments.status, ["signed_up", "billed", "paid"])));
+  const minutes = billedMinutes(job, vendor, settings, false, job);
+  return positions.flatMap((p) => {
+    const open = Math.max(0, p.count - held.filter((h) => h.positionId === p.id).length);
+    return Array.from({ length: open }, () => ({ position: p.name, totalCents: invoiceTotal(minutes, positionRateCents(job.rateCents, p)) }));
+  });
+}
+
+/**
  * The quote for a detail before it happens (owner decision 2026-12-03): for everyone signed up, what their invoice
  * would show if they worked their planned times (else the detail's), billed the way billing bills it: the same
- * minimum and rounding, and the position's rate. Backups and requests for a shorter shift that are not confirmed are
- * left out. With `includeW9s` each deputy's W-9 that an invoice would carry is read (each read audited). Coordinators
+ * minimum and rounding, and the position's rate. Then a line per vacant position (see vacancies). With `includeW9s` each deputy's W-9 that an invoice would carry is read (each read audited). Coordinators
  * and admins; the print is audited.
  */
 export async function buildQuote(
@@ -66,10 +89,16 @@ export async function buildQuote(
     .innerJoin(jobPositions, eq(jobPositions.id, assignments.jobPositionId))
     .where(and(eq(assignments.jobId, job.id), eq(assignments.status, "signed_up")))
     .orderBy(asc(users.name), asc(assignments.id));
-  if (people.length === 0) throw refuse("nobody", "Nobody is signed up for this detail yet.");
-
   const settings = await getSettings(tx);
-  const agency = await loadAgencyHeader(tx, opts.storage);
+  const vacant = await vacancies(tx, job, vendor, settings);
+  if (people.length === 0 && vacant.length === 0) throw refuse("all_billed", "Everyone on this detail has billed. Their invoices show the amounts.");
+
+  const cover = {
+    agency: await loadAgencyHeader(tx, opts.storage),
+    // What the invoice shows.
+    ...(await billedDetail(tx, { job, vendor })),
+    replyTo: settings.billingReplyToEmail || settings.agency.email,
+  };
   const minimumMinutes = resolveMinimum(job.minimumBillableMinutes, vendor.minimumBillableMinutes, settings.minimumBillableMinutes);
   const deputies: QuoteDeputy[] = [];
   // Sequential: the W-9 reads share one transaction, and each writes its own audit row.
@@ -77,8 +106,6 @@ export async function buildQuote(
     const times = { startAt: a.plannedStartAt ?? job.startAt, endAt: a.plannedEndAt ?? job.endAt };
     const minutes = billedMinutes(job, vendor, settings, false, times);
     const rateCents = positionRateCents(job.rateCents, { rateDifferentialCents: differential });
-    // What the invoice shows.
-    const parties = await invoiceParties(tx, { job, vendor, payee }); // NOSONAR: reads in one transaction
     const w9 = opts.includeW9s ? await readW9ForQuote(actor, tx, { userId: payee.id, vendorId: vendor.id, jobId: job.id }, opts.storage, now) : null; // NOSONAR: W-9 reads in one transaction, each writes an audit row
     deputies.push({
       page: {
@@ -86,8 +113,8 @@ export async function buildQuote(
         revision: 0,
         kind: "detail",
         issuedAt: now,
-        ...parties,
-        agency,
+        ...cover,
+        payee: invoicePayee(payee),
         workedMinutes: minutesBetween(times.startAt, times.endAt),
         minutes,
         minimumMinutes,
@@ -95,20 +122,19 @@ export async function buildQuote(
         rateCents,
         totalCents: invoiceTotal(minutes, rateCents),
         paid: null,
-        replyTo: settings.billingReplyToEmail || settings.agency.email,
       },
       w9Note: w9 ? w9Line(w9.problem, now) : null,
       w9: w9?.file?.body ?? null,
     });
   }
 
-  const totalCents = deputies.reduce((n, d) => n + d.page.totalCents, 0);
+  const totalCents = deputies.reduce((n, d) => n + d.page.totalCents, 0) + vacant.reduce((n, v) => n + v.totalCents, 0);
   await recordAudit(tx, {
     actor,
     action: "invoice.quote",
     entityType: "job",
     entityId: job.id,
-    after: { jobNumber: job.number, includeW9s: opts.includeW9s, deputies: deputies.length, totalCents, w9sRead: deputies.filter((d) => d.w9).length },
+    after: { jobNumber: job.number, includeW9s: opts.includeW9s, deputies: deputies.length, vacant: vacant.length, totalCents, w9sRead: deputies.filter((d) => d.w9).length },
   });
-  return { preparedAt: now, deputies, totalCents };
+  return { preparedAt: now, cover, deputies, vacant, totalCents };
 }
