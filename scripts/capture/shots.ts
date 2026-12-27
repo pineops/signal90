@@ -720,6 +720,17 @@ coord("29-email-outbox", 1, D, visit("/coordinate/outbox"));
 admin("30-api-keys-and-data-export", 1, D, visit("/admin/api"));
 admin("31-email-server-and-security", 1, D, visit("/admin/system"));
 admin("31-email-server-and-security", 2, D, visit("/admin/system/security"));
+// Microsoft 365 chosen, with a made-up app typed in. Nothing is saved.
+admin("31-email-server-and-security", 3, D, async (page) => {
+  await page.goto("/admin/system/email");
+  const form = main(page);
+  await form.getByLabel("Provider").selectOption({ label: "Microsoft 365" });
+  await form.getByLabel("From address").fill("noreply@your-county.example");
+  await form.getByLabel("Tenant ID").fill("11111111-2222-3333-4444-555555555555");
+  await form.getByLabel("Client ID").fill("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+  await form.getByLabel("Client secret").fill("made-up-secret");
+  await form.getByLabel("Secret expires").fill("2028-12-01");
+}, { target: (page) => main(page).getByRole("group", { name: "Microsoft 365 app" }) });
 
 coord("32-w9-review-and-requests", 1, D, visit("/coordinate"), { target: region(/^W-9 to review/) });
 // A W-9 waiting for review, with Approve chosen.

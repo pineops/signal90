@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-26",
+  "capturedAt": "2026-12-27",
   "source": "staging",
   "shots": [
     {
@@ -640,6 +640,15 @@
       "size": "desktop",
       "width": 1280,
       "height": 800
+    },
+    {
+      "file": "coordinator-admin/31-email-server-and-security-3-desktop.webp",
+      "source": "staging",
+      "role": "admin",
+      "path": "/admin/system/email",
+      "size": "desktop",
+      "width": 677,
+      "height": 329
     },
     {
       "file": "coordinator-admin/32-w9-review-and-requests-1-desktop.webp",
