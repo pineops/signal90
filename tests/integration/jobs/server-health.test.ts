@@ -7,11 +7,12 @@ import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { setEmailSender } from "@/lib/email/sender";
 import { createMemorySender } from "@/lib/email/types";
-import { saveNotificationChannels } from "@/domain/settings/settings";
+import { saveNotificationChannels, updateSettings } from "@/domain/settings/settings";
 import { CATALOG, agencyChannelOn } from "@/domain/notifications/catalog";
 import { notifications, users } from "@/db/schema";
 import { serverHealthTick } from "@/jobs/server-health";
 import { agencyStamp } from "@/domain/time/agency-time";
+import { byText } from "@/lib/sort";
 import { makeUser } from "../users/helpers";
 
 const HOUR = 3_600_000;
@@ -131,5 +132,37 @@ describe("server health tick", () => {
     process.env.APP_ENV = "staging";
     await tick(free(1));
     expect(await get().db.select().from(notifications).where(sql`${notifications.type} like 'server.%'`)).toEqual([]);
+  });
+
+  describe("the Microsoft 365 client secret", () => {
+    /** NOW is March 10, 2035, agency time. */
+    const save = (secretExpiresOn: string, provider: "microsoft365" | "smtp") =>
+      get().db.transaction((tx) => updateSettings({ userId: admins[0], role: "admin", rankId: null, vendorId: null }, tx, { email: { provider, microsoft: { secretExpiresOn } } }));
+    const endsOn = async (secretExpiresOn: string, provider: "microsoft365" | "smtp" = "microsoft365") => {
+      const db = get().db;
+      await save(secretExpiresOn, provider);
+      await db.delete(notifications).where(eq(notifications.type, "server.email_secret_expiring"));
+      marker(NOW.toISOString());
+      await tick();
+      return unread("server.email_secret_expiring");
+    };
+    afterAll(() => save("", "smtp"));
+
+    test("each admin is reminded 30 and 14 days before it ends, and every day of the last week", async () => {
+      const active = (await get().db.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.active, true)))).map((u) => u.id);
+      for (const day of ["2035-04-09", "2035-03-24", "2035-03-17", "2035-03-16", "2035-03-10"]) expect((await endsOn(day)).map((r) => r.userId).sort(byText), day).toEqual(active.toSorted(byText));
+      for (const day of ["2035-04-10", "2035-04-08", "2035-03-25", "2035-03-23", "2035-03-18"]) expect(await endsOn(day), day).toEqual([]);
+      const [row] = await endsOn("2035-03-17");
+      expect(row).toMatchObject({ title: "Email secret expires Mar 17, 2035", link: "/admin/system/email" });
+      expect(row.body).toContain("sign-in codes included");
+    });
+
+    test("once it has ended the reminder comes every day and says so", async () => {
+      expect((await endsOn("2035-03-01"))[0].title).toBe("Email secret expired Mar 1, 2035");
+    });
+
+    test("nothing is said when email goes out another way", async () => {
+      expect(await endsOn("2035-03-10", "smtp")).toEqual([]);
+    });
   });
 });

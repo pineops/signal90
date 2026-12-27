@@ -113,7 +113,7 @@ describe("notification catalog", () => {
       .filter(([, e]) => e.locked)
       .map(([k]) => k)
       .sort(byText);
-    expect(locked).toEqual(["auth.email_changed", "auth.invite", "auth.password_reset", "auth.sign_in_code", "invoice.delivery", "server.backup_overdue", "server.disk_low", "settings.email_replaced", "settings.test_email"]);
+    expect(locked).toEqual(["auth.email_changed", "auth.invite", "auth.password_reset", "auth.sign_in_code", "invoice.delivery", "server.backup_overdue", "server.disk_low", "server.email_secret_expiring", "settings.email_replaced", "settings.test_email"]);
     expect(agencyChannelsProblem({ "auth.sign_in_code": { personnel: { email: false } } })).toMatch(/cannot be turned off/);
     expect(agencyChannelsProblem({ "invoice.delivery": { vendor: { email: false } } })).toMatch(/This email is the invoice/);
     // Even a stored off is ignored for a locked type.

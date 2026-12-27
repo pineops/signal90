@@ -45,6 +45,7 @@ export const DEFAULT_SETTINGS: AgencySettings = {
     from: "",
     fromName: "",
     smtp: { host: "", port: 587, secure: false, user: "", passwordEnc: "" },
+    microsoft: { tenantId: "", clientId: "", clientSecretEnc: "", secretExpiresOn: "" },
     apiKeyEnc: "",
     region: "",
     paused: false,

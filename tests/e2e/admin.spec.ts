@@ -446,6 +446,29 @@ function smtpCapture(): Promise<{ server: Server; port: number; messages: string
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, port: (server.address() as { port: number }).port, messages })));
 }
 
+test("an admin saves a Microsoft 365 app: each missing value is named, and the client secret stays write-only", async ({ page, context }) => {
+  await signInAs(context, "admin");
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/admin/system/email");
+  await page.getByLabel("Provider").selectOption({ label: "Microsoft 365" });
+  await page.getByLabel("From address").fill("mailer@e2e.test");
+  await page.getByRole("button", { name: "Save email settings" }).click();
+  for (const text of ["Enter the Directory (tenant) ID.", "Enter the Application (client) ID.", "Enter the client secret's value.", "Enter the day the client secret expires."]) await expect(page.getByText(text)).toBeVisible();
+
+  await page.getByLabel("Tenant ID").fill("11111111-2222-3333-4444-555555555555");
+  await page.getByLabel("Client ID").fill("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+  await page.getByLabel("Client secret").fill("made~up~secret");
+  await page.getByLabel("Secret expires").fill("2020-01-31");
+  await page.getByRole("button", { name: "Save email settings" }).click();
+  await expect(page.getByRole("status")).toContainText("Email settings saved.");
+  await page.reload();
+  await expect(page.getByText("Client secret is set. Leave blank to keep it.")).toBeVisible();
+  await expect(page.getByLabel("Client secret")).toHaveValue("");
+  expect(await page.content()).not.toContain("made~up~secret");
+  await expect(page.getByText("The client secret expired Jan 31, 2020.")).toBeVisible();
+  await expectNoSeriousA11yIssues(page);
+});
+
 test("an admin's SMTP test email reaches the server, and the password stays write-only", async ({ page, context }) => {
   const smtp = await smtpCapture();
   try {

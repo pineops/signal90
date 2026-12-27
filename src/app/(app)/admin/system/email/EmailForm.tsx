@@ -14,7 +14,7 @@ type Provider = keyof typeof PROVIDER_LABEL;
 const REGION_HINT: Partial<Record<Provider, string>> = { ses: "Such as us-east-1.", mailgun: "US or EU." };
 
 /** What the page knows about saved secrets: only whether they are set, never the value. */
-export type SecretState = { passwordSet: boolean; apiKeySet: boolean };
+export type SecretState = { passwordSet: boolean; apiKeySet: boolean; clientSecretSet: boolean };
 
 function secretHint(set: boolean, name: string) {
   return set ? `${name} is set. Leave blank to keep it.` : `${name} is not set.`;
@@ -26,13 +26,42 @@ function passwordHint(set: boolean, savedHost: string, host: string) {
   return `${secretHint(set, "Password")}${set ? " Changing the host removes it." : ""}`;
 }
 
-export function EmailSettingsForm({ initial, secrets }: Readonly<{ initial: Omit<Fields, "password" | "apiKey" | "clearPassword" | "clearApiKey">; secrets: SecretState }>) {
-  const [v, setV] = useState<Fields>({ ...initial, password: "", apiKey: "", clearPassword: false, clearApiKey: false });
+/** Secrets are never sent to the page, so their fields start empty and are emptied again by a save. */
+const NO_SECRETS = { password: "", apiKey: "", clientSecret: "", clearPassword: false, clearApiKey: false };
+
+type Setter = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => void;
+
+function MicrosoftFields({ v, set, errors, secretSet }: Readonly<{ v: Fields; set: Setter; errors: Record<string, string>; secretSet: boolean }>) {
+  return (
+    <fieldset className="m-0 flex flex-col gap-4 border-0 p-0">
+      <legend className="mb-3 p-0 text-title font-semibold">Microsoft 365 app</legend>
+      <p className="m-0 max-w-[70ch] text-muted">Your IT staff register Signal 90 as an app in Microsoft Entra, let it send from the From address, and give you these. The steps for them are in the self-hosting guide, Email through Microsoft 365.</p>
+      <div className="grid gap-x-5 gap-y-4 md:grid-cols-2">
+        <FormField label="Tenant ID" hint="Directory (tenant) ID in Microsoft Entra." error={errors.tenantId}>
+          <Input value={v.tenantId} onChange={set("tenantId")} maxLength={253} autoComplete="off" spellCheck={false} />
+        </FormField>
+        <FormField label="Client ID" hint="Application (client) ID in Microsoft Entra." error={errors.clientId}>
+          <Input value={v.clientId} onChange={set("clientId")} maxLength={36} autoComplete="off" spellCheck={false} />
+        </FormField>
+        <FormField label="Client secret" hint={`${secretHint(secretSet, "Client secret")} Enter the secret's value, not its ID.`} error={errors.clientSecret}>
+          <Input type="password" value={v.clientSecret} onChange={set("clientSecret")} autoComplete="new-password" />
+        </FormField>
+        <FormField label="Secret expires" hint="Admins are reminded before this day. Change it with each new secret." error={errors.secretExpiresOn}>
+          <Input type="date" value={v.secretExpiresOn} onChange={set("secretExpiresOn")} className="md:max-w-48" />
+        </FormField>
+      </div>
+    </fieldset>
+  );
+}
+
+export function EmailSettingsForm({ initial, secrets }: Readonly<{ initial: Omit<Fields, keyof typeof NO_SECRETS>; secrets: SecretState }>) {
+  const [v, setV] = useState<Fields>({ ...initial, ...NO_SECRETS });
   const { run, busy, error } = useCoordAction();
   const errors = error && !error.ok ? (error.fields ?? {}) : {};
   const formRef = useFocusFirstInvalid(error);
-  const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
+  const set: Setter = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const smtp = v.provider === "smtp";
+  const microsoft = v.provider === "microsoft365";
   return (
     <form
       ref={formRef}
@@ -41,7 +70,7 @@ export function EmailSettingsForm({ initial, secrets }: Readonly<{ initial: Omit
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => saveEmailAction(v), () => setV((cur) => ({ ...cur, password: "", apiKey: "", clearPassword: false, clearApiKey: false })));
+        run(() => saveEmailAction(v), () => setV((cur) => ({ ...cur, ...NO_SECRETS })));
       }}
     >
       <div className="grid gap-x-5 gap-y-4 md:grid-cols-2">
@@ -54,13 +83,14 @@ export function EmailSettingsForm({ initial, secrets }: Readonly<{ initial: Omit
             ))}
           </Select>
         </FormField>
-        <FormField label="From address" hint="The address mail is sent from, such as noreply@your-county.example." error={errors.from}>
+        <FormField label="From address" hint={microsoft ? "The mailbox your IT staff let the app send from." : "The address mail is sent from, such as noreply@your-county.example."} error={errors.from}>
           <Input value={v.from} onChange={set("from")} maxLength={320} autoComplete="off" />
         </FormField>
         <FormField label="Sender name" hint="The name people see on every email. Blank uses the agency name." error={errors.fromName}>
           <Input value={v.fromName ?? ""} onChange={set("fromName")} maxLength={100} autoComplete="off" />
         </FormField>
       </div>
+      {microsoft ? <MicrosoftFields v={v} set={set} errors={errors} secretSet={secrets.clientSecretSet} /> : null}
       {smtp ? (
         <fieldset className="m-0 flex flex-col gap-4 border-0 p-0">
           <legend className="mb-3 p-0 text-title font-semibold">SMTP server</legend>
@@ -83,7 +113,8 @@ export function EmailSettingsForm({ initial, secrets }: Readonly<{ initial: Omit
           </div>
           <Switch label="Use TLS from the start" hint="Turn on for port 465. Port 587 upgrades to TLS on its own." checked={v.secure} onChange={(secure) => setV({ ...v, secure })} />
         </fieldset>
-      ) : (
+      ) : null}
+      {smtp || microsoft ? null : (
         <fieldset className="m-0 flex flex-col gap-4 border-0 p-0">
           <legend className="mb-3 p-0 text-title font-semibold">{PROVIDER_LABEL[v.provider as Provider] ?? "Provider"} account</legend>
           <div className="grid gap-x-5 gap-y-4 md:grid-cols-2">

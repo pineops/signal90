@@ -32,7 +32,7 @@ describe("SECRETS_KEY change", () => {
   /** Saves one of everything SECRETS_KEY protects, under the current (old) key. */
   async function fill(db: Db) {
     const admin = (await makeUser(db, "admin", `rot-${randomBytes(3).toString("hex")}@example.test`)).actor;
-    await db.transaction((tx) => updateSettings(admin, tx, { email: { apiKey: "provider-key", smtp: { password: "smtp-pass" } }, mapProvider: { provider: "google", browserKey: "browser-key", serverKey: "server-key" } }));
+    await db.transaction((tx) => updateSettings(admin, tx, { email: { apiKey: "provider-key", microsoft: { clientSecret: "client-secret" }, smtp: { password: "smtp-pass" } }, mapProvider: { provider: "google", browserKey: "browser-key", serverKey: "server-key" } }));
     await db.transaction((tx) => setCalendarFeed(admin, tx, "https://calendar.example.test/a.ics"));
     const [alert] = await db.insert(undeliveredAlerts).values({ userId: admin.userId, queue: NOTIFY_PUSH_QUEUE, data: { enc: encryptSecret(JSON.stringify({ title: "Kept alert" }), "queue.notify") } }).returning();
     return { admin, alert };
@@ -45,13 +45,14 @@ describe("SECRETS_KEY change", () => {
     return {
       apiKey: decryptSecretWith(key, s.email.apiKeyEnc, "email.apiKey"),
       smtp: decryptSecretWith(key, s.email.smtp.passwordEnc, "email.smtpPassword"),
+      microsoft: decryptSecretWith(key, s.email.microsoft.clientSecretEnc, "email.microsoftSecret"),
       browser: decryptSecretWith(key, s.mapProvider.browserKeyEnc, "map.browserKey"),
       server: decryptSecretWith(key, s.mapProvider.serverKeyEnc, "map.serverKey"),
       feed: decryptSecretWith(key, feed.urlEnc!, `calendar.feed:${userId}`),
       alert: decryptSecretWith(key, alert.data.enc, "queue.notify"),
     };
   }
-  const plain = { apiKey: "provider-key", smtp: "smtp-pass", browser: "browser-key", server: "server-key", feed: "https://calendar.example.test/a.ics", alert: JSON.stringify({ title: "Kept alert" }) };
+  const plain = { apiKey: "provider-key", smtp: "smtp-pass", microsoft: "client-secret", browser: "browser-key", server: "server-key", feed: "https://calendar.example.test/a.ics", alert: JSON.stringify({ title: "Kept alert" }) };
 
   test("moves every store to the new key, in live and in training, and a rerun moves nothing", async () => {
     const { db: live, url } = get();
@@ -72,9 +73,9 @@ describe("SECRETS_KEY change", () => {
       await live.update(settings).set({ value }).where(eq(settings.id, row.id));
 
       const r = await rotateSecretsKey(live, oldKey(), newKey);
-      expect(r).toEqual({ moved: 7, alreadyNew: 0, failed: [], cleared: [] });
+      expect(r).toEqual({ moved: 8, alreadyNew: 0, failed: [], cleared: [] });
       // Training has no job queue yet: its other stores still move.
-      expect(await rotateSecretsKey(training, oldKey(), newKey)).toEqual({ moved: 6, alreadyNew: 0, failed: [], cleared: [] });
+      expect(await rotateSecretsKey(training, oldKey(), newKey)).toEqual({ moved: 7, alreadyNew: 0, failed: [], cleared: [] });
 
       expect(await read(live, newKey, l.admin.userId, l.alert.id)).toEqual(plain);
       expect(await read(training, newKey, t.admin.userId, t.alert.id)).toEqual(plain);
@@ -82,7 +83,7 @@ describe("SECRETS_KEY change", () => {
       expect(JSON.parse(decryptSecretWith(newKey, job.enc, "queue.email"))).toMatchObject({ subject: "Queued" });
       await expect(read(live, oldKey(), l.admin.userId, l.alert.id)).rejects.toThrow();
 
-      expect(await rotateSecretsKey(live, oldKey(), newKey)).toEqual({ moved: 0, alreadyNew: 7, failed: [], cleared: [] });
+      expect(await rotateSecretsKey(live, oldKey(), newKey)).toEqual({ moved: 0, alreadyNew: 8, failed: [], cleared: [] });
     } finally {
       await training.$client.end();
     }

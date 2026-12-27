@@ -256,6 +256,53 @@ replacement is recorded in the audit log and every admin is told in the app and 
 3. In the app, open Management, System, Email and send a test email.
 4. Fill in the agency details, then invite coordinators and deputies (Management, Users).
 
+### Email through Microsoft 365
+
+Microsoft is turning off mailbox passwords for sending mail (Basic authentication for SMTP AUTH). To keep sending from
+a Microsoft 365 mailbox, Signal 90 can sign in as an app instead. A Microsoft 365 administrator sets it up once:
+
+1. In the Microsoft Entra admin center, App registrations, choose New registration. Name it (Signal 90) and keep
+   "Accounts in this organizational directory only". No redirect address is needed. The Overview page shows the
+   **Application (client) ID** and the **Directory (tenant) ID**.
+2. API permissions, Add a permission, "APIs my organization uses", Office 365 Exchange Online, Application permissions:
+   choose **SMTP.SendAsApp**. Then choose Grant admin consent. No other permission is needed, and Microsoft Graph's
+   User.Read, added by default, can be removed.
+3. Certificates & secrets, New client secret. Copy its **Value** (not the Secret ID) and its expiry date; Microsoft
+   shows the value once.
+4. In Enterprise applications, open the same app and copy its **Object ID**. It is not the Object ID on the App
+   registrations page.
+5. In Exchange Online PowerShell, give the app that one mailbox and no other:
+
+       Connect-ExchangeOnline
+       New-ServicePrincipal -AppId <client ID> -ObjectId <Object ID from step 4> -DisplayName "Signal 90"
+       Add-MailboxPermission -Identity <mailbox address> -User <Object ID from step 4> -AccessRights FullAccess
+       Set-CASMailbox -Identity <mailbox address> -SmtpClientAuthenticationDisabled $false
+
+   The last line turns on Authenticated SMTP for the mailbox, which this way of sending still uses. Security defaults
+   in Microsoft Entra, or an authentication policy that blocks SMTP AUTH, turn it off again.
+
+Then an admin opens Management, System, Email, chooses **Microsoft 365** as the provider, enters the mailbox as the From
+address with the four values above, saves and sends a test email. A permission can take up to an hour to work after it is
+given. The server must reach `login.microsoftonline.com` on port 443 and `smtp.office365.com` on port 587.
+
+**The client secret ends** on its expiry date (two years at most), and then no email goes out, sign-in codes included.
+Every admin is reminded from 30 days before. Create the new secret in Microsoft Entra, enter it with its date in the
+app, send a test email, then delete the old one.
+
+If it has already ended and no admin can sign in, save the new one from the server. The same command sets up a new
+install that sends through Microsoft 365 (leave out `--replace`):
+
+    cd /opt/extra-duty
+    read -rsp 'Client secret: ' SETUP_MICROSOFT_CLIENT_SECRET; export SETUP_MICROSOFT_CLIENT_SECRET
+    docker compose run --rm -e ROLE=setup-email \
+      -e SETUP_EMAIL_FROM="Signal 90 <noreply@your-county.example>" \
+      -e SETUP_MICROSOFT_TENANT_ID=<tenant ID> \
+      -e SETUP_MICROSOFT_CLIENT_ID=<client ID> \
+      -e SETUP_MICROSOFT_SECRET_EXPIRES=2028-12-01 \
+      -e SETUP_MICROSOFT_CLIENT_SECRET \
+      migrate --replace
+    unset SETUP_MICROSOFT_CLIENT_SECRET
+
 ## 5. Backups
 
 Back up every night and keep copies off this machine. A backup has two parts, kept in different places:
@@ -543,8 +590,8 @@ to an address on the list.
 
 ## 10. Monitoring
 
-**The app's own emails to admins.** On the live site (`APP_ENV=production`), the worker checks two things every day
-at 7:50 AM agency time:
+**The app's own emails to admins.** On the live site (`APP_ENV=production`), the worker checks these every day at 7:50 AM
+agency time:
 
 - that a backup finished in the last 26 hours. `scripts/backup.sh` records each backup that finished, after its copy
   to S3 when `BACKUP_S3_URI` is set, so a failed run or a failed copy counts as no backup. It writes one UTC time
@@ -553,9 +600,11 @@ at 7:50 AM agency time:
   comes every day.
 - that the disk holding the uploaded files (the `files` volume, or the `FILES_PATH` folder) has at least 10 percent
   free. With `FILES_PATH` on a disk of its own, the machine's main disk is not checked; watch it another way.
+- when email goes out through Microsoft 365, that its client secret is not about to end. This one is sent 30 and 14 days
+  before the expiry date entered in the app, then every day from 7 days before.
 
-When one is not met, every active admin gets a notice in the app's inbox and an email, titled "No recent backup" or
-"Server disk nearly full". Admins with push turned on for a device also get them there, when the agency's push channel is on. Admins cannot turn these off. They come again each day until the problem is fixed. The
+When one is not met, every active admin gets a notice in the app's inbox and an email, titled "No recent backup",
+"Server disk nearly full" or "Email secret expires" with the date. Admins with push turned on for a device also get them there, when the agency's push channel is on. Admins cannot turn these off. The first two come again each day until the problem is fixed. The
 email needs a working email server (Management, System, Email; send a test email after any change). While Pause
 outgoing email is on, the emails are kept in the Outbox and never sent, though the inbox notices still arrive. A
 staging copy never sends them.

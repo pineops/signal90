@@ -9,7 +9,7 @@ Switch Email and Push on or off for each kind of alert and each group: vendors, 
 
 3. Changes save as you go.
 
-Each office role has its own columns: **Assistant coordinators**, **Coordinators** and **Admins**. Most office alerts go to all three. The access review reminder goes to coordinators and admins only. The server alerts (backup overdue, disk nearly full), the email server replaced alert and the test email go to admins only.
+Each office role has its own columns: **Assistant coordinators**, **Coordinators** and **Admins**. Most office alerts go to all three. The access review reminder goes to coordinators and admins only. The server alerts (backup overdue, disk nearly full, email secret expiring), the email server replaced alert and the test email go to admins only.
 
 On a phone or tablet, each kind of alert is a block with a line for each group that gets it.
 

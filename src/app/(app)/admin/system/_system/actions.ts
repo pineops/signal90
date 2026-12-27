@@ -7,6 +7,7 @@ import type { Actor } from "@/domain/actor";
 import { ValidationError } from "@/domain/errors";
 import { liftIpBlock } from "@/domain/auth/ip-block";
 import { addTrustedAddress, removeTrustedAddress } from "@/domain/auth/trusted-address";
+import { microsoftProblems } from "@/domain/settings/microsoft-email";
 import { agencySettingsSchema, getSettings, smtpHostChanged, updateSettings } from "@/domain/settings/settings";
 import { sendTestEmail } from "@/domain/settings/test-email";
 import { invalidFieldsMessage } from "@/ui/forms/invalid-fields";
@@ -105,6 +106,12 @@ export type EmailForm = {
   apiKey: string;
   clearApiKey: boolean;
   region: string;
+  tenantId: string;
+  clientId: string;
+  /** Blank keeps the saved secret. */
+  clientSecret: string;
+  /** YYYY-MM-DD. */
+  secretExpiresOn: string;
 };
 
 /** A write-only secret's patch: cleared, replaced when something was typed, or left out (kept) when empty. */
@@ -114,7 +121,15 @@ function secretPatch<K extends string>(key: K, clear: boolean, typed: string): P
 }
 
 /** The Email form's field labels, in form order, for the refused-save message. */
-const EMAIL_LABELS = { provider: "Provider", from: "From address", fromName: "Sender name", host: "Host", port: "Port" } as const;
+const EMAIL_LABELS = { provider: "Provider", from: "From address", fromName: "Sender name", host: "Host", port: "Port", tenantId: "Tenant ID", clientId: "Client ID", clientSecret: "Client secret", secretExpiresOn: "Secret expires" } as const;
+
+/** The typed Microsoft 365 app: what is wrong with it, by field, and its patch. Another provider's save leaves the saved app as it was. */
+function microsoftApp(f: EmailForm, secretSaved: boolean) {
+  if (f.provider !== "microsoft365") return { problems: {}, patch: {} };
+  const app = { tenantId: f.tenantId.trim(), clientId: f.clientId.trim(), secretExpiresOn: f.secretExpiresOn };
+  const clientSecret = f.clientSecret.trim();
+  return { problems: microsoftProblems({ ...app, clientSecret }, secretSaved), patch: { microsoft: { ...app, ...secretPatch("clientSecret", false, clientSecret) } } };
+}
 
 /** Saves the email provider. Secrets are write-only: a blank field keeps what is saved; the screen never gets them back. */
 export async function saveEmailAction(f: EmailForm): Promise<ActionResult> {
@@ -129,8 +144,10 @@ export async function saveEmailAction(f: EmailForm): Promise<ActionResult> {
     if (f.from.trim() && !/^[^<>]*<[^<>\s@]+@[^<>\s@]+>\s*$|^[^\s@<>]+@[^\s@<>]+$/.test(f.from.trim())) fields.from = "Enter an address, such as Signal 90 <noreply@your-county.example>.";
     if (!f.from.trim()) fields.from = "Enter the address mail is sent from.";
     if ((f.fromName ?? "").trim().length > 100 || /["<>]/.test(f.fromName ?? "")) fields.fromName = "Enter a name of 100 characters or fewer, without quotes or angle brackets.";
-    if (Object.keys(fields).length) return { ok: false, error: invalidFieldsMessage(Object.entries(EMAIL_LABELS).filter(([k]) => k in fields).map(([, l]) => l)), fields };
     const current = (await getSettings(tx)).email;
+    const app = microsoftApp(f, !!current.microsoft.clientSecretEnc);
+    Object.assign(fields, app.problems);
+    if (Object.keys(fields).length) return { ok: false, error: invalidFieldsMessage(Object.entries(EMAIL_LABELS).filter(([k]) => k in fields).map(([, l]) => l)), fields };
     // A new host never gets the old server's password: the save removes it unless a new one is typed.
     const dropped = !f.clearPassword && !f.password && !!current.smtp.passwordEnc && smtpHostChanged(current.smtp.host, f.host);
     await updateSettings(actor, tx, {
@@ -147,6 +164,7 @@ export async function saveEmailAction(f: EmailForm): Promise<ActionResult> {
           ...secretPatch("password", f.clearPassword, f.password),
         },
         ...secretPatch("apiKey", f.clearApiKey, f.apiKey.trim()),
+        ...app.patch,
       },
     });
     return { ok: true, message: dropped ?"Email settings saved. The host changed, so the saved password was removed." : "Email settings saved." };
