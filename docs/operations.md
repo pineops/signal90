@@ -80,6 +80,10 @@ the queue answer, and 503 when they do not. It never shows error details. A stag
 `"appEnv":"staging"`. Signed in as a coordinator or admin, it also gives `appEnv` and `training` (`ok`, `down` or
 `off`); a training problem never fails the check.
 
+`GET /api/health/worker` answers 200 with `{"status":"ok"}` while the worker runs its scheduled jobs, and 503 with
+`{"status":"unavailable"}` when none has finished in the last five minutes or the live database does not answer. It
+is for an uptime monitor; no container's own health check uses it.
+
 ## Environment variables
 
 The app's settings go in `app.env` (copy `app.env.example`; without Docker Compose, use `.env.local`). Docker

@@ -560,6 +560,17 @@ email needs a working email server (Management, System, Email; send a test email
 outgoing email is on, the emails are kept in the Outbox and never sent, though the inbox notices still arrive. A
 staging copy never sends them.
 
+**An uptime monitor.** The app cannot tell you that it is down, so have a monitoring service outside your network check
+two addresses every few minutes and alert you when either stops answering 200:
+
+- `https://<your domain>/api/health`: the site, its database and the job queue.
+- `https://<your domain>/api/health/worker`: the worker, which sends every email and alert and runs the scheduled
+  jobs. It answers 503 when no scheduled job has finished in the last five minutes. The site itself keeps working
+  then, so the first address does not show it. Look at `docker compose logs worker`; `docker compose restart worker`
+  starts it again.
+
+Both are public and show no details. During an update both fail for a few minutes.
+
 **Log size.** `docker-compose.yml` keeps at most five 10 MB log files for each container, so logs cannot fill the
 disk. `docker compose logs` shows only what is kept.
 
