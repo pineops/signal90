@@ -3,13 +3,14 @@ import { decryptSecret } from "@/lib/crypto/secrets";
 import { currentMode } from "@/db/client";
 import { appEnvFromProcess } from "@/lib/env";
 import { guarded, keepInOutbox, outboxSender } from "./outbox";
-import { mailgunSender, parseAddress, postmarkSender, sendgridSender, sesSender, smtpSender } from "./adapters";
+import { mailgunSender, microsoftSender, parseAddress, postmarkSender, sendgridSender, sesSender, smtpSender } from "./adapters";
 import type { EmailSender } from "./types";
 
 type EmailSettings = {
-  provider: "smtp" | "postmark" | "ses" | "sendgrid" | "mailgun";
+  provider: "smtp" | "microsoft365" | "postmark" | "ses" | "sendgrid" | "mailgun";
   from: string;
   smtp: { host: string; port: number; secure: boolean; user: string; passwordEnc: string };
+  microsoft?: { tenantId: string; clientId: string; clientSecretEnc: string; secretExpiresOn?: string };
   apiKeyEnc: string;
   region: string;
   paused?: boolean;
@@ -22,7 +23,7 @@ export const EMAIL_PAUSED_MESSAGE = "Outgoing email is paused. An admin can turn
 export const SEND_PAUSED_MESSAGE = "Outgoing email is paused, so nothing was sent. An admin can turn it back on in Management, System, Email; then send it again.";
 
 export type SettingsProblem = {
-  code: "from_missing" | "smtp_host_missing" | "api_key_missing" | "api_key_invalid" | "region_missing" | "reply_to_missing";
+  code: "from_missing" | "smtp_host_missing" | "microsoft_incomplete" | "api_key_missing" | "api_key_invalid" | "region_missing" | "reply_to_missing";
   /** The email server settings are admin only, so a coordinator has to ask an admin. */
   adminOnly: boolean;
   /** What to set, as it reads inside a sentence. */
@@ -44,9 +45,19 @@ export function emailConfigProblem(e: EmailSettings): SettingsProblem | null {
   if (e.provider === "smtp") {
     return e.smtp.host.trim() ? null : problem("smtp_host_missing", "the email server host");
   }
+  if (e.provider === "microsoft365") {
+    const m = e.microsoft;
+    return m?.tenantId && m.clientId && m.clientSecretEnc ? null : problem("microsoft_incomplete", "the Microsoft 365 tenant ID, client ID and client secret");
+  }
   if (e.provider === "ses") return sesProblem(e);
   if (!e.apiKeyEnc) return problem("api_key_missing", "the email provider API key");
   return null;
+}
+
+/** Where mail goes out, as it reads inside a sentence. */
+export function emailRoute(e: Pick<EmailSettings, "provider" | "smtp">): string {
+  if (e.provider === "smtp") return `the email server ${e.smtp.host}`;
+  return e.provider === "microsoft365" ? "Microsoft 365" : `the ${e.provider} provider`;
 }
 
 /** SES needs a region. The key is optional: none means the server's AWS role (the SDK's default credentials). */
@@ -101,6 +112,11 @@ function adapterFromSettings(e: EmailSettings): EmailSender {
         user: e.smtp.user,
         password: e.smtp.passwordEnc ? decryptSecret(e.smtp.passwordEnc, "email.smtpPassword") : "",
       });
+    case "microsoft365": {
+      // emailConfigProblem found all three.
+      const { tenantId, clientId, clientSecretEnc } = e.microsoft!;
+      return microsoftSender(e.from, { tenantId, clientId, clientSecret: decryptSecret(clientSecretEnc, "email.microsoftSecret") });
+    }
     case "postmark":
       return postmarkSender(e.from, decryptSecret(e.apiKeyEnc, "email.apiKey"));
     case "sendgrid":

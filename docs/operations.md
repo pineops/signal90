@@ -60,7 +60,7 @@ The image's entry point picks what to run from `ROLE`:
 | `migrate` | The release step, then exits |
 | `web` | The web app on `PORT` (default 3000) |
 | `worker` | Email, alerts and the scheduled jobs, for live and training |
-| `setup-email` | First run only: saves the SMTP server from `SETUP_*` so the first admin can sign in, then exits. Refused once a server is saved, unless run with `--replace` (audited; every admin is alerted in the app and by email). |
+| `setup-email` | First run only: saves the SMTP server, or the Microsoft 365 app, from `SETUP_*` so the first admin can sign in, then exits. Refused once a server is saved, unless run with `--replace` (audited; every admin is alerted in the app and by email). |
 | `rotate-file-key` | Moves encrypted files to a new `FILE_MASTER_KEY`, then exits |
 | `rotate-secrets-key` | Moves saved secrets to a new `SECRETS_KEY`, then exits |
 | `lift-ip-blocks` | Lifts the block on every address blocked after failed sign-ins, or only on the address given at the end, then exits. For when no admin can sign in to lift blocks in the app (self-hosting.md, "Troubleshooting"). Each lift is recorded in the audit log. |
@@ -79,6 +79,10 @@ between them. Run one worker.
 the queue answer, and 503 when they do not. It never shows error details. A staging site also gives
 `"appEnv":"staging"`. Signed in as a coordinator or admin, it also gives `appEnv` and `training` (`ok`, `down` or
 `off`); a training problem never fails the check.
+
+`GET /api/health/worker` answers 200 with `{"status":"ok"}` while the worker runs its scheduled jobs, and 503 with
+`{"status":"unavailable"}` when none has finished in the last five minutes or the live database does not answer. It
+is for an uptime monitor; no container's own health check uses it.
 
 ## Environment variables
 

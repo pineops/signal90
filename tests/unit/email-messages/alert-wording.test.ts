@@ -49,6 +49,12 @@ describe("real wording for every alert email (owner request 2026-11-28)", () => 
     expect(new Set(titles).size).toBe(titles.length - 1);
   });
 
+  test("the email about the client secret says when it expires", () => {
+    const d = MESSAGES["server.email_secret_expiring"];
+    const r = renderMessage({ subject: d.subject, body: d.body }, { ...sampleValues(), "alert.title": d.sample!.title, "alert.body": d.sample!.body });
+    expect(r.subject).toBe("Email secret expires Mar 31, 2027: replace the Microsoft 365 client secret");
+  });
+
   test("confidential messages keep their generic wording with only the date and time", () => {
     for (const k of ["confidential.assigned", "confidential.update", "job.reminder.confidential"] as const) {
       expect(MESSAGES[k].placeholders).not.toContain("detail.title");

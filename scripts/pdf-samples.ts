@@ -178,9 +178,12 @@ export async function writePdfSamples(dir: string): Promise<string[]> {
 
   const w9 = await w9Pdf(2);
   const deputy = (over: Partial<QuoteDeputy> = {}): QuoteDeputy => ({ page: invoice({ number: "Quote for detail #17" }), w9Note: null, w9: null, ...over });
-  const quote = (deputies: QuoteDeputy[]) => ({ preparedAt: agencyInstant(2026, 12, 1, 9, 0), deputies, totalCents: 67500 });
+  const cover = { agency: agency(), vendor: invoice().vendor, job: invoice().job, replyTo: invoice().replyTo };
+  const vacant = [{ position: "Deputy Sheriff", totalCents: 30000 }];
+  const quote = (deputies: QuoteDeputy[]) => ({ preparedAt: agencyInstant(2026, 12, 1, 9, 0), cover, deputies, vacant, totalCents: 30000 + deputies.reduce((n, d) => n + d.page.totalCents, 0) });
   save("quote-with-w9.pdf", await renderQuotePdf(quote([deputy({ w9 }), deputy({ page: { ...lee(), number: "Quote for detail #17" }, w9Note: "No W-9 on file" })])));
   save("quote-without-w9.pdf", await renderQuotePdf(quote([deputy(), deputy({ page: { ...lee(), number: "Quote for detail #17" } })])));
+  save("quote-nobody-signed-up.pdf", await renderQuotePdf(quote([])));
 
   save("batch-cover-1-row.pdf", await renderBatchPdf(batch(1)));
   save("batch-cover-40-rows.pdf", await renderBatchPdf(batch(40)));

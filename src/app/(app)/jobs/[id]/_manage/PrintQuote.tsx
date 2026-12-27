@@ -6,7 +6,7 @@ import { Notice } from "@/ui/components/Notice";
 
 const FAILED = "The quote could not be made. Try again.";
 
-/** The server's reason when it gives one (a detail canceled meanwhile, nobody signed up). */
+/** The server's reason when it gives one (a detail canceled meanwhile, everyone billed). */
 async function failureText(res: Response): Promise<string> {
   const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
   return body?.error?.message ?? FAILED;
@@ -14,7 +14,7 @@ async function failureText(res: Response): Promise<string> {
 
 /**
  * Print quote (owner decision 2026-12-03): the PDF a vendor can use to prepare checks, cash or payroll before the
- * detail, for everyone signed up. Include W-9s shows only when W-9 files are uploaded in the app (not when W-9s are off or kept outside).
+ * detail, for everyone signed up and each vacant position. Include W-9s shows only when W-9 files are uploaded in the app (not when W-9s are off or kept outside).
  */
 export function PrintQuote({ jobId, number, w9s }: Readonly<{ jobId: string; number: number; w9s: boolean }>) {
   const [withW9s, setWithW9s] = useState(false);
@@ -47,7 +47,7 @@ export function PrintQuote({ jobId, number, w9s }: Readonly<{ jobId: string; num
   return (
     <div className="flex flex-col gap-2">
       <p className="m-0 text-sm font-semibold">Quote for the vendor</p>
-      <p className="m-0 text-sm text-muted">What each deputy signed up would invoice for their scheduled hours. The invoices after the detail are the amounts due.</p>
+      <p className="m-0 text-sm text-muted">What each deputy signed up would invoice for their scheduled hours, and each vacant position at the detail&apos;s full hours. The invoices after the detail are the amounts due.</p>
       {w9s ? (
         <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" checked={withW9s} onChange={(e) => setWithW9s(e.target.checked)} className="size-4.5 accent-accent" />Include W-9s

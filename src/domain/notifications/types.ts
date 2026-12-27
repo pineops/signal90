@@ -108,6 +108,8 @@ export const NOTIFICATION_TYPES = [
   // Server health, to admins (go-live)
   "server.backup_overdue",
   "server.disk_low",
+  // The Microsoft 365 app's client secret ends (owner, 2026-12-26)
+  "server.email_secret_expiring",
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

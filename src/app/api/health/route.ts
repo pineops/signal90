@@ -4,14 +4,9 @@ import { appEnvFromProcess } from "@/lib/env";
 import { isAgencyStaff } from "@/domain/auth/roles";
 import { loadActiveActor } from "@/domain/auth/sign-in-policy";
 import { getAuth } from "@/lib/auth";
+import { withTimeout } from "./timeout";
 
 export const dynamic = "force-dynamic";
-
-const TIMEOUT_MS = 3000;
-
-function withTimeout<T>(p: Promise<T>): Promise<T> {
-  return Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), TIMEOUT_MS).unref())]);
-}
 
 type Check = "ok" | "down";
 

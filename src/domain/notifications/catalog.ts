@@ -138,6 +138,7 @@ export const CATALOG: Record<CatalogKey, CatalogEntry> = {
   // Server
   "server.backup_overdue": { category: "Server", label: "Backup overdue", description: "No backup has finished on the server in the last 26 hours. Goes to admins.", groups: ADMINS, locked: "A missed backup must always reach the admins.", note: "Always sent." },
   "server.disk_low": { category: "Server", label: "Server disk nearly full", description: "Less than 10 percent of the server's disk is free. Goes to admins.", groups: ADMINS, locked: "A full disk must always reach the admins.", note: "Always sent." },
+  "server.email_secret_expiring": { category: "Server", label: "Email secret expiring", description: "The client secret Signal 90 sends email with through Microsoft 365 expires soon, or has expired. Goes to admins.", groups: ADMINS, locked: "Without a new secret all email stops, sign-in codes included.", note: "Always sent." },
   "settings.email_incomplete": { category: "Billing and invoices", label: "Email settings incomplete", description: "Invoices cannot be sent because the email settings are not finished.", groups: STAFF },
   "invoice.delivery": {
     category: "Billing and invoices",

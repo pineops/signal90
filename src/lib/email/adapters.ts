@@ -72,6 +72,75 @@ export function smtpSender(from: string, cfg: SmtpConfig, transport?: MailTransp
   };
 }
 
+/** The app IT registered in Microsoft Entra to send mail, with no person signing in (owner decision 2026-12-26). */
+export type MicrosoftApp = { tenantId: string; clientId: string; clientSecret: string };
+
+const MICROSOFT_SMTP = { host: "smtp.office365.com", port: 587, secure: false } as const;
+/** Exchange Online, for the permissions IT gave the app (SMTP.SendAsApp). */
+const MICROSOFT_SCOPE = "https://outlook.office365.com/.default";
+/** A token is replaced this long before Microsoft ends it, so none runs out during a send. */
+const TOKEN_SLACK_MS = 5 * 60_000;
+
+/** A token to send mail as the app, and when to stop using it. */
+export async function microsoftToken(app: MicrosoftApp, fetchImpl: FetchLike = fetch): Promise<{ accessToken: string; expires: number }> {
+  const res = await fetchImpl(`https://login.microsoftonline.com/${encodeURIComponent(app.tenantId)}/oauth2/v2.0/token`, {
+    method: "POST",
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: app.clientId, client_secret: app.clientSecret, scope: MICROSOFT_SCOPE }),
+    signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
+    redirect: "error",
+  }).catch((cause: unknown) => {
+    throw new Error("Could not reach Microsoft 365's sign-in address, login.microsoftonline.com.", { cause });
+  });
+  const body = (await res.json().catch(() => null)) as { access_token?: string; expires_in?: number; error_description?: string } | null;
+  if (!res.ok || !body?.access_token) {
+    // The first line is the reason; trace and correlation ids follow it.
+    const why = body?.error_description?.split(/[\r\n]/)[0] || `HTTP ${res.status}`;
+    throw new Error(`Microsoft 365 refused the app's sign-in: ${why}`);
+  }
+  return { accessToken: body.access_token, expires: Date.now() + (body.expires_in ?? 0) * 1000 - TOKEN_SLACK_MS };
+}
+
+/**
+ * Microsoft 365 with an app registration instead of a mailbox password: Microsoft is turning off SMTP passwords
+ * (Basic authentication). Signs in as the From address, which is the mailbox IT gave the app access to. Nodemailer
+ * keeps the token and asks for the next one. `server` is for tests.
+ */
+export function microsoftSender(from: string, app: MicrosoftApp, fetchImpl: FetchLike = fetch, server: Pick<SmtpConfig, "host" | "port" | "secure"> = MICROSOFT_SMTP): EmailSender {
+  const mailbox = parseAddress(from).email;
+  const options: SMTPTransport.Options = {
+    ...smtpTransportOptions({ ...server, user: "", password: "" }),
+    auth: {
+      type: "OAuth2",
+      user: mailbox,
+      provisionCallback: (_user, _renew, done) => {
+        microsoftToken(app, fetchImpl).then(
+          (t) => done(null, t.accessToken, t.expires),
+          (err: Error) => done(err, "", 0),
+        );
+      },
+    },
+  };
+  // smtpTransportOptions requires TLS (secure or STARTTLS) for every server not on this machine.
+  const connect = (): MailTransport => createTransport(options); // NOSONAR
+  let transport: MailTransport | undefined;
+  return {
+    async send(msg) {
+      transport ??= connect();
+      try {
+        await transport.sendMail(mailOptions(from, msg));
+      } catch (err) {
+        const { responseCode, response } = err as { responseCode?: number; response?: string };
+        if (responseCode !== 535) throw err;
+        // A token holds the permissions the app had when it was given: ask for a new one next time.
+        transport = undefined;
+        throw new Error(
+          `Microsoft 365 did not let the app send as ${mailbox}. Ask IT to check the app's SMTP.SendAsApp permission, its access to that mailbox and the mailbox's Authenticated SMTP setting. (${response})`,
+        );
+      }
+    },
+  };
+}
+
 async function postJson(fetchImpl: FetchLike, provider: string, url: string, init: RequestInit): Promise<void> {
   const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
   if (!res.ok) {

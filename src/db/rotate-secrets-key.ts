@@ -35,6 +35,7 @@ const QUEUE_PURPOSE: Readonly<Record<string, SecretPurpose>> = { "email.send": "
 const SETTING_PATHS: ReadonlyArray<{ path: [string, ...string[]]; purpose: SecretPurpose }> = [
   { path: ["email", "apiKeyEnc"], purpose: "email.apiKey" },
   { path: ["email", "smtp", "passwordEnc"], purpose: "email.smtpPassword" },
+  { path: ["email", "microsoft", "clientSecretEnc"], purpose: "email.microsoftSecret" },
   { path: ["mapProvider", "browserKeyEnc"], purpose: "map.browserKey" },
   { path: ["mapProvider", "serverKeyEnc"], purpose: "map.serverKey" },
 ];

@@ -7,6 +7,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 export type SecretPurpose =
   | "email.apiKey"
   | "email.smtpPassword"
+  | "email.microsoftSecret"
   | "map.browserKey"
   | "map.serverKey"
   | `calendar.feed:${string}`

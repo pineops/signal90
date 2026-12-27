@@ -320,7 +320,7 @@ export const routes = define({
     tag: "Billing",
     summary: "A quote PDF for a detail before it happens",
     description:
-      "Coordinators and admins. A cover page, then for each deputy signed up the invoice they would send if they worked their planned times, titled Quote. Not for a canceled detail or one that has ended. With `w9=1` each deputy's W-9 that an invoice would carry follows their page (each read audited); it is refused while the agency does not use W-9s, adds no W-9 while they are kept outside Signal 90, and API keys need the w9 scope. Every print is audited.",
+      "Coordinators and admins. A cover page with a line and an amount for each deputy signed up and each vacant position (the detail's full hours at the position's rate), then for each deputy the invoice they would send if they worked their planned times, titled Quote. Not for a canceled detail or one that has ended. With `w9=1` each deputy's W-9 that an invoice would carry follows their page (each read audited); it is refused while the agency does not use W-9s, adds no W-9 while they are kept outside Signal 90, and API keys need the w9 scope. Every print is audited.",
     can: "invoice.quote",
     hideForbidden: true,
     query: z.object({ w9: z.enum(["0", "1"]).optional() }).loose(),

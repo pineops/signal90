@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { spawn } from "node:child_process";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { useEmailQueue } from "../../setup/email-queue";
 import { auditLog, notifications, users } from "@/db/schema";
@@ -63,6 +63,27 @@ describe("first-run email setup (ROLE=setup-email)", () => {
     const { db } = get();
     await expect(setupEmail(db, { SEED_ADMIN_EMAIL: "nobody@county.example", SETUP_EMAIL_FROM: "a@b.example", SETUP_SMTP_HOST: "h" })).rejects.toThrow(/admin/);
     await expect(setupEmail(db, { SEED_ADMIN_EMAIL: "admin@county.example", SETUP_EMAIL_FROM: "a@b.example" })).rejects.toThrow(/SETUP_SMTP_HOST/);
+  });
+
+  test("saves a Microsoft 365 app the same way, so an ended client secret can be replaced when no admin can sign in", async () => {
+    const { db } = get();
+    const env = {
+      SEED_ADMIN_EMAIL: "admin@county.example",
+      SETUP_EMAIL_FROM: "mailer@county.example",
+      SETUP_MICROSOFT_TENANT_ID: "11111111-2222-3333-4444-555555555555",
+      SETUP_MICROSOFT_CLIENT_ID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      SETUP_MICROSOFT_CLIENT_SECRET: "made~up~secret",
+      SETUP_MICROSOFT_SECRET_EXPIRES: "2028-12-01",
+    };
+    await expect(setupEmail(db, env)).rejects.toThrow(/already saved: email goes out through the email server smtp2\.county\.example.*--replace/);
+    await expect(setupEmail(db, { ...env, SETUP_MICROSOFT_CLIENT_SECRET: "" }, { replace: true })).rejects.toThrow("SETUP_MICROSOFT_CLIENT_SECRET is not set.");
+    await expect(setupEmail(db, { ...env, SETUP_MICROSOFT_SECRET_EXPIRES: "12/1/2028" }, { replace: true })).rejects.toThrow("Enter the day the client secret expires.");
+    await setupEmail(db, env, { replace: true });
+    const e = (await db.transaction((tx) => getSettings(tx))).email;
+    expect(e).toMatchObject({ provider: "microsoft365", from: "mailer@county.example", microsoft: { tenantId: env.SETUP_MICROSOFT_TENANT_ID, clientId: env.SETUP_MICROSOFT_CLIENT_ID, secretExpiresOn: "2028-12-01" } });
+    expect(decryptSecret(e.microsoft.clientSecretEnc, "email.microsoftSecret")).toBe("made~up~secret");
+    const [last] = await db.select().from(notifications).where(eq(notifications.type, "settings.email_replaced")).orderBy(desc(notifications.createdAt)).limit(1);
+    expect(last.body).toContain("Email went out through the email server smtp2.county.example and now goes out through Microsoft 365 (tenant 11111111-2222-3333-4444-555555555555).");
   });
 
   test("run from the command line with --replace, it alerts the admins and then exits", async () => {

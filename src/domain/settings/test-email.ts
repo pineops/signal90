@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { users } from "@/db/schema";
 import { buildEmail } from "../email-messages/store";
-import { emailConfigProblem, senderFromSettings } from "@/lib/email/provider";
+import { emailConfigProblem, emailRoute, senderFromSettings } from "@/lib/email/provider";
 import type { EmailSender } from "@/lib/email/types";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
@@ -30,8 +30,7 @@ export async function sendTestEmail(
   }));
   const problem = emailConfigProblem(s.email);
   if (problem) throw new ValidationError(`Set ${problem.what} and save before sending a test.`);
-  const route = s.email.provider === "smtp" ? `the email server ${s.email.smtp.host}` : `the ${s.email.provider} provider`;
-  const msg = await run((tx) => buildEmail(tx, "settings.test_email", me.email, { "person.name": me.name, "person.firstName": me.name.split(" ")[0], "agency.name": s.agency.name, "email.route": route }));
+  const msg = await run((tx) => buildEmail(tx, "settings.test_email", me.email, { "person.name": me.name, "person.firstName": me.name.split(" ")[0], "agency.name": s.agency.name, "email.route": emailRoute(s.email) }));
   try {
     await makeSender(s.email).send(msg);
   } catch (e) {

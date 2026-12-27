@@ -96,11 +96,16 @@ type InvoiceParties = Pick<InvoicePdfData, "vendor" | "job" | "payee">;
  * is named like any other (owner decisions 2026-11-27 and 2026-12-03): the vendor paying for it is never told it is
  * marked confidential.
  */
-export async function invoiceParties(
+async function invoiceParties(
   tx: Tx,
   rows: { job: typeof jobs.$inferSelect; vendor: typeof vendors.$inferSelect; payee: typeof users.$inferSelect },
 ): Promise<InvoiceParties> {
-  const { job, vendor, payee } = rows;
+  return { ...(await billedDetail(tx, rows)), payee: invoicePayee(rows.payee) };
+}
+
+/** The vendor and the detail alone, for a quote's cover, which may name no deputy. */
+export async function billedDetail(tx: Tx, rows: { job: typeof jobs.$inferSelect; vendor: typeof vendors.$inferSelect }): Promise<Omit<InvoiceParties, "payee">> {
+  const { job, vendor } = rows;
   let location = "";
   if (job.locationId) {
     const [loc] = await tx.select().from(vendorLocations).where(eq(vendorLocations.id, job.locationId));
@@ -109,8 +114,11 @@ export async function invoiceParties(
   return {
     vendor: { name: vendor.name, billingEmails: vendor.billingEmails },
     job: { number: job.number, title: job.title, location, startAt: job.startAt, endAt: job.endAt },
-    payee: { name: payee.name, mailingAddress: payee.mailingAddress ?? "", email: payee.email },
   };
+}
+
+export function invoicePayee(payee: typeof users.$inferSelect): InvoicePdfData["payee"] {
+  return { name: payee.name, mailingAddress: payee.mailingAddress ?? "", email: payee.email };
 }
 
 /**

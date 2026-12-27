@@ -7,6 +7,11 @@ These pages are for admins only. Coordinators cannot open them.
    ![System](../images/coordinator-admin/31-email-server-and-security-1-desktop.webp)
 
 2. **Email** sets the mail server Signal 90 sends from. Choose the **Provider** and fill in the server details, then send a **Test email** after any change. **From address** is the address mail comes from, such as noreply@your-county.example. **Sender name** is the name people see on every email; leave it blank to use the agency name (or "Signal 90" when no agency name is set). Changing the SMTP **Host** removes the saved **Password**, so enter the new server's password with it. For Amazon SES, enter the **API key** as ACCESS_KEY_ID:SECRET_ACCESS_KEY, or save no key to send with the server's own AWS role (ask the person who runs the server which one to use). Without **Use TLS from the start**, the server must switch the connection to TLS before anything is sent, or the mail is refused; only a server on the same machine as Signal 90 may skip TLS.
+
+   For **Microsoft 365**, your IT staff register Signal 90 as an app in Microsoft Entra and let it send from one mailbox. Enter that mailbox as the **From address**, then the **Tenant ID**, **Client ID**, **Client secret** (its value, not its ID) and **Secret expires**, the day the secret ends. A new tenant or client ID needs its own secret. Every admin is reminded 30 and 14 days before that day, then daily from 7 days before. Without a new secret all email stops, sign-in codes included, so enter the new one with its date while you can still sign in. The SMTP server you used before stays saved, so you can switch back by choosing **SMTP server** as the provider. The steps for IT are in the self-hosting guide, "Email through Microsoft 365".
+
+   ![The Microsoft 365 app on the Email page](../images/coordinator-admin/31-email-server-and-security-3-desktop.webp)
+
    **Pause outgoing email**, on the same page, stops email for the whole agency, for example while the mail server is being changed. Switch it on and the page and Management show **Paused**. While paused:
    - Sign-in codes, invites and password resets still go out, so everyone can sign in. A **Test email** also still goes out.
    - Alerts, reminders and other messages are kept in the **Outbox** (under **More** on a phone) instead of sent. They are not sent later.

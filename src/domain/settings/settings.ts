@@ -11,6 +11,7 @@ import { assertCan } from "../auth/policy";
 import { isAgencyStaff } from "../auth/roles";
 import { ForbiddenError, ValidationError } from "../errors";
 import { encryptSecret, type SecretPurpose } from "@/lib/crypto/secrets";
+import { MICROSOFT_TENANT } from "./microsoft-email";
 import { agencyChannelsProblem, expandLegacyStaff, type AgencyChannels } from "../notifications/catalog";
 import { cleanChangedPhone } from "../phone";
 import { detailReminderHoursSchema } from "../jobs/reminder-choices";
@@ -119,7 +120,7 @@ export const agencySettingsSchema = z.object({
   /** Where people ask for an accessible format or report a barrier; blank uses the agency email. */
   accessibilityContactEmail: z.union([z.literal(""), z.email()]).default(""),
   email: z.object({
-    provider: z.enum(["smtp", "postmark", "ses", "sendgrid", "mailgun"]),
+    provider: z.enum(["smtp", "microsoft365", "postmark", "ses", "sendgrid", "mailgun"]),
     from: z.string(),
     /** The name mail is sent under; blank uses the agency name, or "Signal 90" when there is none. */
     fromName: z.string().max(100).default(""),
@@ -130,6 +131,16 @@ export const agencySettingsSchema = z.object({
       user: z.string(),
       passwordEnc: z.string(),
     }),
+    /** The app registration mail is sent with through Microsoft 365 (owner decision 2026-12-26). */
+    microsoft: z
+      .object({
+        tenantId: z.union([z.literal(""), z.string().regex(MICROSOFT_TENANT)]),
+        clientId: z.union([z.literal(""), z.guid()]),
+        clientSecretEnc: z.string(),
+        /** The secret's last day, as IT gave it (YYYY-MM-DD): the app cannot ask Microsoft for it, so admins are reminded by this. */
+        secretExpiresOn: z.union([z.literal(""), z.iso.date()]),
+      })
+      .default({ tenantId: "", clientId: "", clientSecretEnc: "", secretExpiresOn: "" }),
     apiKeyEnc: z.string(),
     region: z.string(),
     /**
@@ -279,6 +290,7 @@ export type SettingsPatch = DeepPartial<Omit<AgencySettings, "email" | "mapProvi
   mapProvider?: { provider?: AgencySettings["mapProvider"]["provider"]; browserKey?: string; serverKey?: string };
   email?: DeepPartial<AgencySettings["email"]> & {
     apiKey?: string;
+    microsoft?: DeepPartial<AgencySettings["email"]["microsoft"]> & { clientSecret?: string };
     smtp?: DeepPartial<AgencySettings["email"]["smtp"]> & { password?: string };
   };
 };
@@ -376,7 +388,7 @@ function maskSecrets(s: AgencySettings, prev?: AgencySettings): AgencySettings {
   };
   return {
     ...s,
-    email: { ...s.email, apiKeyEnc: mask(s.email.apiKeyEnc, prev?.email.apiKeyEnc), smtp: { ...s.email.smtp, passwordEnc: mask(s.email.smtp.passwordEnc, prev?.email.smtp.passwordEnc) } },
+    email: { ...s.email, apiKeyEnc: mask(s.email.apiKeyEnc, prev?.email.apiKeyEnc), smtp: { ...s.email.smtp, passwordEnc: mask(s.email.smtp.passwordEnc, prev?.email.smtp.passwordEnc) }, microsoft: { ...s.email.microsoft, clientSecretEnc: mask(s.email.microsoft.clientSecretEnc, prev?.email.microsoft.clientSecretEnc) } },
     mapProvider: { ...s.mapProvider, browserKeyEnc: mask(s.mapProvider.browserKeyEnc, prev?.mapProvider.browserKeyEnc), serverKeyEnc: mask(s.mapProvider.serverKeyEnc, prev?.mapProvider.serverKeyEnc) },
   };
 }
@@ -480,14 +492,21 @@ function assertSettingKeys(actor: Actor, patch: SettingsPatch): void {
   }
 }
 
+/** The Microsoft 365 app as stored: a new client secret encrypted, an empty one cleared, an absent one kept. */
+function storedMicrosoft({ clientSecret, ...app }: NonNullable<NonNullable<SettingsPatch["email"]>["microsoft"]>): Record<string, unknown> {
+  if (clientSecret === undefined) return app;
+  return { ...app, clientSecretEnc: clientSecret ? encryptSecret(clientSecret, "email.microsoftSecret") : "" };
+}
+
 /**
  * The email patch as stored: a new API key or SMTP password encrypted, an empty one cleared. The saved password
  * belongs to the server it was entered for: a new host never receives it unless it is typed again.
  */
 function storedEmail(patchEmail: NonNullable<SettingsPatch["email"]>, savedHost: string): Record<string, unknown> {
-  const { apiKey, smtp, ...restEmail } = patchEmail;
+  const { apiKey, microsoft, smtp, ...restEmail } = patchEmail;
   const email: Record<string, unknown> = { ...restEmail };
   if (apiKey !== undefined) email.apiKeyEnc = apiKey ? encryptSecret(apiKey, "email.apiKey") : "";
+  if (microsoft) email.microsoft = storedMicrosoft(microsoft);
   if (smtp) {
     const { password, ...restSmtp } = smtp;
     const smtpOut: Record<string, unknown> = { ...restSmtp };

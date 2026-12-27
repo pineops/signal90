@@ -27,6 +27,7 @@ test("the sample set has every kind", async () => {
         "manual-deputy.pdf",
         "manual-vendor.pdf",
         "payment-summary.pdf",
+        "quote-nobody-signed-up.pdf",
         "quote-with-w9.pdf",
         "quote-without-w9.pdf",
         "report-300-rows.pdf",
