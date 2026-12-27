@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { assignments, jobPositions, jobs, positionTypes, users, vendors } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
@@ -73,13 +73,15 @@ export async function buildQuote(
 ): Promise<QuotePdfData> {
   assertCan(actor, "invoice.quote");
   const now = opts.now ?? new Date();
+  // Every read sees the detail at one moment, so a sign-up or an edit meanwhile never leaves the total half changed.
+  await tx.execute(sql`set transaction isolation level repeatable read`);
   const [row] = await tx.select({ job: jobs, vendor: vendors }).from(jobs).innerJoin(vendors, eq(vendors.id, jobs.vendorId)).where(eq(jobs.id, jobId));
   if (!row) throw new NotFoundError("Detail not found.");
   const { job, vendor } = row;
   assertQuotable(job, now);
   if (opts.includeW9s) await assertW9sInUse(tx);
 
-  // Everyone who holds a spot, read once: a sign-up or cancellation meanwhile cannot drop a spot or count it twice.
+  // Everyone who holds a spot.
   const holders = await tx
     .select({ a: assignments, payee: users, differential: jobPositions.rateDifferentialCents })
     .from(assignments)

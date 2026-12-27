@@ -177,6 +177,35 @@ describe("quotes for a detail before it happens", () => {
     expect((await quote(fx.coord, job.id)).vacant).toEqual([]);
   });
 
+  test("a detail changed while its quote is built is quoted as it was, never half old and half new", async () => {
+    const { db } = get();
+    const { job, positionId } = await fx.mkJob({ count: 1 });
+    const q = await db.transaction(async (tx) => {
+      const client = (tx as unknown as { session: { client: { query: (...args: unknown[]) => Promise<unknown> } } }).session.client;
+      const query = client.query.bind(client);
+      let changed = false;
+      // The detail has been read; a coordinator's edit commits before its positions are.
+      client.query = async (...args) => {
+        if (!changed && JSON.stringify(args[0]).includes("job_positions")) {
+          changed = true;
+          await db.transaction(async (edit) => {
+            await edit.update(jobs).set({ rateCents: job.rateCents + 1000 }).where(eq(jobs.id, job.id));
+            await edit.update(jobPositions).set({ count: 2 }).where(eq(jobPositions.id, positionId));
+          });
+        }
+        return query(...args);
+      };
+      try {
+        return await buildQuote(fx.coord, tx, job.id, { includeW9s: false, now: BEFORE });
+      } finally {
+        client.query = query;
+        expect(changed).toBe(true);
+      }
+    });
+    expect(q.totalCents).toBe(6 * job.rateCents);
+    expect((await quote(fx.coord, job.id)).totalCents).toBe(2 * 6 * (job.rateCents + 1000));
+  });
+
   test("a detail nobody has signed up for is quoted, all vacant; with everyone billed there is nothing left to quote", async () => {
     const { job, positionId } = await fx.mkJob({ count: 2 });
     const q = await quote(fx.coord, job.id, true);
