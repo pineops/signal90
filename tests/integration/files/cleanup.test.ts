@@ -17,7 +17,7 @@ import { getStorage, storageTarget } from "@/lib/storage";
 import { createLocalStorage } from "@/lib/storage/local";
 import { withTx } from "@/db/client";
 import { readStoredFile, storeFile } from "@/domain/files/files";
-import { addDeputyDocument, attachContractToJob, removeDeputyDocument } from "@/domain/jobs/attachments";
+import { addDeputyDocument, attachContractToJob, removeContractFromJob, removeDeputyDocument } from "@/domain/jobs/attachments";
 import { updateSettings } from "@/domain/settings/settings";
 import { addVendorDocument } from "@/domain/vendors/vendors";
 import { uploadW9For } from "@/domain/w9/w9";
@@ -52,7 +52,8 @@ describe("stored files: list and delete (owner decision 2026-12-06)", () => {
     ids.oldMap = (await fx.run((tx) => addDeputyDocument(fx.coord, tx, pastJob.id, { label: "Site map", file: pdf("map.pdf") }))).fileId!;
     ids.oldContract = (await fx.run((tx) => attachContractToJob(fx.coord, tx, pastJob.id, { label: "Event contract", file: pdf("contract.pdf") }))).fileId!;
     ids.upcomingLog = (await fx.run((tx) => addDeputyDocument(fx.coord, tx, upcomingJob.id, { label: "Security log form", file: pdf("log.pdf") }))).fileId!;
-    ids.vendorDoc = (await fx.run((tx) => addVendorDocument(fx.coord, tx, fx.vendorId, { kind: "contract", label: "Agreement 2022", file: PDF, filename: "agreement.pdf", contentType: "application/pdf" }))).fileId!;
+    ids.vendorContract = (await fx.run((tx) => addVendorDocument(fx.coord, tx, fx.vendorId, { kind: "contract", label: "Agreement 2022", file: PDF, filename: "agreement.pdf", contentType: "application/pdf" }))).fileId!;
+    ids.vendorDoc = (await fx.run((tx) => addVendorDocument(fx.coord, tx, fx.vendorId, { kind: "other", label: "Insurance 2022", file: PDF, filename: "insurance.pdf", contentType: "application/pdf" }))).fileId!;
     const removed = await fx.run((tx) => addDeputyDocument(fx.coord, tx, pastJob.id, { label: "Wrong file", file: pdf("wrong.pdf") }));
     await fx.run((tx) => removeDeputyDocument(fx.coord, tx, pastJob.id, removed.id));
     ids.unused = removed.fileId!;
@@ -66,10 +67,11 @@ describe("stored files: list and delete (owner decision 2026-12-06)", () => {
     const byId = new Map(list.map((f) => [f.id, f]));
     expect(byId.has(ids.logo)).toBe(false);
     expect(byId.get(ids.oldMap)).toMatchObject({ category: "document", protected: false, uses: [expect.objectContaining({ number: pastJob.number })] });
-    expect(byId.get(ids.oldContract)?.category).toBe("contract");
-    expect(byId.get(ids.vendorDoc)?.category).toBe("vendor");
+    expect(byId.get(ids.oldContract)).toMatchObject({ category: "contract", contract: true, protected: true });
+    expect(byId.get(ids.vendorContract)).toMatchObject({ category: "vendor", contract: true, protected: true });
+    expect(byId.get(ids.vendorDoc)).toMatchObject({ category: "vendor", contract: false, protected: false });
     expect(byId.get(ids.unused)).toMatchObject({ category: "unused", uses: [] });
-    expect(byId.get(ids.upcomingLog)).toMatchObject({ category: "document", protected: true });
+    expect(byId.get(ids.upcomingLog)).toMatchObject({ category: "document", contract: false, protected: true });
     expect(byId.get(ids.oldMap)!.lastUsed.getTime()).toBeLessThan(Date.now() - 3 * YEAR);
   });
 
@@ -106,6 +108,24 @@ describe("stored files: list and delete (owner decision 2026-12-06)", () => {
   test("a file on an upcoming detail and the agency logo cannot be deleted", async () => {
     await expect(fx.run((tx) => deleteStoredFiles(fx.coord, tx, [ids.upcomingLog]))).rejects.toBeInstanceOf(ValidationError);
     await expect(fx.run((tx) => deleteStoredFiles(fx.coord, tx, [ids.logo]))).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  test("a contract on a detail or a vendor is kept, however old, until it is removed there", async () => {
+    const { db } = get();
+    for (const id of [ids.oldContract, ids.vendorContract]) {
+      await expect(fx.run((tx) => deleteStoredFiles(fx.coord, tx, [id]))).rejects.toThrow(/contract/i);
+      // Refused with anything else picked beside it, and nothing is deleted.
+      await expect(fx.run((tx) => deleteStoredFiles(fx.coord, tx, [ids.oldMap, id]))).rejects.toBeInstanceOf(ValidationError);
+      expect((await db.select().from(files).where(eq(files.id, id)))[0].deletedAt).toBeNull();
+    }
+    expect((await db.select().from(files).where(eq(files.id, ids.oldMap)))[0].deletedAt).toBeNull();
+    // Added by mistake: once it is off the detail nothing uses it, so it can go.
+    const wrong = await fx.run((tx) => attachContractToJob(fx.coord, tx, pastJob.id, { label: "Wrong contract", file: pdf("wrong-contract.pdf") }));
+    await expect(fx.run((tx) => deleteStoredFiles(fx.coord, tx, [wrong.fileId!]))).rejects.toBeInstanceOf(ValidationError);
+    await fx.run((tx) => removeContractFromJob(fx.coord, tx, pastJob.id, wrong.id));
+    const listed = (await fx.run((tx) => listStoredFiles(fx.coord, tx, { category: "unused" }))).files.find((x) => x.id === wrong.fileId);
+    expect(listed).toMatchObject({ contract: false, protected: false, uses: [] });
+    expect(await fx.run((tx) => deleteStoredFiles(fx.coord, tx, [wrong.fileId!]))).toMatchObject({ count: 1 });
   });
 
   test("deleting removes the file from its details and vendor, marks it deleted, audits it and returns the stored objects", async () => {

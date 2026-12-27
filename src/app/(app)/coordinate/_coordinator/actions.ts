@@ -16,6 +16,7 @@ import { approveHireDateRequest, denyHireDateRequest, type HireDateEndReason } f
 import { sendInvoiceBatch, setWaitForAllDeputies } from "@/domain/invoices/batch";
 import { approveInvoice, editInvoice, resendInvoice, sendApprovedInvoice, sendBackInvoice, takeOutOfSend } from "@/domain/invoices/review";
 import type { SendSchedule } from "@/domain/invoices/send-schedule";
+import { removeContractFromJob } from "@/domain/jobs/attachments";
 import { copyJob, createJobsOnDates, createRecurringJobs } from "@/domain/jobs/copy";
 import { setConfidential } from "@/domain/jobs/confidential";
 import { createJobInSeries, DATE_CHANGED, holdJob, reactivateJob, releaseJob, updateJob, type JobInput } from "@/domain/jobs/jobs";
@@ -31,7 +32,7 @@ import { runReport, type ReportSpec } from "@/domain/reports/engine";
 import { deleteSavedReport, saveReport } from "@/domain/reports/saved";
 import { agencyDateOnly, agencyDayKey } from "@/domain/time/agency-time";
 import { approveJobChange, approveRequest, cancelOrRequest, declineJobChange, declineRequest, vendorCancelJob, waiveLateCancelPay } from "@/domain/vendor-portal/requests";
-import { addLocation, addLocationForJob, addVendorDocument, createVendor, createVendorLogin, placePaymentHold, resolvePaymentHold, setLocationActive, updateVendor, type LocationInput, type VendorInput } from "@/domain/vendors/vendors";
+import { addLocation, addLocationForJob, addVendorDocument, createVendor, createVendorLogin, placePaymentHold, removeVendorContract, resolvePaymentHold, setLocationActive, updateVendor, type LocationInput, type VendorInput } from "@/domain/vendors/vendors";
 import { addVendorContact, addVendorContactForJob } from "@/domain/vendors/contacts";
 import { changeVendorLoginEmail, renameVendorLogin, resendVendorLoginInvite, turnOffVendorLogin, turnOnVendorLogin } from "@/domain/vendors/vendor-logins";
 import { turnOnNote } from "@/domain/vendors/vendor-login-copy";
@@ -822,6 +823,22 @@ export async function addDocumentLinkAction(input: { vendorId: string; kind: "co
       expiresOn: agencyDateOnly(input.expiresOn) ?? undefined,
     });
     return { ok: true, message: "Link added." };
+  });
+}
+
+/** Takes a contract added by mistake off a vendor. */
+export async function removeVendorContractAction(input: { vendorId: string; documentId: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    await removeVendorContract(actor, tx, input.vendorId, input.documentId);
+    return { ok: true, message: "Contract removed." };
+  });
+}
+
+/** Takes a contract added by mistake off one detail. */
+export async function removeDetailContractAction(input: { jobId: string; attachmentId: string }): Promise<ActionResult> {
+  return act(async (actor, tx) => {
+    const others = await removeContractFromJob(actor, tx, input.jobId, input.attachmentId);
+    return { ok: true, message: others ? `Contract removed. It is still on ${plural(others, "other detail")}: remove it there too if it is wrong.` : "Contract removed." };
   });
 }
 

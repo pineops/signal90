@@ -44,7 +44,8 @@ Docker Compose, the `migrate` service). For the live database, and the training 
 - applies the database migrations;
 - installs or upgrades the job queue (pg-boss) schema and its queues;
 - runs the built-in seed, which only adds what is missing (ranks, position and detail types, payment methods,
-  built-in reports; settings use their defaults until changed);
+  built-in reports; settings use their defaults until changed). Vendor types are added only while there are none, so an
+  agency's own list stays as it is;
 - loads the demo data where a database has none yet: always for training, and for the live database on staging.
 
 It is the only step that needs to change the database schema. The web app and the worker connect with a database

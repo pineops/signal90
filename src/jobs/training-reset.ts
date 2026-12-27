@@ -9,8 +9,7 @@ const RESET_ATTEMPTS = 3;
 /**
  * Nightly at 3:00 AM agency time, in training mode only: puts the training data back to the starting demo data,
  * unless an admin turned it off (the live setting `trainingNightlyReset`, on by default).
- * The reset empties every table, so a practice save that holds one row and then reads a table the reset already
- * holds can deadlock with it, and the database may cancel the reset. Nobody is waiting to try again at 3:00 AM, so
+ * A reset gives up when practice work keeps a table busy for minutes. Nobody is waiting to try again at 3:00 AM, so
  * it tries again itself, unless the reset was turned off meanwhile.
  */
 export async function trainingResetTick(now: Date): Promise<boolean> {

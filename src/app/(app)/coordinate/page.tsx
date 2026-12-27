@@ -7,7 +7,7 @@ import { withTx } from "@/ui/shell/request";
 import { can } from "@/domain/auth/policy";
 import { actsAsDeputyOnOwnRecord } from "@/domain/auth/roles";
 import { liftedLocks, type LiftedLock } from "@/domain/billing/lock";
-import { coordinatorTodo, type CoordinatorTodo } from "@/domain/coordinator/views";
+import { coordinatorTodo, type CoordinatorTodo, type MissingContractRow } from "@/domain/coordinator/views";
 import { waitingText } from "@/domain/invoices/batch";
 import { sendDayLabel } from "@/domain/invoices/send-schedule";
 import { addDays } from "@/domain/jobs/recurrence";
@@ -20,9 +20,9 @@ import { EmptyState } from "@/ui/components/EmptyState";
 import { dollars } from "@/ui/components/PayLabel";
 import { Icon } from "@/ui/icons";
 import { loadShell } from "@/ui/shell/load-shell";
-import { clock, dateTime, dayLabel, hoursText, longDay, monthDay, plural, prefixed, relativeDay, timeRange, whenText } from "../_personnel/format";
+import { clock, dateLabel, dateTime, dayLabel, hoursText, longDay, monthDay, plural, prefixed, relativeDay, timeRange, whenText } from "../_personnel/format";
 import { coordinatorActor } from "./_coordinator/session";
-import { manageHref, todoCount, todoLine } from "./_coordinator/todo";
+import { manageHref, missingContractText, todoCount, todoLine, vendorDocumentsHref } from "./_coordinator/todo";
 import { uploadedBy } from "../_shared/w9";
 import { CountSection, DecidedAboveNote, OwnRequestNote, Row, Rows } from "./_coordinator/ui";
 import { ApproveAddress, ApproveInvoiceButton, ChangeLift, FlagDecision, HireDateRequestDecision, LiftLock, LockedCancel, NoteReview, ShiftRequestDecision, SignupRequestDecision } from "./TodoActions";
@@ -75,6 +75,58 @@ function AddressReviews({ items, ownId, ownLocked }: Readonly<{ items: OpenAddre
               </div>
             }
           />
+        )}
+      />
+    </CountSection>
+  );
+}
+
+/**
+ * "Vendors missing a contract": one row per vendor, which opens to its details. A detail stays until a contract covers
+ * it, also after it ends. Add contract is for one that covers every detail; a detail's own is attached on the detail.
+ */
+function MissingContracts({ vendors }: Readonly<{ vendors: MissingContractRow[] }>) {
+  if (!vendors.length) return null;
+  return (
+    <CountSection title="Vendors missing a contract" count={vendors.length}>
+      <Capped
+        items={vendors}
+        render={(v) => (
+          <Row
+            key={v.vendorId}
+            title={v.vendorName}
+            href={vendorDocumentsHref(v.vendorId)}
+            meta={missingContractText(v)}
+            actions={
+              <ButtonLink href={vendorDocumentsHref(v.vendorId)} size="sm" variant="secondary" aria-label={`Add contract, ${v.vendorName}`}>
+                Add contract
+              </ButtonLink>
+            }
+          >
+            <Disclosure
+              label={
+                <span>
+                  Show {plural(v.details.length, "detail")}
+                  <span className="sr-only">, {v.vendorName}</span>
+                </span>
+              }
+              openLabel={
+                <span>
+                  Hide details<span className="sr-only">, {v.vendorName}</span>
+                </span>
+              }
+            >
+              <ul className="m-0 flex list-none flex-col p-0 text-sm">
+                {v.details.map((d) => (
+                  <li key={d.jobId}>
+                    <Link href={manageHref(d.number, "#attachments")} className="inline-flex min-h-11 items-center">
+                      #{d.number} {d.title}, {dateLabel(d.startAt)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Disclosure>
+          </Row>
         )}
       />
     </CountSection>
@@ -480,16 +532,7 @@ export default async function TodoPage() {
 
       <AddressReviews items={t.addressReviews} ownId={ownId} ownLocked={!addressSelfEdit} />
 
-      {t.missingContract.length ? (
-        <CountSection title="Details missing a contract" count={t.missingContract.length}>
-          <Capped
-            items={t.missingContract}
-            render={(m) => (
-              <Row key={m.jobId} title={`#${m.number} ${m.vendorName}, ${relativeDay(m.startAt, now)}`} href={manageHref(m.number)} meta={`${m.title}. No vendor contract and none on the detail.`} actions={<ButtonLink href={`/coordinate/vendors/${m.vendorId}#documents`} size="sm" variant="secondary" aria-label={`Add contract, ${m.vendorName}`}>Add contract</ButtonLink>} />
-            )}
-          />
-        </CountSection>
-      ) : null}
+      <MissingContracts vendors={t.missingContract} />
 
       {t.invoices.length ? (
         <CountSection title="Invoices to review" count={t.invoices.length}>

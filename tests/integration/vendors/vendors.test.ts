@@ -2,10 +2,10 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { useTestDb } from "../../setup/test-db";
 import { makeUser } from "../users/helpers";
-import { files, jobTypes, jobs, vendorDocuments, vendorHolds, vendorLocations, vendorTypes, vendorUsers, users } from "@/db/schema";
+import { auditLog, files, jobTypes, jobs, vendorDocuments, vendorHolds, vendorLocations, vendorTypes, vendorUsers, users } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { listAudit } from "@/domain/audit/audit";
 import { loadActiveActor } from "@/domain/auth/sign-in-policy";
@@ -21,6 +21,7 @@ import {
   listVendorDocuments,
   listVendors,
   placePaymentHold,
+  removeVendorContract,
   resolvePaymentHold,
   setLocationActive,
   setLocationPin,
@@ -314,7 +315,7 @@ describe("vendors", () => {
     expect(link).toMatchObject({ fileId: null, url: "https://x.test/ins", kind: "other" });
   });
 
-  test("vendorHasCurrentContract respects signed and expiry dates and kind", async () => {
+  test("vendorHasCurrentContract respects the expiry date and kind, and covers days before it was signed", async () => {
     const { db } = get();
     const v = await db.transaction((tx) => createVendor(coordinator, tx, input("Dates Co")));
     const has = (d: string) => db.transaction((tx) => vendorHasCurrentContract(tx, v.id, d));
@@ -323,12 +324,32 @@ describe("vendors", () => {
     await db.transaction((tx) =>
       addVendorDocument(coordinator, tx, v.id, { kind: "contract", label: "C", url: "https://x.test/c", signedOn: new Date("2026-06-01T18:00:00Z"), expiresOn: new Date("2026-12-01T18:00:00Z") }),
     );
-    expect(await has("2026-05-31")).toBe(false);
-    expect(await has("2026-06-01")).toBe(true);
+    expect(await has("2026-05-31")).toBe(true);
     expect(await has("2026-12-01")).toBe(true);
     expect(await has("2026-12-02")).toBe(false);
     await db.transaction((tx) => addVendorDocument(coordinator, tx, v.id, { kind: "contract", label: "Open ended", url: "https://x.test/c2" }));
     expect(await has("2030-01-01")).toBe(true);
+  });
+
+  test("a contract added to the wrong vendor can be removed, audited; other documents and other vendors' contracts cannot", async () => {
+    const { db } = get();
+    const v = await db.transaction((tx) => createVendor(coordinator, tx, input("Wrong Vendor Co")));
+    const contract = await db.transaction((tx) => addVendorDocument(coordinator, tx, v.id, { kind: "contract", label: "Not theirs", file: PDF, filename: "c.pdf", contentType: "application/pdf" }));
+    const other = await db.transaction((tx) => addVendorDocument(coordinator, tx, v.id, { kind: "other", label: "Insurance", url: "https://x.test/i" }));
+    const remove = (actor: Actor, vendorId: string, id: string) => db.transaction((tx) => removeVendorContract(actor, tx, vendorId, id));
+    await expect(remove(personnel, v.id, contract.id)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(remove(vendorUserA, v.id, contract.id)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(remove(coordinator, vendorA, contract.id)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(remove(coordinator, v.id, other.id)).rejects.toBeInstanceOf(NotFoundError);
+    expect(await db.transaction((tx) => vendorHasCurrentContract(tx, v.id, "2026-11-22"))).toBe(true);
+    await remove(coordinator, v.id, contract.id);
+    expect(await db.transaction((tx) => vendorHasCurrentContract(tx, v.id, "2026-11-22"))).toBe(false);
+    expect((await db.select().from(vendorDocuments).where(eq(vendorDocuments.vendorId, v.id))).map((d) => d.id)).toEqual([other.id]);
+    // The uploaded file stays on the server until someone deletes it.
+    expect((await db.select().from(files).where(eq(files.id, contract.fileId!)))[0].deletedAt).toBeNull();
+    const log = await db.select().from(auditLog).where(and(eq(auditLog.action, "vendor_document.delete"), eq(auditLog.entityId, contract.id)));
+    expect(log).toHaveLength(1);
+    expect(log[0].before).toMatchObject({ label: "Not theirs", vendorId: v.id });
   });
 
   test("only coordinators, admins and that vendor list vendor documents", async () => {

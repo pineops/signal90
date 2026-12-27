@@ -46,7 +46,7 @@ import { approveLine, sendLine, type SendLineInvoice } from "../invoices/send-li
 import { cancelRequestReason } from "../vendor-portal/rules";
 import { billedInvoicesOf, listInvoicesForReview, sendableLater, type ReviewRow } from "../invoices/review";
 import { effectiveSchedule, scheduleText, sendDayLabel, type SendSchedule } from "../invoices/send-schedule";
-import { upcomingMissingContract } from "../jobs/contract-status";
+import { detailsMissingContract, type MissingContractJob } from "../jobs/contract-status";
 import { mayReview, opsPlanDueAt } from "../ops-plans/ops-plans";
 import { scheduledPayCents } from "../planning/goal";
 import { getSettings, type AgencySettings as AgencySettingsLike } from "../settings/settings";
@@ -81,7 +81,8 @@ type ChangeRow = { requestId: string; jobId: string; number: number; title: stri
 type NoteRow = { id: string; body: string; vendorName: string; locationName: string | null; authorName: string; submittedAt: Date };
 /** `canDecide`: the viewer may grant or deny it (not their own, and an account they can change), as on Special flags. */
 type FlagRequestRow = { id: string; userId: string; userName: string; qualificationName: string; note: string | null; requestedAt: Date; canDecide: boolean };
-type MissingContractRow = { jobId: string; number: number; title: string; vendorId: string; vendorName: string; startAt: Date };
+/** A vendor with details no contract covers: how many have ended, how many have not, and each one, oldest first. */
+export type MissingContractRow = { vendorId: string; vendorName: string; past: number; upcoming: number; details: Array<{ jobId: string; number: number; title: string; startAt: Date }> };
 type IssueRow = { issueId: string; invoiceId: string; number: string; vendorName: string; payeeName: string; totalCents: Cents; since: Date; day: number; limitDays: number };
 export type OpsRow = { jobId: string; jobNumber: number; opsPlanId: string | null; title: string; vendorName: string; startAt: Date; dueAt: Date | null; icName: string | null; version: number; waitingSince: Date | null; submittedByName: string | null; canReview: boolean; versionId: string | null };
 type UnfilledRow = { jobId: string; number: number; title: string; vendorName: string; startAt: Date; open: number };
@@ -100,6 +101,7 @@ export type CoordinatorTodo = {
   shiftRequests: ShiftRequestRow[];
   /** Deputies who entered their date of hire for approval, oldest first. */
   hireDateRequests: HireDateRequestRow[];
+  /** By vendor name. */
   missingContract: MissingContractRow[];
   /** `batched`: approving queues it for the vendor's next send instead of emailing it now. */
   invoices: Array<ReviewRow & { formattedNumber: string; scheduledMinutes: number; batched: boolean; /** The vendor's default: Approve and send (true) or Approve, don't send. */ sendByDefault: boolean; /** Its W-9 goes by email when it is approved and sent (W-9s uploaded in the app and the invoice has one attached). */ w9Emailed: boolean }>;
@@ -261,6 +263,17 @@ export async function sendableW9Ids(
   return new Set(ticked.filter((r) => attachableFrom(approved.get(r.payeeUserId) ?? null, needsThisYear.has(r.vendorId), now).w9 !== null).map((r) => r.id));
 }
 
+function byVendor(missing: MissingContractJob[], now: Date): MissingContractRow[] {
+  const rows = new Map<string, MissingContractRow>();
+  for (const m of missing) {
+    const row = rows.get(m.vendorId) ?? { vendorId: m.vendorId, vendorName: m.vendorName, past: 0, upcoming: 0, details: [] };
+    row[m.endAt.getTime() > now.getTime() ? "upcoming" : "past"]++;
+    row.details.push({ jobId: m.id, number: m.number, title: m.title, startAt: m.startAt });
+    rows.set(m.vendorId, row);
+  }
+  return [...rows.values()].sort((a, b) => a.vendorName.localeCompare(b.vendorName));
+}
+
 /** The coordinator to-do list (spec order is decided by the screen). */
 export async function coordinatorTodo(actor: Actor, tx: Tx, now: Date = new Date()): Promise<CoordinatorTodo> {
   assertCan(actor, "job.update");
@@ -361,7 +374,7 @@ export async function coordinatorTodo(actor: Actor, tx: Tx, now: Date = new Date
     canDecide: !(actsAsDeputyOnOwnRecord(actor.role) && r.userId === actor.userId) && mayTouchRole(actor, r.userRole),
   }));
 
-  const missingContract = (await upcomingMissingContract(tx, now)).map((m) => ({ jobId: m.id, number: m.number, title: m.title, vendorId: m.vendorId, vendorName: m.vendorName, startAt: m.startAt }));
+  const missingContract = byVendor(await detailsMissingContract(tx, now), now);
 
   const review_ = await listInvoicesForReview(actor, tx);
   const scheduled = review_.length

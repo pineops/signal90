@@ -53,7 +53,7 @@ function operation(def: RouteDef): Json {
   op["x-scopes"] = def.public ? [] : [def.method === "GET" || def.readOnly ? "read" : "write", ...(def.w9 ? ["w9"] : [])];
   if (def.public) op.security = [];
   if (def.w9) op.description = def.description ? `${def.description} API keys need the w9 scope.` : "API keys need the w9 scope.";
-  if (def.body) op.requestBody = { required: true, content: { "application/json": { schema: schemaOf(def.body, "input") } } };
+  if (def.body) op.requestBody = { required: !def.body.safeParse(undefined).success, content: { "application/json": { schema: schemaOf(def.body, "input") } } };
   if (def.form) {
     op.requestBody = {
       required: true,

@@ -13,7 +13,7 @@ import { closeDb, currentMode, dbFor, liveDb, runInMode, runnerFor, type Db } fr
 import { buildDemoData, seedDemo } from "@/db/demo-seed";
 import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
-import { assignments, auditLog, files, invoices, jobPositions, jobs, jobTypes, positionTypes, pushSubscriptions, ranks, sessions, trainingOutbox, users, vendors } from "@/db/schema";
+import { assignments, auditLog, files, invoices, jobPositions, jobs, jobTypes, positionTypes, pushSubscriptions, ranks, sessions, storageRemovals, trainingOutbox, users, vendors } from "@/db/schema";
 import { dropOwnPushAction } from "@/ui/shell/device-actions";
 import { runInRequest } from "@/ui/shell/request";
 import type { Actor } from "@/domain/actor";
@@ -285,12 +285,7 @@ describe("training mode", () => {
     const liveBefore = await counts(liveDb);
     const asCoord = await practice("coordinator");
     const now = new Date();
-    // The reset waits for practice saves still open rather than giving up after the app's usual 10 seconds.
-    const lockWait = await asCoord.run(async (tx) => {
-      await resetTrainingData(asCoord.actor, tx, now);
-      return ((await tx.execute(sql`show lock_timeout`)).rows[0] as Record<string, string>).lock_timeout;
-    });
-    expect(lockWait).toBe("2min");
+    await asCoord.run((tx) => resetTrainingData(asCoord.actor, tx, now));
     const data = buildDemoData(now);
     expect(await counts(dbFor("training"))).toEqual({ jobs: data.jobs.length, assignments: data.assignments.length, invoices: data.invoices.length });
     expect((await dbFor("training").select({ n: count() }).from(users))[0].n).toBe(data.users.length);
@@ -314,57 +309,64 @@ describe("training mode", () => {
     expect(left.some((n) => before.some((k) => k.endsWith(n)))).toBe(false);
   });
 
-  /**
-   * Runs the nightly reset while a practice detail save holds a job row, then makes the save read a table the waiting
-   * reset already holds, so the two deadlock and the database cancels the reset. `whileResetWaits` runs just before.
-   */
-  async function resetDeadlockedBySave(whileResetWaits: () => Promise<unknown> = () => Promise.resolve()) {
+  test("a practice page or save under way when the nightly reset starts finishes normally, and the reset then wipes it", async () => {
     const training = dbFor("training");
+    const { rows: tables } = await training.execute<{ name: string }>(sql`select tablename as name from pg_tables where schemaname = 'public' order by tablename`);
     const [job] = await training.select({ id: jobs.id }).from(jobs).limit(1);
-    // Another connection's view: the reset's TRUNCATE waiting on the job row the practice save holds.
-    const resetPid = async () => {
-      for (let i = 0; i < 200; i++) {
-        const { rows } = await liveDb.execute<{ pid: number }>(sql`select pid from pg_stat_activity where datname = 'training' and wait_event_type = 'Lock' and query ilike 'truncate%'`);
-        if (rows[0]) return rows[0].pid;
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      throw new Error("The reset never waited on the practice save.");
-    };
-    let holding!: () => void;
-    const held = new Promise<void>((resolve) => (holding = resolve));
+    let ticking: Promise<boolean> | undefined;
     const saving = runInMode("training", () =>
       training.transaction(async (tx) => {
         await lockJob(tx, job.id);
         await tx.update(jobs).set({ notes: "Practice edit" }).where(eq(jobs.id, job.id));
-        holding();
-        const pid = await resetPid();
-        await whileResetWaits();
-        // Table names live in the training database's own catalog, so another training connection looks them up.
-        const { rows } = await training.execute<{ name: string }>(
-          sql`select c.relname as name from pg_locks l join pg_class c on c.oid = l.relation where l.pid = ${pid} and l.granted and l.mode = 'AccessExclusiveLock' and c.relkind = 'r' and c.relname <> 'jobs' limit 1`,
-        );
-        await tx.execute(sql.raw(`select 1 from "public"."${rows[0].name}" limit 1`));
+        ticking = runInMode("training", () => trainingResetTick(today));
+        ticking.catch(() => undefined); // Read below.
+        // Long enough for the reset to be waiting on this save.
+        await new Promise((r) => setTimeout(r, 1_500));
+        // The rest of the page: every other table. None may be held by the waiting reset, or the two would deadlock.
+        for (const t of tables) await tx.execute(sql.raw(`select 1 from "public"."${t.name}" limit 1`));
       }),
     );
-    // The reset starts only once the save holds the row (or the save has already failed, which the result shows).
-    await Promise.race([held, saving.catch(() => undefined)]);
-    const ticking = runInMode("training", () => trainingResetTick(today));
-    const [save, tick] = await Promise.allSettled([saving, ticking]);
-    const edited = await training.select({ id: jobs.id }).from(jobs).where(eq(jobs.notes, "Practice edit"));
-    return { save: save.status === "rejected" ? String(save.reason) : "saved", tick, edited: edited.length };
-  }
-
-  test("the nightly reset tries again when a practice save deadlocks with it, so the practice edit is still wiped", async () => {
-    expect(await resetDeadlockedBySave()).toEqual({ save: "saved", tick: { status: "fulfilled", value: true }, edited: 0 });
+    await expect(saving).resolves.toBeUndefined();
+    await expect(ticking).resolves.toBe(true);
+    expect(await training.select({ id: jobs.id }).from(jobs).where(eq(jobs.notes, "Practice edit"))).toEqual([]);
   });
 
-  test("the nightly reset does not try again once an admin has turned it off", async () => {
-    const admin: Actor = { ...coordinator, role: "admin" };
-    const nightly = (on: boolean) => liveDb.transaction((tx) => updateSettings(admin, tx, { trainingNightlyReset: on }));
+  test("a reset waits for the file cleanup to finish a file, without deadlocking with it", async () => {
+    const training = dbFor("training");
+    const [file] = await training.select({ key: files.storageKey }).from(files).limit(1);
+    await training.insert(storageRemovals).values({ storageKey: file.key, onlyIfOrphan: true, notBefore: today }).onConflictDoNothing();
+    let resetting!: Promise<void>;
+    // The cleanup's own order (src/domain/files/removals.ts, settle): it locks the removal, then reads the files.
+    const sweeping = training.transaction(async (tx) => {
+      await tx.select().from(storageRemovals).where(eq(storageRemovals.storageKey, file.key)).for("update");
+      resetting = runnerFor("training")((r) => resetTrainingData("system", r, today));
+      resetting.catch(() => undefined); // Read below.
+      // Long enough for the reset to be waiting on this file.
+      await new Promise((r) => setTimeout(r, 1_500));
+      await tx.select({ id: files.id }).from(files).where(eq(files.storageKey, file.key));
+    });
+    await expect(sweeping).resolves.toBeUndefined();
+    await expect(resetting).resolves.toBeUndefined();
+  });
+
+  test("a second reset while one is running is told so, and does not hold it up", async () => {
+    const { actor } = await practice("coordinator");
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => (started = resolve));
+    const first = runnerFor("training")(async (tx) => {
+      await resetTrainingData("system", tx, today);
+      started();
+      await hold;
+    });
+    await running;
     try {
-      expect(await resetDeadlockedBySave(() => nightly(false))).toEqual({ save: "saved", tick: { status: "fulfilled", value: false }, edited: 1 });
+      // The nightly job, and a person: neither waits for the running reset to end and then resets again.
+      for (const by of ["system", actor] as const) await expect(runnerFor("training")((tx) => resetTrainingData(by, tx, today))).rejects.toThrow("The training data is already being reset.");
     } finally {
-      await nightly(true);
+      release();
+      await first;
     }
   });
 

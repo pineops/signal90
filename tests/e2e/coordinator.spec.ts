@@ -138,7 +138,7 @@ test("the to-do list shows every section in order, with the alerts bell on phone
     "Vendor requests",
     "Deputy notes to review",
     "Flag requests",
-    "Details missing a contract",
+    "Vendors missing a contract",
     "Invoices to review",
     "Send invoices",
     "Payment issues with you",
@@ -529,6 +529,74 @@ test("a coordinator attaches a contract to a detail that has none, and the detai
   await expect(page.getByRole("form", { name: "Attach contract" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Attach a different contract" })).toBeVisible();
   await expectNoSeriousA11yIssues(page);
+
+  // Contracts are kept: Files lists it but does not offer to delete it.
+  await page.goto("/admin/files?type=contract");
+  const file = page.getByRole("listitem").filter({ hasText: COORD.unfilledJob });
+  await expect(file.getByText("Contract, kept")).toBeVisible();
+  await expect(file.getByRole("checkbox")).toBeDisabled();
+
+  // Attached to the wrong detail: Remove asks first, names the copy left on another detail, and this one is missing a
+  // contract again.
+  const [copy] = await rows<{ id: string }>(
+    "insert into job_attachments (id, job_id, label, file_id, is_contract) select gen_random_uuid(), (select id from jobs where id <> $1 limit 1), label, file_id, true from job_attachments where job_id = $1 returning id",
+    [id],
+  );
+  await page.goto(`/jobs/${id}?tab=manage`);
+  await page.getByRole("button", { name: "Remove, Gym doors agreement" }).click();
+  const confirm = page.getByRole("form", { name: "Remove Gym doors agreement" });
+  await expect(confirm).toBeFocused();
+  await expectNoSeriousA11yIssues(page);
+  await confirm.getByRole("button", { name: "Remove contract" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Contract removed. It is still on 1 other detail: remove it there too if it is wrong." })).toBeVisible();
+  await expect(page.getByText("No contract", { exact: true })).toBeVisible();
+  await rows("delete from job_attachments where id = $1", [copy.id]);
+  expect(await rows("select id from job_attachments where job_id = $1", [id])).toHaveLength(0);
+});
+
+test("a vendor with past details stays on the to-do until a contract is added, and comes back when it is removed", async ({ page, context }) => {
+  await signInAs(context, "coordinator");
+  await page.setViewportSize(PHONE);
+  const vendor = await one<{ id: string }>("select id from vendors where name = $1", [COORD.batchVendor]);
+  const past = await rows<{ number: number }>("select number from jobs where vendor_id = $1 and end_at < now() and state in ('scheduled', 'active')", [vendor.id]);
+  expect(past.length).toBeGreaterThan(0);
+  const section = page.getByRole("region", { name: /^Vendors missing a contract/ });
+  const openList = async () => {
+    await page.goto("/coordinate");
+    const more = section.getByRole("button", { name: /^Show \d+ more$/ });
+    if (await more.isVisible()) await more.click();
+  };
+  await openList();
+  const row = section.getByRole("listitem").filter({ has: page.getByRole("link", { name: COORD.batchVendor, exact: true }) });
+  await expect(row).toContainText(new RegExp(`${past.length} past details?`));
+  await row.getByRole("button", { name: new RegExp(`^Show \\d+ details? ?, ${COORD.batchVendor}$`) }).click();
+  await expect(row.getByRole("link", { name: new RegExp(`^#${past[0].number} `) })).toHaveAttribute("href", `/jobs/${past[0].number}?tab=manage#attachments`);
+  await expect(row.getByRole("button", { name: /^Hide details/ })).toHaveAttribute("aria-expanded", "true");
+  await expectNoSeriousA11yIssues(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.setViewportSize(PHONE);
+
+  // One contract signed today covers the details already worked.
+  await row.getByRole("link", { name: `Add contract, ${COORD.batchVendor}` }).click();
+  await page.getByRole("button", { name: "Add link" }).click();
+  await page.getByLabel("Label").fill("Season agreement");
+  await page.getByLabel("Link", { exact: true }).fill("https://sign.example/season");
+  await page.getByLabel("Signed on").fill(new Date().toISOString().slice(0, 10));
+  await page.getByRole("button", { name: "Add link" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Link added." })).toBeVisible();
+  await openList();
+  await expect(row).toHaveCount(0);
+
+  // Added to the wrong vendor: removing it puts the vendor back.
+  await page.goto(`/coordinate/vendors/${vendor.id}`);
+  await page.getByRole("button", { name: "Remove, Season agreement" }).click();
+  await expect(page.getByRole("form", { name: "Remove Season agreement" })).toContainText(`Remove "Season agreement" from ${COORD.batchVendor}?`);
+  await expectNoSeriousA11yIssues(page);
+  await page.getByRole("button", { name: "Remove contract" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Contract removed." })).toBeVisible();
+  await openList();
+  await expect(row).toHaveCount(1);
 });
 
 test("a coordinator cancels a detail with two deputies, then reactivates it with a reason; their late-cancel pay is canceled, a deputy signs up again and the vendor sees it scheduled", async ({ page, context, browser }) => {

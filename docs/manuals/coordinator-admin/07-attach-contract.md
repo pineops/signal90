@@ -1,6 +1,6 @@
 # Attaching contracts and documents
 
-Most vendors have one agreement on file that covers every detail. A detail can also have its own contract, and documents for the deputies working it. Details missing a contract show on To-do.
+Most vendors have one agreement on file that covers every detail. A detail can also have its own contract, and documents for the deputies working it. Every detail needs one or the other, unless it was canceled or declined. Until it has one, its vendor shows on **To-do** under **Vendors missing a contract**, also after the detail has ended.
 
 ## A contract for one detail
 
@@ -12,6 +12,8 @@ Most vendors have one agreement on file that covers every detail. A detail can a
    ![Attach contract on a detail](../images/coordinator-admin/07-attach-contract-1-desktop.webp)
 
 Deputies never see a contract.
+
+A past detail takes a contract the same way.
 
 ## Documents for deputies
 
@@ -26,3 +28,14 @@ Copying a detail or repeating it brings its documents along.
 ## Contracts on the vendor record
 
 A vendor's own agreements are under **Contracts and documents** on the vendor's page: **Upload** or **Add link**, with an expiry date. Coordinators are reminded 60 and 30 days before a contract expires.
+
+A vendor's contract covers every detail up to its expiry date, including details from before it was signed. One with no expiry date covers them all. A detail after the expiry date needs a new contract.
+
+## Removing a contract added by mistake
+
+1. On the vendor's page under **Contracts and documents**, or on the detail under **Attachments**, choose **Remove** beside the contract.
+2. Choose **Remove contract**. Details that no other contract covers go back on **To-do**, and the audit log records who removed it.
+
+A repeated or copied detail's other dates each keep the contract. When you remove one from a detail, the message says how many other details still have it: remove it from those too if it is wrong.
+
+Contracts are kept: a contract in use cannot be deleted under **Management**, **Files**. Once an uploaded contract is removed from every vendor and detail that has it, its file shows there as **Not used anywhere**, where a coordinator or admin can delete it.

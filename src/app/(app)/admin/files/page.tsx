@@ -42,7 +42,8 @@ function yearsAgo(n: number): string {
 
 /**
  * Management, Files: stored files with where each is used and when it was last used, so coordinators and admins can
- * delete what is no longer needed (owner decision 2026-12-06). W-9s and the agency logo in use are never listed.
+ * delete what is no longer needed (owner decision 2026-12-06), contracts excepted (2026-12-26). W-9s and the agency logo
+ * in use are never listed.
  */
 export default async function FilesPage({ searchParams }: Readonly<Props>) {
   const actor = await agencySettingsActor();
@@ -61,6 +62,7 @@ export default async function FilesPage({ searchParams }: Readonly<Props>) {
     uploaded: f.uploadedBy ? `${dateLabel(f.uploadedAt)} by ${f.uploadedBy}` : dateLabel(f.uploadedAt),
     lastUsed: dateLabel(f.lastUsed),
     uses: f.uses.map(useText),
+    contract: f.contract,
     protected: f.protected,
   }));
   const threeYears = yearsAgo(3);
@@ -69,7 +71,7 @@ export default async function FilesPage({ searchParams }: Readonly<Props>) {
       <p className="m-0 text-sm">
         <Link href="/admin">Management</Link>
       </p>
-      <PageTitle sub="Files kept on the server: documents for deputies, contracts and ops plans. Delete those no longer needed, such as a site map once your retention period has passed. W-9s and the agency logo are not listed.">
+      <PageTitle sub="Files kept on the server: documents for deputies, contracts and ops plans. Delete those no longer needed, such as a site map once your retention period has passed. Contracts are kept: if one was added by mistake, remove it from its detail or vendor first. W-9s and the agency logo are not listed.">
         Files
       </PageTitle>
       <Card>

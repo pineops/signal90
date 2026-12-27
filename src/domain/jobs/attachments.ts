@@ -1,9 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { jobAttachments, jobs } from "@/db/schema";
 import type { Actor } from "../actor";
 import { recordAudit } from "../audit/audit";
-import { assertCan } from "../auth/policy";
+import { assertCan, can } from "../auth/policy";
 import { rowVendorId } from "../auth/scope";
 import { NotFoundError, ValidationError } from "../errors";
 import { readStoredFile, storeFile, uploadFile, type FileRow } from "../files/files";
@@ -35,6 +35,29 @@ export async function attachContractToJob(actor: Actor, tx: Tx, jobId: string, i
   const [row] = await tx.insert(jobAttachments).values({ jobId, label, fileId, url, isContract: true }).returning();
   await recordAudit(tx, { actor, action: "job_attachment.create", entityType: "job_attachment", entityId: row.id, before: null, after: row });
   return row;
+}
+
+/**
+ * Takes a contract added by mistake off one detail, by whoever may attach one. The detail is missing a contract again
+ * unless the vendor's covers it. An uploaded file stays on the server, since copies share it. Audited. Returns how many
+ * other details the actor manages still have the same file or link: a repeated detail's copies each keep theirs.
+ */
+export async function removeContractFromJob(actor: Actor, tx: Tx, jobId: string, attachmentId: string): Promise<number> {
+  const [job] = await tx.select({ id: jobs.id, vendorId: jobs.vendorId, confidential: jobs.confidential }).from(jobs).where(eq(jobs.id, jobId));
+  assertCan(actor, "job.update", { vendorId: rowVendorId(job) });
+  const [row] = await tx
+    .delete(jobAttachments)
+    .where(and(eq(jobAttachments.id, attachmentId), eq(jobAttachments.jobId, jobId), eq(jobAttachments.isContract, true)))
+    .returning();
+  if (!row) throw new NotFoundError("Contract not found. It may already be removed.");
+  await recordAudit(tx, { actor, action: "job_attachment.delete", entityType: "job_attachment", entityId: row.id, before: row, after: null });
+  const same = row.fileId ? eq(jobAttachments.fileId, row.fileId) : eq(jobAttachments.url, row.url!);
+  const others = await tx
+    .selectDistinct({ id: jobs.id, vendorId: jobs.vendorId, confidential: jobs.confidential })
+    .from(jobAttachments)
+    .innerJoin(jobs, eq(jobs.id, jobAttachments.jobId))
+    .where(and(eq(jobAttachments.isContract, true), ne(jobs.id, jobId), same));
+  return others.filter((j) => can(actor, "job.update", { vendorId: rowVendorId(j) })).length;
 }
 
 export type DeputyDocumentInput = {

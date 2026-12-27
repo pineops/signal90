@@ -17,6 +17,7 @@ export type FileRowView = {
   uploaded: string;
   lastUsed: string;
   uses: Array<{ text: string; href: string | null }>;
+  contract: boolean;
   protected: boolean;
   /** Opens in the app's PDF viewer page rather than straight from the file route. */
   pdf: boolean;
@@ -112,7 +113,8 @@ export function FilesTable({ rows }: Readonly<{ rows: FileRowView[] }>) {
                   <span className="sr-only"> (opens in a new tab)</span>
                 </a>
                 <Chip>{r.type}</Chip>
-                {r.protected ? <Chip tone="warning">On an upcoming detail</Chip> : null}
+                {r.contract ? <Chip>Contract, kept</Chip> : null}
+                {r.protected && !r.contract ? <Chip tone="warning">On an upcoming detail</Chip> : null}
               </div>
               <p className="m-0 text-sm text-muted">
                 {r.uses.length === 0
