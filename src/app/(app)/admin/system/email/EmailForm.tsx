@@ -41,9 +41,9 @@ function MicrosoftFields({ v, set, errors, secretSet }: Readonly<{ v: Fields; se
           <Input value={v.tenantId} onChange={set("tenantId")} maxLength={253} autoComplete="off" spellCheck={false} />
         </FormField>
         <FormField label="Client ID" hint="Application (client) ID in Microsoft Entra." error={errors.clientId}>
-          <Input value={v.clientId} onChange={set("clientId")} maxLength={36} autoComplete="off" spellCheck={false} />
+          <Input value={v.clientId} onChange={set("clientId")} maxLength={100} autoComplete="off" spellCheck={false} />
         </FormField>
-        <FormField label="Client secret" hint={`${secretHint(secretSet, "Client secret")} Enter the secret's value, not its ID.`} error={errors.clientSecret}>
+        <FormField label="Client secret" hint={`${secretHint(secretSet, "Client secret")} ${secretSet ? "Another tenant or client ID needs its own. " : ""}Enter the secret's value, not its ID.`} error={errors.clientSecret}>
           <Input type="password" value={v.clientSecret} onChange={set("clientSecret")} autoComplete="new-password" />
         </FormField>
         <FormField label="Secret expires" hint="Admins are reminded before this day. Change it with each new secret." error={errors.secretExpiresOn}>

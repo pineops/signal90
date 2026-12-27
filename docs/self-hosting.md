@@ -275,15 +275,16 @@ a Microsoft 365 mailbox, Signal 90 can sign in as an app instead. A Microsoft 36
 
        Connect-ExchangeOnline
        New-ServicePrincipal -AppId <client ID> -ObjectId <Object ID from step 4> -DisplayName "Signal 90"
-       Add-MailboxPermission -Identity <mailbox address> -User <Object ID from step 4> -AccessRights FullAccess
+       Get-ServicePrincipal | Format-List Identity, AppId
+       Add-MailboxPermission -Identity <mailbox address> -User <Identity shown for the app> -AccessRights FullAccess
        Set-CASMailbox -Identity <mailbox address> -SmtpClientAuthenticationDisabled $false
 
    The last line turns on Authenticated SMTP for the mailbox, which this way of sending still uses. Security defaults
    in Microsoft Entra, or an authentication policy that blocks SMTP AUTH, turn it off again.
 
 Then an admin opens Management, System, Email, chooses **Microsoft 365** as the provider, enters the mailbox as the From
-address with the four values above, saves and sends a test email. A permission can take up to an hour to work after it is
-given. The server must reach `login.microsoftonline.com` on port 443 and `smtp.office365.com` on port 587.
+address with the four values above, saves and sends a test email. A new permission can take a while to work. The server
+must reach `login.microsoftonline.com` on port 443 and `smtp.office365.com` on port 587.
 
 **The client secret ends** on its expiry date (two years at most), and then no email goes out, sign-in codes included.
 Every admin is reminded from 30 days before. Create the new secret in Microsoft Entra, enter it with its date in the

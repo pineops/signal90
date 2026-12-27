@@ -72,6 +72,12 @@ describe("Microsoft 365 email with an app registration (owner decision 2026-12-2
       scope: "https://outlook.office365.com/.default",
     });
     expect(t.calls[0].init.signal).toBeInstanceOf(AbortSignal);
+    // The body holds the secret, so it never follows a redirect.
+    expect(t.calls[0].init.redirect).toBe("error");
+  });
+
+  test("a server that cannot reach Microsoft's sign-in address says which address", async () => {
+    await expect(microsoftToken(APP, () => Promise.reject(new TypeError("fetch failed")))).rejects.toThrow(/^Could not reach Microsoft 365's sign-in address, login\.microsoftonline\.com\.$/);
   });
 
   test("a refused token gives Microsoft's reason on one line, without its trace lines", async () => {

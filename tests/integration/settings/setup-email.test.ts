@@ -83,7 +83,7 @@ describe("first-run email setup (ROLE=setup-email)", () => {
     expect(e).toMatchObject({ provider: "microsoft365", from: "mailer@county.example", microsoft: { tenantId: env.SETUP_MICROSOFT_TENANT_ID, clientId: env.SETUP_MICROSOFT_CLIENT_ID, secretExpiresOn: "2028-12-01" } });
     expect(decryptSecret(e.microsoft.clientSecretEnc, "email.microsoftSecret")).toBe("made~up~secret");
     const [last] = await db.select().from(notifications).where(eq(notifications.type, "settings.email_replaced")).orderBy(desc(notifications.createdAt)).limit(1);
-    expect(last.body).toContain("Email went out through the email server smtp2.county.example and now goes out through Microsoft 365.");
+    expect(last.body).toContain("Email went out through the email server smtp2.county.example and now goes out through Microsoft 365 (tenant 11111111-2222-3333-4444-555555555555).");
   });
 
   test("run from the command line with --replace, it alerts the admins and then exits", async () => {

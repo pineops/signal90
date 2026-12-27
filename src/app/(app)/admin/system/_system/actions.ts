@@ -8,7 +8,7 @@ import { ValidationError } from "@/domain/errors";
 import { liftIpBlock } from "@/domain/auth/ip-block";
 import { addTrustedAddress, removeTrustedAddress } from "@/domain/auth/trusted-address";
 import { microsoftProblems } from "@/domain/settings/microsoft-email";
-import { agencySettingsSchema, getSettings, smtpHostChanged, updateSettings } from "@/domain/settings/settings";
+import { agencySettingsSchema, getSettings, smtpHostChanged, updateSettings, type AgencySettings } from "@/domain/settings/settings";
 import { sendTestEmail } from "@/domain/settings/test-email";
 import { invalidFieldsMessage } from "@/ui/forms/invalid-fields";
 import { act, actOutsideTx, type ActionResult } from "../../../_personnel/result";
@@ -123,11 +123,16 @@ function secretPatch<K extends string>(key: K, clear: boolean, typed: string): P
 /** The Email form's field labels, in form order, for the refused-save message. */
 const EMAIL_LABELS = { provider: "Provider", from: "From address", fromName: "Sender name", host: "Host", port: "Port", tenantId: "Tenant ID", clientId: "Client ID", clientSecret: "Client secret", secretExpiresOn: "Secret expires" } as const;
 
-/** The typed Microsoft 365 app: what is wrong with it, by field, and its patch. Another provider's save leaves the saved app as it was. */
-function microsoftApp(f: EmailForm, secretSaved: boolean) {
+/**
+ * The typed Microsoft 365 app: what is wrong with it, by field, and its patch. Another provider's save leaves the
+ * saved app as it was. A saved secret belongs to the app it was entered for, so other IDs need their own.
+ */
+function microsoftApp(f: EmailForm, saved: AgencySettings["email"]["microsoft"]) {
   if (f.provider !== "microsoft365") return { problems: {}, patch: {} };
   const app = { tenantId: f.tenantId.trim(), clientId: f.clientId.trim(), secretExpiresOn: f.secretExpiresOn };
   const clientSecret = f.clientSecret.trim();
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const secretSaved = !!saved.clientSecretEnc && same(app.tenantId, saved.tenantId) && same(app.clientId, saved.clientId);
   return { problems: microsoftProblems({ ...app, clientSecret }, secretSaved), patch: { microsoft: { ...app, ...secretPatch("clientSecret", false, clientSecret) } } };
 }
 
@@ -145,7 +150,7 @@ export async function saveEmailAction(f: EmailForm): Promise<ActionResult> {
     if (!f.from.trim()) fields.from = "Enter the address mail is sent from.";
     if ((f.fromName ?? "").trim().length > 100 || /["<>]/.test(f.fromName ?? "")) fields.fromName = "Enter a name of 100 characters or fewer, without quotes or angle brackets.";
     const current = (await getSettings(tx)).email;
-    const app = microsoftApp(f, !!current.microsoft.clientSecretEnc);
+    const app = microsoftApp(f, current.microsoft);
     Object.assign(fields, app.problems);
     if (Object.keys(fields).length) return { ok: false, error: invalidFieldsMessage(Object.entries(EMAIL_LABELS).filter(([k]) => k in fields).map(([, l]) => l)), fields };
     // A new host never gets the old server's password: the save removes it unless a new one is typed.

@@ -65,7 +65,10 @@ export async function setupEmail(db: Db, env: Env, opts: { replace?: boolean } =
     }
     const after = (await updateSettings(admin, tx, { email: { ...chosen, from } })).email;
     if (!configured) return;
-    const hostOf = (e: typeof before) => (e.provider === "smtp" ? e.smtp.host : null);
+    type Saved = typeof before;
+    const hostOf = (e: Saved) => (e.provider === "smtp" ? e.smtp.host : null);
+    // Named, so moving mail to another organization's Microsoft 365 shows.
+    const route = (e: Saved) => (e.provider === "microsoft365" ? `${emailRoute(e)} (tenant ${e.microsoft.tenantId})` : emailRoute(e));
     await recordAudit(tx, {
       actor: admin,
       action: "settings.email_replaced",
@@ -80,7 +83,7 @@ export async function setupEmail(db: Db, env: Env, opts: { replace?: boolean } =
       recipients: admins.map((a) => a.id),
       type: "settings.email_replaced",
       title: "The email server was replaced",
-      body: `The saved email server was replaced from the server's command line. Email went out through ${emailRoute(before)} and now goes out through ${emailRoute(after)}. If no one at the agency did this, change it back in Management, System, Email and tell your IT staff.`,
+      body: `The saved email server was replaced from the server's command line. Email went out through ${route(before)} and now goes out through ${route(after)}. If no one at the agency did this, change it back in Management, System, Email and tell your IT staff.`,
       link: "/admin/system/email",
       mandatory: true,
     });

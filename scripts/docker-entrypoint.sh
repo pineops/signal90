@@ -3,7 +3,7 @@
 #   migrate  the release step: migrations, pg-boss schema, built-in seed (and demo data where needed); then exits
 #   web      the web app on PORT (default 3000)
 #   worker   the background worker (email, alerts and the scheduled jobs, for live and training)
-#   setup-email  first run only: saves the SMTP server from SETUP_* so the first admin can sign in (refused once one is saved, unless --replace); then exits
+#   setup-email  first run only: saves the SMTP server or Microsoft 365 app from SETUP_* so the first admin can sign in (refused once one is saved, unless --replace); then exits
 #   rotate-file-key  moves encrypted files from FILE_MASTER_KEY_OLD to FILE_MASTER_KEY (docs/operations.md); then exits
 #   rotate-secrets-key  moves saved secrets from SECRETS_KEY_OLD to SECRETS_KEY (docs/operations.md); then exits
 #   lift-ip-blocks  lifts every sign-in IP block in force, or only the given address's, for when no admin can sign in; then exits

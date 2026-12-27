@@ -42,22 +42,18 @@ function w9Line(problem: AttachableW9["problem"], now: Date): string | null {
 /**
  * One line per spot nobody holds yet, so a quote covers the whole detail (owner decision 2026-12-27): the detail's
  * full hours at the position's rate, billed the way billing bills it. A deputy who already billed holds their spot; a
- * backup or a request for a shorter shift that is not confirmed does not.
+ * backup or a request for a shorter shift that is not confirmed does not. `held` is the position of each spot held.
  */
-async function vacancies(tx: Tx, job: Job, vendor: typeof vendors.$inferSelect, settings: AgencySettings): Promise<QuoteVacancy[]> {
+async function vacancies(tx: Tx, job: Job, vendor: typeof vendors.$inferSelect, settings: AgencySettings, held: string[]): Promise<QuoteVacancy[]> {
   const positions = await tx
     .select({ id: jobPositions.id, name: positionTypes.name, count: jobPositions.count, rateDifferentialCents: jobPositions.rateDifferentialCents })
     .from(jobPositions)
     .innerJoin(positionTypes, eq(positionTypes.id, jobPositions.positionTypeId))
     .where(livePositionsOf(job.id))
     .orderBy(asc(jobPositions.createdAt), asc(jobPositions.id));
-  const held = await tx
-    .select({ positionId: assignments.jobPositionId })
-    .from(assignments)
-    .where(and(eq(assignments.jobId, job.id), inArray(assignments.status, ["signed_up", "billed", "paid"])));
   const minutes = billedMinutes(job, vendor, settings, false, job);
   return positions.flatMap((p) => {
-    const open = Math.max(0, p.count - held.filter((h) => h.positionId === p.id).length);
+    const open = Math.max(0, p.count - held.filter((id) => id === p.id).length);
     return Array.from({ length: open }, () => ({ position: p.name, totalCents: invoiceTotal(minutes, positionRateCents(job.rateCents, p)) }));
   });
 }
@@ -65,8 +61,9 @@ async function vacancies(tx: Tx, job: Job, vendor: typeof vendors.$inferSelect, 
 /**
  * The quote for a detail before it happens (owner decision 2026-12-03): for everyone signed up, what their invoice
  * would show if they worked their planned times (else the detail's), billed the way billing bills it: the same
- * minimum and rounding, and the position's rate. Then a line per vacant position (see vacancies). With `includeW9s` each deputy's W-9 that an invoice would carry is read (each read audited). Coordinators
- * and admins; the print is audited.
+ * minimum and rounding, and the position's rate. Then a line per vacant position (see vacancies). With `includeW9s`
+ * each deputy's W-9 that an invoice would carry is read (each read audited). Coordinators and admins; the print is
+ * audited.
  */
 export async function buildQuote(
   actor: Actor,
@@ -82,15 +79,17 @@ export async function buildQuote(
   assertQuotable(job, now);
   if (opts.includeW9s) await assertW9sInUse(tx);
 
-  const people = await tx
+  // Everyone who holds a spot, read once: a sign-up or cancellation meanwhile cannot drop a spot or count it twice.
+  const holders = await tx
     .select({ a: assignments, payee: users, differential: jobPositions.rateDifferentialCents })
     .from(assignments)
     .innerJoin(users, eq(users.id, assignments.userId))
     .innerJoin(jobPositions, eq(jobPositions.id, assignments.jobPositionId))
-    .where(and(eq(assignments.jobId, job.id), eq(assignments.status, "signed_up")))
+    .where(and(eq(assignments.jobId, job.id), inArray(assignments.status, ["signed_up", "billed", "paid"])))
     .orderBy(asc(users.name), asc(assignments.id));
+  const people = holders.filter((h) => h.a.status === "signed_up");
   const settings = await getSettings(tx);
-  const vacant = await vacancies(tx, job, vendor, settings);
+  const vacant = await vacancies(tx, job, vendor, settings, holders.map((h) => h.a.jobPositionId));
   if (people.length === 0 && vacant.length === 0) throw refuse("all_billed", "Everyone on this detail has billed. Their invoices show the amounts.");
 
   const cover = {

@@ -87,6 +87,9 @@ export async function microsoftToken(app: MicrosoftApp, fetchImpl: FetchLike = f
     method: "POST",
     body: new URLSearchParams({ grant_type: "client_credentials", client_id: app.clientId, client_secret: app.clientSecret, scope: MICROSOFT_SCOPE }),
     signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
+    redirect: "error",
+  }).catch((cause: unknown) => {
+    throw new Error("Could not reach Microsoft 365's sign-in address, login.microsoftonline.com.", { cause });
   });
   const body = (await res.json().catch(() => null)) as { access_token?: string; expires_in?: number; error_description?: string } | null;
   if (!res.ok || !body?.access_token) {

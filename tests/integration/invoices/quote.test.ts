@@ -6,7 +6,7 @@ import { call, bearer, sessionToken, useApiDb } from "../api/helpers";
 import { setupFixture, HOUR, MIN } from "../assignments/helpers";
 import { makeUser } from "../users/helpers";
 import { approveCurrentW9 } from "../w9/helpers";
-import { assignments, auditLog, jobPositions, jobs, positionTypes, users, vendorUsers } from "@/db/schema";
+import { assignments, auditLog, jobPositions, jobs, positionTypes, users, vendors, vendorUsers } from "@/db/schema";
 import type { Actor } from "@/domain/actor";
 import { createApiKey } from "@/domain/api-keys/api-keys";
 import { billAssignment } from "@/domain/billing/bill";
@@ -139,6 +139,29 @@ describe("quotes for a detail before it happens", () => {
     expect(q.totalCents).toBe(vendorTotalCents);
     const [print] = await db.select().from(auditLog).where(and(eq(auditLog.action, "invoice.quote"), eq(auditLog.entityId, job.id)));
     expect(print.after).toMatchObject({ deputies: 7, vacant: 5, totalCents: q.totalCents });
+  });
+
+  test.each([
+    // Five hours ten minutes, rounded up to the quarter hour.
+    { name: "rounding", length: 310, vendorMinimum: null, jobMinimum: null, minutes: 315 },
+    { name: "the vendor's minimum", length: 130, vendorMinimum: 300, jobMinimum: null, minutes: 300 },
+    { name: "the detail's own minimum", length: 130, vendorMinimum: 300, jobMinimum: 180, minutes: 180 },
+  ])("a vacant line is what a deputy who fills the spot bills for the whole detail: $name", async ({ length, vendorMinimum, jobMinimum, minutes }) => {
+    const { db } = get();
+    const { job, positionId } = await fx.mkJob({ count: 1 });
+    const endAt = new Date(job.startAt.getTime() + length * MIN);
+    await db.update(jobs).set({ endAt, minimumBillableMinutes: jobMinimum }).where(eq(jobs.id, job.id));
+    await db.update(vendors).set({ minimumBillableMinutes: vendorMinimum }).where(eq(vendors.id, fx.vendorId));
+    try {
+      const [line] = (await quote(fx.coord, job.id)).vacant;
+      expect(line.totalCents).toBe(Math.round((minutes * job.rateCents) / 60));
+      const who = await deputy(`Uma Filled ${length}`);
+      const a = await signUp(job.id, positionId, who);
+      const { invoice } = await db.transaction((tx) => billAssignment(who, tx, a.id, { startAt: job.startAt, endAt, attachW9: false }, AFTER));
+      expect(line.totalCents).toBe((await db.transaction((tx) => buildInvoicePdfData(tx, invoice.id))).totalCents);
+    } finally {
+      await db.update(vendors).set({ minimumBillableMinutes: null }).where(eq(vendors.id, fx.vendorId));
+    }
   });
 
   test("a deputy added past a position's count leaves no vacant line; one who already billed holds their spot", async () => {
